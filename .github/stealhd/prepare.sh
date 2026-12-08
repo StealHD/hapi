@@ -28,6 +28,9 @@ if [[ $GITHUB_EVENT_NAME == schedule || $GITHUB_EVENT_NAME == workflow_dispatch 
             exit 1
         fi
         [[ $(git rev-parse MERGE_HEAD) == "$upstream" ]]
+        # Resolve modify/delete entries before restoring the fork's workflow set.
+        # This is a disposable candidate checkout, never the deployed branch.
+        git rm -qrf --ignore-unmatch -- .github/workflows
         git restore --source=HEAD --staged --worktree -- .github/workflows
         if [[ -n $(git ls-files -u) ]]; then
             {
