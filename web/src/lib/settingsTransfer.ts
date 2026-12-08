@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 import { VOICE_PERSONALITY_STORAGE_KEY } from '@hapi/protocol/voice-personality'
 import { LEGACY_ELEVENLABS_VOICE_STORAGE_KEY, VOICE_BACKEND_PREFERENCE_STORAGE_KEY, VOICE_PICKER_STORAGE_KEYS } from '@hapi/protocol/voicePickerCatalog'
 import { CHAT_SHORTCUTS_STORAGE_KEY } from './chatShortcuts'
@@ -75,7 +76,7 @@ export type SettingsFile = {
     settings: Record<string, string>
 }
 
-export function exportSettings(storage: Storage = localStorage): SettingsFile {
+export function exportSettings(storage: Storage = accountStorage(localStorage)): SettingsFile {
     const settings: Record<string, string> = {}
     for (const key of SETTINGS_STORAGE_KEYS) {
         const value = storage.getItem(key)
@@ -89,7 +90,7 @@ export function exportSettings(storage: Storage = localStorage): SettingsFile {
  * are removed (back to default). Unknown keys and non-string values are ignored.
  * Throws if the text is not a settings file; storage is untouched in that case.
  */
-export function importSettings(text: string, storage: Storage = localStorage): number {
+export function importSettings(text: string, storage: Storage = accountStorage(localStorage)): number {
     const parsed: unknown = JSON.parse(text)
     const file = parsed as Partial<SettingsFile> | null
     if (

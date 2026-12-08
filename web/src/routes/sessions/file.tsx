@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useParams, useSearch } from '@tanstack/react-router'
@@ -307,7 +308,7 @@ export default function FilePage() {
     const restoreFileScroll = useCallback((element: HTMLDivElement | null = fileScrollRef.current) => {
         if (!element) return
         try {
-            const saved = sessionStorage.getItem(fileScrollKey)
+            const saved = accountStorage(sessionStorage).getItem(fileScrollKey)
             if (saved !== null) element.scrollTop = Number(saved)
         } catch {
             // Ignore unavailable storage.
@@ -326,7 +327,7 @@ export default function FilePage() {
             const element = fileScrollRef.current
             if (!element) return
             try {
-                sessionStorage.setItem(fileScrollKey, String(element.scrollTop))
+                accountStorage(sessionStorage).setItem(fileScrollKey, String(element.scrollTop))
             } catch {
                 // Ignore unavailable storage.
             }

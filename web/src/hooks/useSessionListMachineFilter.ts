@@ -1,3 +1,4 @@
+import { accountKey, accountStorage } from '@/lib/accountStorage'
 import { useCallback, useEffect, useState } from 'react'
 
 // null = "All machines" (no filtering). A string is a machine id, or
@@ -19,7 +20,7 @@ function safeGetItem(key: string): string | null {
         return null
     }
     try {
-        return localStorage.getItem(key)
+        return accountStorage(localStorage).getItem(key)
     } catch {
         return null
     }
@@ -30,7 +31,7 @@ function safeSetItem(key: string, value: string): void {
         return
     }
     try {
-        localStorage.setItem(key, value)
+        accountStorage(localStorage).setItem(key, value)
     } catch {
         // Ignore storage errors
     }
@@ -41,7 +42,7 @@ function safeRemoveItem(key: string): void {
         return
     }
     try {
-        localStorage.removeItem(key)
+        accountStorage(localStorage).removeItem(key)
     } catch {
         // Ignore storage errors
     }
@@ -67,7 +68,7 @@ export function useSessionListMachineFilter(): {
         }
 
         const onStorage = (event: StorageEvent) => {
-            if (event.key !== getSessionListMachineFilterStorageKey()) {
+            if (event.key !== accountKey(getSessionListMachineFilterStorageKey())) {
                 return
             }
             setMachineFilterState(parseSessionListMachineFilter(event.newValue))

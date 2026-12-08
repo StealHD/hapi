@@ -413,7 +413,9 @@ export class SyncEngine {
             this.sessionCache,
             this.titleSuggestionService
         )
-        this.rpcGateway = new RpcGateway(io, rpcRegistry)
+        this.rpcGateway = new RpcGateway(io, rpcRegistry, (kind, id) => kind === 'machine'
+            ? this.getMachine(id)?.namespace
+            : this.getSession(id)?.namespace)
         this.sessionCache.closeTurnsLeftOpen()
         this.reloadAll()
         this.desktopIndex = new DesktopIndex(store, this.sessionCache, this.rpcGateway, this.machineCache)
@@ -962,7 +964,9 @@ export class SyncEngine {
                         messageId: event.message.id,
                         content: event.message.content,
                         ts: event.message.createdAt,
-                        ownerUserId: this.hubOwnerUserId,
+                        ownerUserId: session.namespace === 'default'
+                            ? this.hubOwnerUserId
+                            : this.store.accounts.memberId(session.namespace) ?? session.namespace,
                         flavor: session.metadata?.flavor ?? null
                     })
                 } catch (error) {
@@ -4621,7 +4625,7 @@ export class SyncEngine {
         let preallocated = false
         if (!allocatedSessionId && namespace) {
             const machine = this.getMachineByNamespace(machineId, namespace)
-                ?? this.getMachine(machineId)
+            if (!machine) throw new Error('Machine not found')
             allocatedSessionId = randomUUID()
             this.sessionCache.getOrCreateSession(
                 `machine-spawn:${allocatedSessionId}`,

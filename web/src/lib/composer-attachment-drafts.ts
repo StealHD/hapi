@@ -1,3 +1,5 @@
+import { accountKey } from '@/lib/accountStorage'
+
 const DB_NAME = 'hapi-composer-drafts'
 const DB_VERSION = 1
 const STORE = 'attachments'
@@ -45,7 +47,7 @@ function openDb(): Promise<IDBDatabase> {
             reject(new Error('IndexedDB is unavailable'))
             return
         }
-        const request = indexedDB.open(DB_NAME, DB_VERSION)
+        const request = indexedDB.open(accountKey(DB_NAME), DB_VERSION)
         request.onupgradeneeded = () => {
             const db = request.result
             if (!db.objectStoreNames.contains(STORE)) {

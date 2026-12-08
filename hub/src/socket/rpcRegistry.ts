@@ -1,11 +1,18 @@
 import type { Socket } from 'socket.io'
 
+export type RpcKind = 'machine' | 'session'
+
+function scopedKey(namespace: string, kind: RpcKind, method: string): string {
+    return JSON.stringify([namespace, kind, method])
+}
+
 export class RpcRegistry {
     private readonly methodToSocketId: Map<string, string> = new Map()
     private readonly socketIdToMethods: Map<string, Set<string>> = new Map()
 
-    register(socket: Socket, method: string): void {
-        if (!method) {
+    register(socket: Socket, name: string, kind: RpcKind = 'session'): void {
+        const method = scopedKey(socket.data?.namespace ?? 'default', kind, name)
+        if (!name) {
             return
         }
 
@@ -19,7 +26,8 @@ export class RpcRegistry {
         }
     }
 
-    unregister(socket: Socket, method: string): void {
+    unregister(socket: Socket, name: string, kind: RpcKind = 'session'): void {
+        const method = scopedKey(socket.data?.namespace ?? 'default', kind, name)
         const socketId = this.methodToSocketId.get(method)
         if (socketId === socket.id) {
             this.methodToSocketId.delete(method)
@@ -48,8 +56,8 @@ export class RpcRegistry {
         this.socketIdToMethods.delete(socket.id)
     }
 
-    getSocketIdForMethod(method: string): string | null {
-        return this.methodToSocketId.get(method) ?? null
+    getSocketIdForMethod(method: string, namespace = 'default', kind: RpcKind = 'session'): string | null {
+        return this.methodToSocketId.get(scopedKey(namespace, kind, method)) ?? null
     }
 }
 

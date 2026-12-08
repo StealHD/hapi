@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 /**
  * Per-session scratchlist storage (issue #11).
  *
@@ -46,7 +47,7 @@ function getLocalStorage(): Storage | null {
         return null
     }
     try {
-        return window.localStorage
+        return accountStorage(window.localStorage)
     } catch {
         return null
     }

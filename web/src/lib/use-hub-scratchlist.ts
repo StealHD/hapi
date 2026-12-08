@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ScratchlistAttachmentMetadata } from '@hapi/protocol'
@@ -82,7 +83,7 @@ type ScratchlistResponse = { entries: HubEntry[] }
 function readMigrationFlag(sessionId: string): boolean {
     if (typeof window === 'undefined') return false
     try {
-        return window.localStorage.getItem(`${MIGRATION_FLAG_PREFIX}${sessionId}`) === '1'
+        return accountStorage(window.localStorage).getItem(`${MIGRATION_FLAG_PREFIX}${sessionId}`) === '1'
     } catch {
         return false
     }
@@ -91,7 +92,7 @@ function readMigrationFlag(sessionId: string): boolean {
 function writeMigrationFlag(sessionId: string): void {
     if (typeof window === 'undefined') return
     try {
-        window.localStorage.setItem(`${MIGRATION_FLAG_PREFIX}${sessionId}`, '1')
+        accountStorage(window.localStorage).setItem(`${MIGRATION_FLAG_PREFIX}${sessionId}`, '1')
     } catch {
         // Storage quota / private mode: non-fatal. Worst case the migration
         // re-runs next mount; the hub returns 200/duplicate for collisions
@@ -102,7 +103,7 @@ function writeMigrationFlag(sessionId: string): void {
 function readBannerDismissed(sessionId: string): boolean {
     if (typeof window === 'undefined') return false
     try {
-        return window.localStorage.getItem(`${MIGRATION_BANNER_DISMISSED_PREFIX}${sessionId}`) === '1'
+        return accountStorage(window.localStorage).getItem(`${MIGRATION_BANNER_DISMISSED_PREFIX}${sessionId}`) === '1'
     } catch {
         return false
     }
@@ -111,7 +112,7 @@ function readBannerDismissed(sessionId: string): boolean {
 function writeBannerDismissed(sessionId: string): void {
     if (typeof window === 'undefined') return
     try {
-        window.localStorage.setItem(`${MIGRATION_BANNER_DISMISSED_PREFIX}${sessionId}`, '1')
+        accountStorage(window.localStorage).setItem(`${MIGRATION_BANNER_DISMISSED_PREFIX}${sessionId}`, '1')
     } catch {
         // Non-fatal: banner reappears on next mount until storage works.
     }
@@ -544,7 +545,7 @@ export function useHubScratchlist(
                 createdAt: e.createdAt,
                 updatedAt: e.updatedAt
             }))
-            window.localStorage.setItem(
+            accountStorage(window.localStorage).setItem(
                 `hapi.scratchlist.v1.${sessionId}`,
                 JSON.stringify(cached)
             )

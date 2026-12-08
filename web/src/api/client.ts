@@ -1,3 +1,4 @@
+import type { HubMember, MemberAction } from '@hapi/protocol/apiTypes'
 import { HubClock } from '@/lib/hubClock'
 import type { AttachedJob } from '@hapi/protocol'
 import type { BranchConversationRequest, BranchConversationResponse } from '@hapi/protocol/apiTypes'
@@ -261,6 +262,20 @@ export class ApiError extends Error {
 }
 
 export class ApiClient {
+    async getMembers() {
+        return this.request<{ users: HubMember[] }>('/api/admin/users')
+    }
+
+    async createMember(username: string) {
+        return this.request<{ id: number; key: string }>('/api/admin/users', {
+            method: 'POST', body: JSON.stringify({ username })
+        })
+    }
+
+    async updateMember(id: number, action: MemberAction) {
+        return this.request<{ ok: true; key?: string }>('/api/admin/users/' + id + '/' + action, { method: 'POST' })
+    }
+
     readonly hubClock = new HubClock()
     private token: string
     private readonly baseUrl: string | null
@@ -748,7 +763,9 @@ export class ApiClient {
             headers.set('authorization', `Bearer ${authToken}`)
         }
         const url = this.buildUrl(`/api/sessions/${encodeURIComponent(sessionId)}/generated-images/${encodeURIComponent(imageId)}`)
-        let res = await fetchThroughAuthProxy(url, { headers })
+        // Older hubs returned immutable images without Vary: Authorization.
+        // Revalidate before reusing those entries after an account switch.
+        let res = await fetchThroughAuthProxy(url, { headers, cache: 'no-cache' })
         // Hub returns ETag + immutable Cache-Control (#927). Default fetch cache stores 200
         // responses so remounts avoid RPC; on 304 the body is empty — read from cache.
         if (res.status === 304) {

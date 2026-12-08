@@ -1,34 +1,13 @@
+import type { AccountStore } from '../store/accountStore'
+import { constantTimeEquals } from './crypto'
+
 export const DEFAULT_NAMESPACE = 'default'
 
-export type ParsedAccessToken = {
-    baseToken: string
-    namespace: string
-}
-
-export function parseAccessToken(raw: string): ParsedAccessToken | null {
-    if (!raw) {
-        return null
-    }
-
-    const trimmed = raw.trim()
-    if (!trimmed) {
-        return null
-    }
-
-    const separatorIndex = trimmed.lastIndexOf(':')
-    if (separatorIndex === -1) {
-        return { baseToken: trimmed, namespace: DEFAULT_NAMESPACE }
-    }
-
-    const baseToken = trimmed.slice(0, separatorIndex)
-    const namespace = trimmed.slice(separatorIndex + 1)
-    if (!baseToken || !namespace) {
-        return null
-    }
-
-    if (baseToken.trim() !== baseToken || namespace.trim() !== namespace) {
-        return null
-    }
-
-    return { baseToken, namespace }
+// The entire key is opaque. In particular, the caller cannot select a namespace.
+export function resolveAccessToken(raw: string, ownerKey: string, accounts?: AccountStore) {
+    const key = raw.trim()
+    if (!key || key.includes(':')) return null
+    if (constantTimeEquals(key, ownerKey)) return { namespace: DEFAULT_NAMESPACE, account: null }
+    const account = accounts?.authenticate(key)
+    return account ? { namespace: account.namespace, account } : null
 }

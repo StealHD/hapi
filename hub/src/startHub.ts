@@ -188,6 +188,7 @@ export async function startHub(options: StartHubOptions = {}): Promise<HubInstan
     visibilityTracker = new VisibilityTracker()
     sseManager = new SSEManager(30_000, visibilityTracker)
 
+    store.accounts.onRevoke(namespace => sseManager?.disconnectNamespace(namespace))
     const socketServer = createSocketServer({
         store,
         jwtSecret,
@@ -278,7 +279,10 @@ export async function startHub(options: StartHubOptions = {}): Promise<HubInstan
         }
     }
 
-    notificationHub = new NotificationHub(syncEngine, notificationChannels)
+    notificationHub = new NotificationHub(syncEngine, notificationChannels, {
+        // External channels (including the global ServerChan key) belong to the owner.
+        memberChannels: [new PushNotificationChannel(null, sseManager, visibilityTracker, config.publicUrl)]
+    })
 
     // Start HTTP service first (before tunnel, so tunnel has something to forward to)
     webServer = await startWebServer({

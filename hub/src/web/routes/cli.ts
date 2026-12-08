@@ -17,8 +17,9 @@ import { readSessionSummaryContractEnabled } from '../../config/sessionSummaryCo
 import { stripExternalRefsWhenAwarenessDisabled, externalRefsInMetadataValid } from '../../sync/externalRefsPolicy'
 import { cliMetadataWaitingValid } from '../../sync/waitingMetadataPolicy'
 import { mapExternalRefRouteError } from '../../sync/externalRefErrors'
-import { constantTimeEquals } from '../../utils/crypto'
-import { parseAccessToken } from '../../utils/accessToken'
+import { requestNamespace } from '../../utils/requestNamespace'
+import type { AccountStore } from '../../store/accountStore'
+import { resolveAccessToken } from '../../utils/accessToken'
 import { acceptsGzip } from '../sseCompression'
 import type { Machine, Session, SyncEngine } from '../../sync/syncEngine'
 import { SessionIdentityConflictError, SessionNotAdoptableError } from '../../store/sessions'
@@ -84,7 +85,8 @@ type CliRouteConfiguration = {
 
 export function createCliRoutes(
     getSyncEngine: () => SyncEngine | null,
-    readConfiguration: () => CliRouteConfiguration = getConfiguration
+    readConfiguration: () => CliRouteConfiguration = getConfiguration,
+    accounts?: AccountStore
 ): Hono<CliEnv> {
     const app = new Hono<CliEnv>()
 
@@ -103,13 +105,13 @@ export function createCliRoutes(
 
         const token = parsed.data.replace(/^Bearer\s+/i, '')
         const configuration = readConfiguration()
-        const parsedToken = parseAccessToken(token)
-        if (!parsedToken || !constantTimeEquals(parsedToken.baseToken, configuration.cliApiToken)) {
+        const parsedToken = resolveAccessToken(token, configuration.cliApiToken, accounts)
+        if (!parsedToken) {
             return c.json({ error: 'Invalid token' }, 401)
         }
 
         c.set('namespace', parsedToken.namespace)
-        return await next()
+        return await requestNamespace.run(parsedToken.namespace, next)
     })
 
     const gzipCompress = compress({ encoding: 'gzip' })
@@ -158,6 +160,10 @@ export function createCliRoutes(
                 parsed.data.metadata,
                 readConfiguration().githubPrAwareness
             )
+            if (metadata && typeof metadata === 'object' && 'machineId' in metadata &&
+                typeof metadata.machineId === 'string' && engine.getMachine(metadata.machineId)?.namespace !== namespace) {
+                return c.json({ error: 'Machine access denied' }, 403)
+            }
             // The hub alone decides group membership (machine spawn). Dropping
             // the key lets the store carry the stub's own value forward.
             if (metadata && typeof metadata === 'object') {

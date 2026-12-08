@@ -16,7 +16,7 @@ import {
     type ChatSurfaceColorPreset,
 } from '@/hooks/useChatSurfaceColors'
 import { SettingsChoiceGroup, SettingsFieldLabel, SettingsPageContent, SettingsSection, SettingsSwitch } from '@/components/settings/SettingsPrimitives'
-import { getNamespaceFromToken } from '@/components/settings/SettingsNav'
+import { getNamespaceFromToken } from '@/lib/accountStorage'
 import { ComposerToolbarLayoutControl } from '@/components/settings/ComposerToolbarLayoutControl'
 import { ToolCardDisplayModePreview } from '@/components/settings/ToolCardDisplayModePreview'
 import { queryKeys } from '@/lib/query-keys'

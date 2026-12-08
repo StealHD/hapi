@@ -1,3 +1,4 @@
+import { accountKey, accountStorage } from '@/lib/accountStorage'
 const CODEX_IMPORTED_SESSIONS_STORAGE_KEY = 'hapi.codexImportedSessions'
 const CODEX_IMPORTED_SESSIONS_EVENT = 'hapi:codex-imported-sessions-updated'
 
@@ -15,7 +16,7 @@ function dispatchCodexImportedSessionsChanged(): void {
 export function readCodexImportedSessions(): CodexImportedSessionsMap {
     if (!isBrowser()) return {}
     try {
-        const raw = localStorage.getItem(CODEX_IMPORTED_SESSIONS_STORAGE_KEY)
+        const raw = accountStorage(localStorage).getItem(CODEX_IMPORTED_SESSIONS_STORAGE_KEY)
         if (!raw) return {}
         const parsed = JSON.parse(raw)
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -36,7 +37,7 @@ export function readCodexImportedSessions(): CodexImportedSessionsMap {
 
 function writeCodexImportedSessions(map: CodexImportedSessionsMap): void {
     if (!isBrowser()) return
-    localStorage.setItem(CODEX_IMPORTED_SESSIONS_STORAGE_KEY, JSON.stringify(map))
+    accountStorage(localStorage).setItem(CODEX_IMPORTED_SESSIONS_STORAGE_KEY, JSON.stringify(map))
     dispatchCodexImportedSessionsChanged()
 }
 
@@ -77,7 +78,7 @@ export function subscribeCodexImportedSessions(onChange: () => void): () => void
     }
 
     const handleStorage = (event: StorageEvent) => {
-        if (event.key === CODEX_IMPORTED_SESSIONS_STORAGE_KEY) {
+        if (event.key === accountKey(CODEX_IMPORTED_SESSIONS_STORAGE_KEY)) {
             onChange()
         }
     }

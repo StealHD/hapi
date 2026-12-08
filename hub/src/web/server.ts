@@ -13,7 +13,7 @@ import { readTitleProviderConfig } from '../sync/titleSuggestion'
 import { createQwenProxyWebSocketHandler } from './qwenProxyHandler'
 import { decodeVoiceSystemPromptParam } from '../voiceSystemPromptParam'
 import type { SyncEngine } from '../sync/syncEngine'
-import { createAuthMiddleware, type WebAppEnv } from './middleware/auth'
+import { createAuthMiddleware, verifyWebJwt, type WebAppEnv } from './middleware/auth'
 import { createAuthRoutes } from './routes/auth'
 import { createBindRoutes } from './routes/bind'
 import {
@@ -49,7 +49,7 @@ import type { Server as BunServer, ServerWebSocket } from 'bun'
 import { applyDefaultWsCompression } from './wsCompression'
 import { acceptsGzip } from './sseCompression'
 import type { Server as SocketEngine } from '@socket.io/bun-engine'
-import { jwtVerify } from 'jose'
+import { createAdminUserRoutes } from './routes/adminUsers'
 import type { WebSocketData } from '@socket.io/bun-engine'
 import { loadEmbeddedAssetMap, type EmbeddedWebAsset } from './embeddedAssets'
 import { isBunCompiled } from '../utils/bunCompiled'
@@ -326,7 +326,7 @@ export function createWebApp(options: {
 }): Hono<WebAppEnv> {
     const app = new Hono<WebAppEnv>()
 
-    app.use('*', logger())
+    app.use('*', logger(line => console.log(line.replace(/([?&](?:token|accessToken|initData)=)[^&\s]*/gi, '$1[redacted]'))))
 
     const configuration = getConfiguration()
     const corsOrigins = options.corsOrigins ?? configuration.corsOrigins
@@ -340,6 +340,11 @@ export function createWebApp(options: {
     })
     app.use('/health', corsMiddleware)
     app.use('/api/*', corsMiddleware)
+    app.use('/api/*', async (c, next) => {
+        await next()
+        c.header('Vary', 'Authorization', { append: true })
+        if (!c.res.headers.has('cache-control')) c.header('Cache-Control', 'private, no-store')
+    })
     app.use('/cli/*', corsMiddleware)
 
     // Gzip JSON API and Web static asset responses (HTML, JS, CSS, SVG, TTF,
@@ -381,7 +386,7 @@ export function createWebApp(options: {
         }
     }))
 
-    app.route('/cli', createCliRoutes(options.getSyncEngine))
+    app.route('/cli', createCliRoutes(options.getSyncEngine, getConfiguration, options.store.accounts))
 
     app.route('/api', createAuthRoutes(options.jwtSecret, options.store))
     app.route('/api', createBindRoutes(options.jwtSecret, options.store))
@@ -395,7 +400,14 @@ export function createWebApp(options: {
     }
     app.route('/api', createPasskeyLoginRoutes(passkeyDeps))
 
-    app.use('/api/*', createAuthMiddleware(options.jwtSecret))
+    app.use('/api/*', createAuthMiddleware(options.jwtSecret, options.store.accounts))
+    app.route('/api/admin/users', createAdminUserRoutes(options.store.accounts, options.getSyncEngine))
+    for (const path of ['passkey', 'passkeys', 'voice', 'devices', 'push']) {
+        app.use('/api/' + path + '/*', async (c, next) => {
+            if (c.get('namespace') !== 'default') return c.json({ error: 'Owner only' }, 403)
+            return next()
+        })
+    }
     app.route('/api', createFeaturesRoutes())
     app.route('/api', createPasskeyManagementRoutes(passkeyDeps))
     app.route('/api', createEventsRoutes(options.getSseManager, options.getSyncEngine, options.getVisibilityTracker))
@@ -674,7 +686,8 @@ export async function startWebServer(options: {
                     return new Response('Missing authorization token', { status: 401 })
                 }
                 try {
-                    await jwtVerify(token, options.jwtSecret, { algorithms: ['HS256'] })
+                    const claims = await verifyWebJwt(token, options.jwtSecret, options.store.accounts)
+                    if (claims.ns !== 'default') return new Response('Owner only', { status: 403 })
                 } catch {
                     return new Response('Invalid token', { status: 401 })
                 }

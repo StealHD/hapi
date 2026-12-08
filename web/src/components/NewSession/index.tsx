@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { ApiClient } from '@/api/client'
@@ -135,8 +136,8 @@ export function NewSession(props: {
     const [initialStickyPreferences] = useState(() => {
         try {
             return {
-                hasStickyAgent: localStorage.getItem('hapi:newSession:agent') !== null,
-                hasStickyYolo: localStorage.getItem('hapi:newSession:yolo') !== null
+                hasStickyAgent: accountStorage(localStorage).getItem('hapi:newSession:agent') !== null,
+                hasStickyYolo: accountStorage(localStorage).getItem('hapi:newSession:yolo') !== null
             }
         } catch {
             return { hasStickyAgent: false, hasStickyYolo: false }

@@ -6,6 +6,7 @@ type AppContextValue = {
     token: string
     baseUrl: string
     titleSuggestionAvailable?: boolean
+    signOut?: () => void
 }
 
 const AppContext = createContext<AppContextValue | null>(null)

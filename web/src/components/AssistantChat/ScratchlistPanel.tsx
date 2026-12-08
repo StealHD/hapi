@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 import {
     type FormEvent as ReactFormEvent,
     type KeyboardEvent as ReactKeyboardEvent,
@@ -30,7 +31,7 @@ const STORAGE_KEY_PREFIX = 'hapi.scratchlist-collapsed.v1.'
 function readCollapsedPref(sessionId: string): boolean {
     if (typeof window === 'undefined') return true
     try {
-        const raw = window.localStorage.getItem(`${STORAGE_KEY_PREFIX}${sessionId}`)
+        const raw = accountStorage(window.localStorage).getItem(`${STORAGE_KEY_PREFIX}${sessionId}`)
         return raw === null ? true : raw === '1'
     } catch {
         return true
@@ -40,7 +41,7 @@ function readCollapsedPref(sessionId: string): boolean {
 function writeCollapsedPref(sessionId: string, collapsed: boolean): void {
     if (typeof window === 'undefined') return
     try {
-        window.localStorage.setItem(
+        accountStorage(window.localStorage).setItem(
             `${STORAGE_KEY_PREFIX}${sessionId}`,
             collapsed ? '1' : '0'
         )

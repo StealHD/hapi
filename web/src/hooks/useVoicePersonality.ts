@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 import { useCallback, useEffect, useState } from 'react'
 import {
     DEFAULT_VOICE_PERSONALITY,
@@ -15,7 +16,7 @@ import {
 
 function readStoredVoicePersonality(): VoicePersonalityPreferences {
     try {
-        const raw = localStorage.getItem(VOICE_PERSONALITY_STORAGE_KEY)
+        const raw = accountStorage(localStorage).getItem(VOICE_PERSONALITY_STORAGE_KEY)
         if (!raw) return structuredClone(DEFAULT_VOICE_PERSONALITY)
         return parseVoicePersonalityPreferences(JSON.parse(raw))
     } catch {
@@ -24,7 +25,7 @@ function readStoredVoicePersonality(): VoicePersonalityPreferences {
 }
 
 function writeStoredVoicePersonality(prefs: VoicePersonalityPreferences): void {
-    localStorage.setItem(VOICE_PERSONALITY_STORAGE_KEY, JSON.stringify(prefs))
+    accountStorage(localStorage).setItem(VOICE_PERSONALITY_STORAGE_KEY, JSON.stringify(prefs))
 }
 
 export function useVoicePersonality() {

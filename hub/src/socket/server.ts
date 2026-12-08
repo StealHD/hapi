@@ -1,11 +1,9 @@
 import { Server as Engine } from '@socket.io/bun-engine'
 import { Server, type DefaultEventsMap } from 'socket.io'
-import { jwtVerify } from 'jose'
-import { z } from 'zod'
+import { verifyWebJwt } from '../web/middleware/auth'
 import type { Store } from '../store'
 import { getConfiguration } from '../configuration'
-import { constantTimeEquals } from '../utils/crypto'
-import { parseAccessToken } from '../utils/accessToken'
+import { resolveAccessToken } from '../utils/accessToken'
 import { registerCliHandlers } from './handlers/cli'
 import { registerTerminalHandlers } from './handlers/terminal'
 import { RpcRegistry } from './rpcRegistry'
@@ -15,11 +13,6 @@ import type { SyncEvent } from '../sync/syncEngine'
 import { TerminalRegistry } from './terminalRegistry'
 import { clearUserTerminalBuffer } from './userTerminalBuffer'
 import type { CliSocketWithData, SocketData, SocketServer } from './socketTypes'
-
-const jwtPayloadSchema = z.object({
-    uid: z.number(),
-    ns: z.string()
-})
 
 const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60_000
 const DEFAULT_MAX_TERMINALS = 4
@@ -113,14 +106,36 @@ export function createSocketServer(deps: SocketServerDeps): {
         }
     })
 
+    // Disconnect just the affected account, including attached terminal clients.
+    deps.store.accounts.onRevoke(namespace => {
+        for (const group of [terminalNs, cliNs]) {
+            for (const socket of group.sockets.values()) {
+                if (socket.data.namespace === namespace) socket.disconnect()
+            }
+        }
+    })
+
     cliNs.use((socket, next) => {
         const auth = socket.handshake.auth as Record<string, unknown> | undefined
         const token = typeof auth?.token === 'string' ? auth.token : null
-        const parsedToken = token ? parseAccessToken(token) : null
-        if (!parsedToken || !constantTimeEquals(parsedToken.baseToken, configuration.cliApiToken)) {
+        const parsedToken = token ? resolveAccessToken(token, configuration.cliApiToken, deps.store.accounts) : null
+        if (!parsedToken) {
             return next(new Error('Invalid token'))
         }
-        socket.data.namespace = parsedToken.namespace
+        const ns = parsedToken.namespace
+        if ((auth?.sessionId !== undefined && (typeof auth.sessionId !== 'string' || !deps.store.sessions.getSessionByNamespace(auth.sessionId, ns)))
+            || (auth?.machineId !== undefined && (typeof auth.machineId !== 'string' || !deps.store.machines.getMachineByNamespace(auth.machineId, ns)))) {
+            return next(new Error('Access denied'))
+        }
+        socket.data.namespace = ns
+        const account = parsedToken.account
+        if (account) {
+            socket.data.userId = account.id
+            socket.use((_packet, done) => {
+                if (deps.store.accounts.isCurrent(ns, account.id, account.authVersion)) return done()
+                socket.disconnect()
+            })
+        }
         next()
     })
     cliNs.on('connection', (socket) => registerCliHandlers(socket as CliSocketWithData, {
@@ -149,13 +164,9 @@ export function createSocketServer(deps: SocketServerDeps): {
         }
 
         try {
-            const verified = await jwtVerify(token, deps.jwtSecret, { algorithms: ['HS256'] })
-            const parsed = jwtPayloadSchema.safeParse(verified.payload)
-            if (!parsed.success) {
-                return next(new Error('Invalid token payload'))
-            }
-            socket.data.userId = parsed.data.uid
-            socket.data.namespace = parsed.data.ns
+            const claims = await verifyWebJwt(token, deps.jwtSecret, deps.store.accounts)
+            socket.data.userId = claims.uid
+            socket.data.namespace = claims.ns
             next()
             return
         } catch {

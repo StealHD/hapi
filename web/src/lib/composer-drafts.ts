@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 const STORAGE_KEY = 'hapi:composer-drafts'
 const MAX_DRAFTS = 50
 
@@ -37,7 +38,7 @@ function hydrate(): DraftsMap {
         return cache
     }
     try {
-        const raw = sessionStorage.getItem(STORAGE_KEY)
+        const raw = accountStorage(sessionStorage).getItem(STORAGE_KEY)
         if (!raw) {
             cache = {}
             return cache
@@ -78,7 +79,7 @@ function persist(): void {
     try {
         const drafts = hydrate()
         evict(drafts)
-        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(drafts))
+        accountStorage(sessionStorage).setItem(STORAGE_KEY, JSON.stringify(drafts))
     } catch {
         // Ignore storage errors
     }

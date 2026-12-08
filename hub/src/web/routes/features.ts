@@ -48,7 +48,7 @@ export function createFeaturesRoutes(deps: FeaturesRouteDeps = defaultDeps()): H
                 source: githubPrAwareness.source
             },
             prChipDisplay: deps.getPrChipDisplay(),
-            inputTranslation: { available: deps.isInputTranslationAvailable?.() ?? false }
+            inputTranslation: { available: c.get('namespace') === 'default' && (deps.isInputTranslationAvailable?.() ?? false) }
         })
     })
 

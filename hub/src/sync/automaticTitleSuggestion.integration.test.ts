@@ -51,7 +51,7 @@ describe('automatic first-turn title generation', () => {
         let engine = createEngine()
         try {
             const session = engine.getOrCreateSession('partial-first-turn-restart',
-                { path: '/project', host: 'test' }, null, 'tenant')
+                { path: '/project', host: 'test' }, null, 'default')
             const now = Date.now()
             store.messages.addMessage(session.id, { role: 'user', content: { type: 'text', text: 'Explain deployment' } })
             engine.handleSessionAlive({ sid: session.id, time: now, thinking: true })
@@ -90,7 +90,7 @@ describe('automatic first-turn title generation', () => {
             new RpcRegistry(), { broadcast() {} } as never)
         try {
             const session = engine.getOrCreateSession(`first-turn-${kind}`,
-                { path: '/project', host: 'test' }, null, 'tenant')
+                { path: '/project', host: 'test' }, null, 'default')
             const now = Date.now()
             store.messages.addMessage(session.id, { role: 'user', content: { type: 'text', text: 'Explain deployment' } }, 'initial')
             engine.handleSessionAlive({ sid: session.id, time: now, thinking: true })
@@ -129,7 +129,7 @@ describe('automatic first-turn title generation', () => {
             new RpcRegistry(), { broadcast() {} } as never)
         try {
             const session = engine.getOrCreateSession(`boundary-${boundary}`,
-                { path: '/project', host: 'test' }, null, 'tenant')
+                { path: '/project', host: 'test' }, null, 'default')
             engine.handleSessionAlive({ sid: session.id, time: Date.now(), thinking: boundary === 'thinking' })
             store.messages.addMessage(session.id, { role: 'user', content: { type: 'text', text: 'Explain deployment' } })
             const assistant = store.messages.addMessage(session.id,
@@ -146,7 +146,7 @@ describe('automatic first-turn title generation', () => {
                 }
                 expect(calls).toBe(1)
                 expect(engine.getSession(session.id)?.metadata?.summary?.text).toBe('Ready boundary title')
-                expect(engine.getSession(session.id)?.namespace).toBe('tenant')
+                expect(engine.getSession(session.id)?.namespace).toBe('default')
             }
         } finally {
             engine.stop()

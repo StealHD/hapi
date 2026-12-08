@@ -14,7 +14,7 @@ import { composeInputRequestNotification, getFirstPendingRequest } from '../noti
 
 export class PushNotificationChannel implements NotificationChannel {
     constructor(
-        private readonly pushService: PushService,
+        private readonly pushService: PushService | null,
         private readonly sseManager: SSEManager,
         private readonly visibilityTracker: VisibilityTracker,
         _appUrl: string
@@ -111,6 +111,7 @@ export class PushNotificationChannel implements NotificationChannel {
             this.logBranch(method, session.namespace, 'not-visible')
         }
 
+        if (!this.pushService) return
         this.logBranch(method, session.namespace, 'web-push-fired')
         await this.pushService.sendToNamespace(session.namespace, payload)
     }
@@ -155,6 +156,7 @@ export class PushNotificationChannel implements NotificationChannel {
         // a system-tray ping. The web banner + pulsing-dot already
         // cover the foreground case. Still defer when FCM already
         // delivered this dispatch (nativeGate).
+        if (!this.pushService) return 'unavailable'
         this.logBranch('model-error', session.namespace, 'web-push-fired')
         const result = await this.pushService.sendToNamespace(session.namespace, payload)
         if (result.sent > 0) {

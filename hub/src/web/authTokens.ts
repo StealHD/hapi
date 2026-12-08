@@ -8,8 +8,8 @@ export const PASSKEY_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
 const PASSKEY_SESSION_TYPE = 'passkey_session'
 
 /** Short-lived bearer token accepted by the web API, SSE, and `/terminal`. */
-export async function signWebJwt(jwtSecret: Uint8Array, userId: number, namespace: string): Promise<string> {
-    return await new SignJWT({ uid: userId, ns: namespace })
+export async function signWebJwt(jwtSecret: Uint8Array, userId: number, namespace: string, authVersion?: number): Promise<string> {
+    return await new SignJWT({ uid: userId, ns: namespace, av: authVersion })
         .setProtectedHeader({ alg: 'HS256' })
         .setIssuedAt()
         .setExpirationTime(WEB_JWT_TTL)

@@ -59,7 +59,7 @@ export default defineConfig({
         items: [
           { text: 'CLI Reference', link: '/guide/cli-reference' },
           { text: 'Configuration', link: '/guide/configuration' },
-          { text: 'Namespace', link: '/guide/namespace' },
+          { text: 'Sharing a hub', link: '/guide/namespace' },
           { text: 'Deployment', link: '/guide/deployment' },
           { text: 'Notifications', link: '/guide/notifications' }
         ]

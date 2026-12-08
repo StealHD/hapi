@@ -1,3 +1,4 @@
+import { accountKey, accountStorage } from '@/lib/accountStorage'
 import { useCallback, useSyncExternalStore } from 'react'
 
 /**
@@ -36,7 +37,7 @@ const STATUSES: readonly SessionListStatus[] = ['all', 'active', 'archived']
 
 function safeGetItem(key: string): string | null {
     try {
-        return typeof localStorage === 'undefined' ? null : localStorage.getItem(key)
+        return typeof localStorage === 'undefined' ? null : accountStorage(localStorage).getItem(key)
     } catch {
         return null
     }
@@ -45,8 +46,8 @@ function safeGetItem(key: string): string | null {
 function safeSetItem(key: string, value: string | null): boolean {
     try {
         if (typeof localStorage === 'undefined') return false
-        if (value === null) localStorage.removeItem(key)
-        else localStorage.setItem(key, value)
+        if (value === null) accountStorage(localStorage).removeItem(key)
+        else accountStorage(localStorage).setItem(key, value)
         return true
     } catch {
         return false
@@ -98,7 +99,7 @@ function emit(): void {
 function subscribe(listener: () => void): () => void {
     listeners.add(listener)
     const onStorage = (event: StorageEvent) => {
-        if (event.key !== null && !VIEW_KEYS.includes(event.key)) return
+        if (event.key !== null && !VIEW_KEYS.some(key => accountKey(key) === event.key)) return
         emit()
     }
     if (typeof window !== 'undefined') window.addEventListener('storage', onStorage)

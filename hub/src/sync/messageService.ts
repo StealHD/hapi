@@ -974,7 +974,9 @@ export class MessageService {
             deliveryMode?: MessageDeliveryMode
         }
     ): Promise<{ actualSessionId: string; createdAt: number; inserted: boolean }> {
-        const metadata = this.store.sessions.getSession(sessionId)?.metadata
+        const session = this.store.sessions.getSession(sessionId)
+        if (session && session.namespace !== 'default') return await this.sendMessageNow(sessionId, payload)
+        const metadata = session?.metadata
         // An explicit per-session choice wins; otherwise the hub-wide default
         // decides (read inside the chain so it cannot reorder prompts).
         const explicit = isObject(metadata) && typeof metadata.translateInput === 'boolean'

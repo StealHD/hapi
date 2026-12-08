@@ -1,40 +1,56 @@
 ---
-description: "Share one public HAPI hub across a small team by giving each member an isolated namespace through the access token suffix."
+description: "Give each HAPI member an independent access key and a private workspace on one hub."
 ---
 
-# Namespace (Advanced)
+# Sharing a hub
 
-Namespaces are intended for small teams sharing a single public HAPI hub. Each team member uses a different namespace to isolate their sessions and machines without running separate hubs.
+The hub assigns each account an internal namespace. Its owner keeps the existing
+`CLI_API_TOKEN` and `default` history. **Never share the owner key.** A member
+uses one personal key for the web app, PWA and their own runner.
 
-This is not a default setup path for most users.
+## Invite a member
 
-## How it works
+1. Sign in as the owner. In **Settings → User management**, add a unique username.
+2. Save the key before dismissing the result. Send the HTTPS hub address and
+   key privately. The list never returns the key. It shows account status,
+   online machine count and recent activity, with no link into member sessions.
+3. The member opens the hub URL and enters the key. On their own machine,
+   with their own Codex login, they run the following commands.
 
-- The hub uses a single base `CLI_API_TOKEN`.
-- Clients append `:<namespace>` to the token for isolation.
-
-## Setup
-
-1. On the hub, configure only the base token:
-
-```
-CLI_API_TOKEN="your-base-token"
-```
-
-2. For each user, append a namespace in the client token:
-
-```
-CLI_API_TOKEN="your-base-token:alice"
+```sh
+export HAPI_API_URL='https://hub.example.com'
+hapi auth login
+hapi runner start
 ```
 
-3. Web login, native app pairing and Telegram binding use the same `base:namespace` token.
+Enter the personal key at the prompt. An existing `CLI_API_TOKEN` environment
+variable takes precedence over the saved key. Use a separate `HAPI_HOME` if
+another account already owns the machine ID. Separate OS users or machines
+are necessary for local file and Codex credential isolation. Use separate
+browser profiles on shared computers. Signing out leaves local drafts on disk.
 
-## Limitations and gotchas
+## Manage access
 
-- Hub-side `CLI_API_TOKEN` must not include `:<namespace>`. The hub validates the token from both the environment variable and `settings.json`, and refuses to start with an error if a suffix is present.
-- Namespaces are isolated: sessions, machines, and users are not visible across namespaces.
-- The hub and the CLI on the same machine share `~/.hapi/settings.json`. Running `hapi auth login` with a `base:namespace` token there saves it as the hub's `cliApiToken`, and the hub then refuses to start. On the hub machine, give namespaced CLIs their own `HAPI_HOME` or set `CLI_API_TOKEN` in their environment only.
-- Passkeys belong to the namespace that was signed in when they were added, and sign in only to that namespace. See [Authentication](./authentication.md#passkeys).
-- One machine ID cannot be reused across namespaces.
-  - To run multiple namespaces on one machine, use a separate `HAPI_HOME` per namespace, or clear the machine ID with `hapi auth logout` before switching.
-- Remote spawn is namespace-scoped. If you need remote spawning for multiple namespaces on the same machine, run a separate runner per namespace (use separate `HAPI_HOME`).
+- **Disable** immediately rejects new access and closes the member's live hub
+  connections. The history and key stay in place. Work already started on the
+  member's computer may keep running.
+- **Enable** allows a fresh sign-in with the same key. Reconnect the runner
+  if necessary. Old web JWTs stay invalid.
+- **Reset key** replaces the key and revokes connected clients. Update all
+  of that member's devices. A disabled account stays disabled.
+
+Member keys have no scheduled expiry. The hub stores a digest, so a lost key
+must be reset. Members receive in-app events. Passkeys, Telegram, external
+push, hub-provided voice, title generation and translation are owner-only.
+
+## Security boundary and upgrades
+
+This is application-level isolation with a trusted operator. The operator can
+read the shared database and issue replacement credentials. Use a separate
+hub when that trust is inappropriate.
+
+The old `base:namespace` syntax is rejected, including `:default`. Old named
+spaces remain unassigned. Matching a username never grants their history.
+If anyone received a suffixed token, they already know the owner key. Before
+opening access, [rotate the owner key and JWT signing secret](./authentication.md#rotating-the-access-token)
+and review Telegram bindings. See the [Chinese rollout and rollback guide](./multi-tenant-rollout.md).

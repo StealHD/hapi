@@ -16,6 +16,7 @@ import { SessionJobsStore } from './sessionJobsStore'
 import { SessionRedirectStore } from './sessionRedirectStore'
 import { SessionStore } from './sessionStore'
 import { UserStore } from './userStore'
+import { ACCOUNT_TABLE_SQL, AccountStore } from './accountStore'
 import { PASSKEY_CREDENTIALS_TABLE_SQL, PasskeyStore } from './passkeyStore'
 import { TurnStore } from './turnStore'
 import { SESSION_RECEIPTS_TABLE_SQL, SessionReceiptStore } from './sessionReceipts'
@@ -64,7 +65,7 @@ export {
     WorkGraphValidationError
 } from './workGraph'
 
-export const SCHEMA_VERSION: number = 39
+export const SCHEMA_VERSION: number = 40
 const REQUIRED_TABLES = [
     'sessions',
     'machines',
@@ -85,7 +86,9 @@ const REQUIRED_TABLES = [
     'session_turns',
     'session_redirects',
     'passkey_credentials',
-    'session_receipts'
+    'session_receipts',
+    'hub_accounts',
+    'hub_account_events'
 ] as const
 
 export class Store {
@@ -96,6 +99,7 @@ export class Store {
     readonly sessions: SessionStore
     readonly machines: MachineStore
     readonly messages: MessageStore
+    readonly accounts: AccountStore
     readonly users: UserStore
     readonly passkeys: PasskeyStore
     readonly push: PushStore
@@ -155,6 +159,7 @@ export class Store {
         this.sessions = new SessionStore(this.db)
         this.machines = new MachineStore(this.db)
         this.messages = new MessageStore(this.db)
+        this.accounts = new AccountStore(this.db)
         this.users = new UserStore(this.db)
         this.passkeys = new PasskeyStore(this.db)
         this.push = new PushStore(this.db)
@@ -432,6 +437,7 @@ export class Store {
             36: () => this.migrateFromV36ToV37(),
             37: () => this.migrateFromV37ToV38(),
             38: () => this.migrateFromV38ToV39(),
+            39: () => this.db.exec(ACCOUNT_TABLE_SQL),
         }
 
         if (currentVersion !== 0 && (currentVersion > SCHEMA_VERSION || !stepMigrations[currentVersion])) {
@@ -663,6 +669,7 @@ export class Store {
             CREATE INDEX IF NOT EXISTS idx_session_redirects_namespace_new
                 ON session_redirects(namespace, new_id);
 
+            ${ACCOUNT_TABLE_SQL}
             ${PASSKEY_CREDENTIALS_TABLE_SQL}
 
 

@@ -4,10 +4,9 @@ description: "How CLIs, runners, the web app, native apps and Telegram sign in t
 
 # Authentication
 
-Everything that signs in to a HAPI hub — CLIs, runners, the web app, the
-native apps and Telegram — ultimately depends on one secret: the hub's
-**access token** (`CLI_API_TOKEN`). This page explains each sign-in path, how
-sessions are kept alive, and what rotating the token revokes.
+The hub's `CLI_API_TOKEN` belongs to the owner. Other users receive independent
+keys from **Settings → User management**. Each key authorizes one account.
+Passkeys, native push and Telegram binding are reserved for the owner.
 
 | Client | Signs in with | Details |
 |--------|---------------|---------|
@@ -34,18 +33,13 @@ text.
 
 ### Namespaces
 
-A client may append `:<namespace>` to the token, for example
-`your-token:alice`. The hub splits on the **last** `:`; without a suffix the
-namespace is `default`. Each namespace sees only its own sessions, machines,
-passkeys and Telegram bindings. The hub's own `CLI_API_TOKEN` must be the base
-token without a suffix; the hub refuses to start otherwise. See
-[Namespaces](./namespace.md).
+Use the complete key as issued. The hub assigns the namespace and rejects
+colon suffixes. See [Sharing a hub](./namespace.md).
 
 ## CLI and runner
 
 The CLI and runner authenticate to the hub's `/cli` Socket.IO namespace and
-`/cli` REST routes with the access token (including any `:<namespace>`
-suffix). The CLI looks for it in this order:
+`/cli` REST routes with the personal access key. The CLI looks for it in this order:
 
 1. `CLI_API_TOKEN` environment variable
 2. `cliApiToken` in `~/.hapi/settings.json`
@@ -70,7 +64,7 @@ satisfied with `HAPI_EXTRA_HEADERS_JSON`. See
 
 1. Open the hub URL (for example `http://localhost:3006`), or the address
    printed by `hapi hub --relay`.
-2. Enter the access token, with `:<namespace>` if you use namespaces.
+2. Enter your personal key or, for the owner, the hub access token.
 
 With `--relay`, the terminal also prints a link and QR code of the form
 `https://app.hapi.run/?hub=<hub-url>&token=<access-token>`. Opening it signs
@@ -82,7 +76,7 @@ ask for the **Hub URL** before signing in.
 
 ### Passkeys
 
-After the first sign-in with the token, you can register a passkey (Face ID,
+After signing in with the owner token, the owner can register a passkey (Face ID,
 Touch ID, Windows Hello, Android, or a security key) and stop keeping the
 access token in the browser. See [PWA → Passkey sign-in](./pwa.md#passkey-sign-in)
 for the steps in the web app.
@@ -142,10 +136,8 @@ relying party; that is not supported by configuration alone.
 ## Telegram
 
 When `TELEGRAM_BOT_TOKEN` is set, the hub's bot can open HAPI as a Telegram
-Mini App. The first time, the Mini App asks for the access token
-(`token:<namespace>` if you use namespaces) and binds your Telegram account to
-that namespace. Later sign-ins use only Telegram's signed launch data. A
-Telegram account can be bound to one namespace. See
+Mini App. The owner binds Telegram once with the owner key. Later sign-ins
+use Telegram's signed launch data. Other accounts cannot bind Telegram. See
 [Notifications → Telegram setup](./notifications.md#telegram-setup).
 
 ## Sessions and refresh
@@ -170,13 +162,17 @@ The precise client contract, including 401 handling, is in the
 
 ## Rotating the access token
 
-Rotate the token when it may have leaked or someone should lose access:
+For a member, use **Settings → User management → Reset key**. This revokes
+their previous key and JWTs immediately, including live hub connections.
+Use **Disable** to suspend access while retaining the key.
+
+The following steps and table apply to the owner token only.
 
 1. Set the new token on the hub: change `CLI_API_TOKEN` in its environment,
    or, if you do not set it there, edit `cliApiToken` in the hub's
    `settings.json`. The environment variable wins over the file.
 2. Restart the hub.
-3. On every machine, run `hapi auth login` (or update `CLI_API_TOKEN`) and
+3. On every owner machine, run `hapi auth login` (or update `CLI_API_TOKEN`) and
    restart the runner with `hapi runner start`.
 4. Sign in again on each web browser and native device with the new token,
    and add passkeys again.

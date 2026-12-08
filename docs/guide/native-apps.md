@@ -53,8 +53,8 @@ configuration; see [Notifications](#notifications).
      paste a pairing link into either field to fill both values before tapping
      **Pair**. Use the hub address, not the web frontend address `app.hapi.run`.
 3. The app checks reachability and protocol compatibility, then authenticates
-   and stores credentials for that hub. A namespaced token such as
-   `your-token:team` opens that namespace's sessions.
+   and stores credentials for that hub. The hub selects the account from the
+   key. Passkeys and native push require the owner account.
 
 Use an **HTTPS hub origin**, for example `https://hub.example.com`. Both apps
 identify hubs by origin; path prefixes are not retained. Your phone must be
@@ -222,7 +222,7 @@ both platforms try paired hubs to resolve the session.
 |---|---|
 | Pairing cannot reach the hub | Use the HTTPS hub origin, verify phone network access and certificate trust, and check the hub's listening address or reverse proxy. |
 | Protocol mismatch | Update the app from the App Store / Google Play and update the hub; both apps require the hub protocol version to equal their supported version. |
-| Re-pairing requested | Use the current access token, including the intended namespace suffix. |
+| Re-pairing requested | Use the current personal key without a suffix. |
 | No machines for New Session | Start the Runner, verify its connection and namespace, and check agent availability on that machine. |
 | Microphone missing | Configure a standard transcription provider and ensure the hub is reachable. |
 | Notifications missing | Check OS permission, the build's Firebase/APNs configuration, provider connectivity and hub push settings. |

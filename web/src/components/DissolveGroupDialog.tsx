@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 import { MutationObserver, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ApiClient } from '@/api/client'
 import type { SessionSummary } from '@/types/api'
@@ -25,7 +26,7 @@ function readAllUnconfirmed(scope: string | null): Record<string, string[]> {
     if (unsaved) return unsaved
     if (!scope) return {}
     try {
-        const stored: unknown = JSON.parse(localStorage.getItem(UNCONFIRMED_STORAGE_PREFIX + scope) ?? '{}')
+        const stored: unknown = JSON.parse(accountStorage(localStorage).getItem(UNCONFIRMED_STORAGE_PREFIX + scope) ?? '{}')
         return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored as Record<string, string[]> : {}
     } catch { return {} }
 }
@@ -43,7 +44,7 @@ function updateUnconfirmed(scope: string | null, leaderId: string, change: (ids:
     else delete all[leaderId]
     if (scope) {
         try {
-            localStorage.setItem(UNCONFIRMED_STORAGE_PREFIX + scope, JSON.stringify(all))
+            accountStorage(localStorage).setItem(UNCONFIRMED_STORAGE_PREFIX + scope, JSON.stringify(all))
             unsavedUnconfirmed.delete(scope)
             return
         } catch { /* e.g. quota: keep the retry for this page at least */ }

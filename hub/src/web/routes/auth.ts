@@ -3,7 +3,7 @@ import { PASSKEY_RP_ID } from '@hapi/protocol/passkey'
 import { AuthRequestSchema } from '@hapi/protocol'
 import { getConfiguration } from '../../configuration'
 import { constantTimeEquals } from '../../utils/crypto'
-import { parseAccessToken } from '../../utils/accessToken'
+import { resolveAccessToken } from '../../utils/accessToken'
 import { validateTelegramInitData } from '../telegramInitData'
 import { getOrCreateOwnerId } from '../../config/ownerId'
 import type { WebAppEnv } from '../middleware/auth'
@@ -25,16 +25,18 @@ export function createAuthRoutes(jwtSecret: Uint8Array, store: Store): Hono<WebA
         let firstName: string | undefined
         let lastName: string | undefined
         let namespace: string
+        let authVersion: number | undefined
 
         // Access Token authentication (CLI_API_TOKEN)
         if ('accessToken' in parsed.data) {
             const configuration = getConfiguration()
-            const parsedToken = parseAccessToken(parsed.data.accessToken)
-            if (!parsedToken || !constantTimeEquals(parsedToken.baseToken, configuration.cliApiToken)) {
+            const parsedToken = resolveAccessToken(parsed.data.accessToken, configuration.cliApiToken, store.accounts)
+            if (!parsedToken) {
                 return c.json({ error: 'Invalid access token' }, 401)
             }
-            userId = await getOrCreateOwnerId()
-            firstName = 'Web User'
+            userId = parsedToken.account?.id ?? await getOrCreateOwnerId()
+            authVersion = parsedToken.account?.authVersion
+            firstName = parsedToken.account?.username ?? 'Web User'
             namespace = parsedToken.namespace
         } else if ('passkeySession' in parsed.data) {
             // Refresh a passkey login. The backing credential must still exist
@@ -45,6 +47,7 @@ export function createAuthRoutes(jwtSecret: Uint8Array, store: Store): Hono<WebA
             if (
                 !session
                 || !credential
+                || credential.namespace !== 'default'
                 || credential.rpId !== PASSKEY_RP_ID
                 || credential.namespace !== session.namespace
                 || !constantTimeEquals(credential.tokenFingerprint, fingerprint)
@@ -68,7 +71,7 @@ export function createAuthRoutes(jwtSecret: Uint8Array, store: Store): Hono<WebA
 
             const telegramUserId = String(result.user.id)
             const storedUser = store.users.getUser('telegram', telegramUserId)
-            if (!storedUser) {
+            if (!storedUser || storedUser.namespace !== 'default') {
                 return c.json({ error: 'not_bound' }, 401)
             }
 
@@ -79,8 +82,9 @@ export function createAuthRoutes(jwtSecret: Uint8Array, store: Store): Hono<WebA
             namespace = storedUser.namespace
         }
 
-        const token = await signWebJwt(jwtSecret, userId, namespace)
+        const token = await signWebJwt(jwtSecret, userId, namespace, authVersion)
 
+        c.header('Cache-Control', 'no-store')
         return c.json({
             token,
             user: {

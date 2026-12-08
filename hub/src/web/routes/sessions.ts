@@ -1724,6 +1724,9 @@ export function createSessionsRoutes(
 
         try {
             if (parsed.data.translateInput !== undefined) {
+                if (parsed.data.translateInput && c.get('namespace') !== 'default') {
+                    return c.json({ error: 'Owner only' }, 403)
+                }
                 if (parsed.data.translateInput && !engine.isInputTranslationAvailable()) {
                     return c.json({ error: 'Input translation is not configured on this hub' }, 400)
                 }
@@ -1744,6 +1747,7 @@ export function createSessionsRoutes(
     })
 
     app.post('/sessions/:id/title-suggestion', async (c) => {
+        if (c.get('namespace') !== 'default') return c.json({ error: 'Owner only' }, 403)
         const engine = requireSyncEngine(c, getSyncEngine)
         if (engine instanceof Response) {
             return engine

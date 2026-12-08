@@ -1,3 +1,4 @@
+import { getNamespaceFromToken } from '@/lib/accountStorage'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import {
@@ -25,24 +26,11 @@ const locales: ReadonlyArray<{ value: Locale; label: string }> = [
     { value: 'ja', label: '日本語' },
 ]
 
-function getNamespace(token: string | null): string | null {
-    if (!token) return null
-    try {
-        const payload = token.split('.')[1]
-        if (!payload) return null
-        const base64 = payload.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(payload.length / 4) * 4, '=')
-        const decoded = JSON.parse(atob(base64)) as { ns?: unknown }
-        return typeof decoded.ns === 'string' ? decoded.ns : null
-    } catch {
-        return null
-    }
-}
-
 export default function SettingsGeneralPage() {
     const { t, locale, setLocale } = useTranslation()
-    const { api, baseUrl, token } = useAppContext()
+    const { api, baseUrl, token, signOut } = useAppContext()
     const queryClient = useQueryClient()
-    const isOwner = getNamespace(token) === 'default'
+    const isOwner = getNamespaceFromToken(token) === 'default'
     const { features, isLoading: featuresLoading } = useFeatures(api)
     const { setGithubPrAwareness, isPending } = usePatchFeatures(api)
     const awareness = features?.githubPrAwareness
@@ -95,9 +83,9 @@ export default function SettingsGeneralPage() {
             <SettingsSection title={t('settings.language.label')}>
                 <SettingsChoiceGroup hideLabel label={t('settings.language.label')} value={locale} options={locales} onChange={setLocale} />
             </SettingsSection>
-            <SettingsSection title={t('settings.notifications.title')}>
+            {isOwner && <SettingsSection title={t('settings.notifications.title')}>
                 <PushNotificationsControl />
-            </SettingsSection>
+            </SettingsSection>}
             {isOwner ? (
                 <SettingsSection title={t('settings.general.githubPrAwareness')}>
                     <SettingsSwitch
@@ -222,16 +210,25 @@ export default function SettingsGeneralPage() {
                     ) : null}
                 </SettingsSection>
             ) : null}
-            <SettingsSection title={t('settings.passkeys.title')}>
-                <div className="px-3 py-3">
-                    <PasskeySettings />
-                </div>
-            </SettingsSection>
-            <SettingsSection title={t('settings.companion.title')}>
-                <div className="px-3 py-3">
-                    <CompanionPairing baseUrl={baseUrl} />
-                </div>
-            </SettingsSection>
+            {isOwner && (
+                <>
+                    <SettingsSection title={t('settings.passkeys.title')}>
+                        <div className="px-3 py-3">
+                            <PasskeySettings />
+                        </div>
+                    </SettingsSection>
+                    <SettingsSection title={t('settings.companion.title')}>
+                        <div className="px-3 py-3">
+                            <CompanionPairing baseUrl={baseUrl} />
+                        </div>
+                    </SettingsSection>
+                </>
+            )}
+            {signOut && <SettingsSection>
+                <button className="min-h-11 w-full px-3 text-left text-[var(--app-link)]" onClick={signOut}>
+                    {t('members.signOut')}
+                </button>
+            </SettingsSection>}
         </SettingsPageContent>
     )
 }

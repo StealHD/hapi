@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 import '@assistant-ui/react-markdown/styles/dot.css'
 
 import type { ComponentPropsWithoutRef, ComponentType, MouseEvent, ReactNode } from 'react'
@@ -249,7 +250,7 @@ const schemeListeners = new Set<SchemeListener>()
 
 function readAllowedFromStorage(): Set<string> {
     try {
-        const raw = localStorage.getItem(STORAGE_KEY)
+        const raw = accountStorage(localStorage).getItem(STORAGE_KEY)
         if (!raw) return new Set()
         const parsed = JSON.parse(raw)
         if (!Array.isArray(parsed)) return new Set()
@@ -265,7 +266,7 @@ function readAllowedFromStorage(): Set<string> {
 
 function writeAllowedToStorage(schemes: ReadonlySet<string>): void {
     try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(schemes)))
+        accountStorage(localStorage).setItem(STORAGE_KEY, JSON.stringify(Array.from(schemes)))
     } catch {
         // Storage quota exceeded — silently ignore; in-memory set still works.
     }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { resetAccountDocument } from '@/lib/accountStorage'
 import { getTelegramWebApp, isTelegramEnvironment } from './useTelegram'
 import type { AuthSource } from './useAuth'
 
@@ -80,6 +81,32 @@ export function useAuthSource(baseUrl: string): {
     const accessTokenKey = useMemo(() => getAccessTokenKey(baseUrl), [baseUrl])
     const passkeySessionKey = useMemo(() => getPasskeySessionKey(baseUrl), [baseUrl])
 
+    useEffect(() => {
+        function onStorage(event: StorageEvent) {
+            if (event.key === accessTokenKey || event.key === passkeySessionKey || event.key === null) {
+                resetAccountDocument()
+            }
+        }
+        function onHashChange() {
+            // Navigating to a sign-in link on the same page can skip a full load.
+            if (new URLSearchParams(window.location.hash.slice(1)).get('token')) {
+                window.location.reload()
+            }
+        }
+        function onPageShow(event: PageTransitionEvent) {
+            // Frozen pages can miss storage events while another account signs in.
+            if (event.persisted) resetAccountDocument()
+        }
+        window.addEventListener('storage', onStorage)
+        window.addEventListener('hashchange', onHashChange)
+        window.addEventListener('pageshow', onPageShow)
+        return () => {
+            window.removeEventListener('storage', onStorage)
+            window.removeEventListener('hashchange', onHashChange)
+            window.removeEventListener('pageshow', onPageShow)
+        }
+    }, [accessTokenKey, passkeySessionKey])
+
     // Initialize auth source on mount, with retry for delayed Telegram initData
     useEffect(() => {
         retryCountRef.current = 0
@@ -100,6 +127,7 @@ export function useAuthSource(baseUrl: string): {
         // Check for URL token parameter (for direct access links)
         const urlToken = ignoreLaunchCredentialsRef.current ? null : getTokenFromUrlParams()
         if (urlToken) {
+            clearStoredAccessToken(passkeySessionKey)
             storeAccessToken(accessTokenKey, urlToken) // Save to localStorage for refresh
             setAuthSource({ type: 'accessToken', token: urlToken })
             setIsLoading(false)

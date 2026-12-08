@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ApiClient } from '@/api/client'
 import { FileIcon } from '@/components/FileIcon'
@@ -271,7 +272,7 @@ const STORAGE_KEY_PREFIX = 'hapi-dir-expanded-'
 
 function readExpanded(sessionId: string): Set<string> {
     try {
-        const raw = sessionStorage.getItem(STORAGE_KEY_PREFIX + sessionId)
+        const raw = accountStorage(sessionStorage).getItem(STORAGE_KEY_PREFIX + sessionId)
         if (raw) {
             const parsed = JSON.parse(raw)
             if (Array.isArray(parsed)) return new Set(parsed as string[])
@@ -284,7 +285,7 @@ function readExpanded(sessionId: string): Set<string> {
 
 function writeExpanded(sessionId: string, expanded: Set<string>) {
     try {
-        sessionStorage.setItem(STORAGE_KEY_PREFIX + sessionId, JSON.stringify([...expanded]))
+        accountStorage(sessionStorage).setItem(STORAGE_KEY_PREFIX + sessionId, JSON.stringify([...expanded]))
     } catch {
         // ignore
     }

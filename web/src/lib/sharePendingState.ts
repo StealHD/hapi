@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 /**
  * sessionStorage hand-off between the share picker (`/share`) and the
  * session mount (`SessionChat`).
@@ -31,7 +32,7 @@ type SharePendingRecord = {
 
 function readRecord(): SharePendingRecord | null {
     try {
-        const raw = window.sessionStorage.getItem(SHARE_PENDING_TRANSFER_KEY)
+        const raw = accountStorage(window.sessionStorage).getItem(SHARE_PENDING_TRANSFER_KEY)
         if (!raw) return null
         // Legacy: bare transfer id string (pre-session-binding). Treat as
         // unbound — any active consumer may claim it (restore old behavior
@@ -50,7 +51,7 @@ function readRecord(): SharePendingRecord | null {
 }
 
 function writeRecord(record: SharePendingRecord): void {
-    window.sessionStorage.setItem(SHARE_PENDING_TRANSFER_KEY, JSON.stringify(record))
+    accountStorage(window.sessionStorage).setItem(SHARE_PENDING_TRANSFER_KEY, JSON.stringify(record))
 }
 
 export function setSharePendingTransfer(transferId: string, sessionId: string): void {
@@ -75,7 +76,7 @@ export function consumeSharePendingTransfer(sessionId: string): string | null {
         if (record.sessionId !== '' && record.sessionId !== sessionId) {
             return null
         }
-        window.sessionStorage.removeItem(SHARE_PENDING_TRANSFER_KEY)
+        accountStorage(window.sessionStorage).removeItem(SHARE_PENDING_TRANSFER_KEY)
         return record.transferId
     } catch {
         return null

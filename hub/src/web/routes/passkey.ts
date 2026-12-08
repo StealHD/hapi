@@ -157,7 +157,7 @@ async function optionsFor(
     const challenge = encodePasskeyChallenge({ v: 1, hub, operation: kind, channel, id: random(), nonce: random() })
     if (kind === 'login') {
         const allowCredentials = deps.store.passkeys.listByRpId(PASSKEY_RP_ID)
-            .filter((p) => constantTimeEquals(p.tokenFingerprint, entry.fingerprint))
+            .filter((p) => p.namespace === 'default' && constantTimeEquals(p.tokenFingerprint, entry.fingerprint))
             .map((p) => ({ id: p.id, transports: p.transports }))
         if (allowCredentials.length === 0) throw new Error('no_passkeys')
         const options = await generateAuthenticationOptions({ rpID: PASSKEY_RP_ID, challenge: Buffer.from(challenge, 'base64url'), allowCredentials, userVerification: 'required' })
@@ -198,7 +198,7 @@ async function authenticate(
     claim: () => boolean = () => true
 ) {
     const credential = deps.store.passkeys.get(response.id)
-    if (!credential || credential.rpId !== entry.rpId) throw new Error('Unknown passkey')
+    if (!credential || credential.namespace !== 'default' || credential.rpId !== entry.rpId) throw new Error('Unknown passkey')
     if (!constantTimeEquals(credential.tokenFingerprint, entry.fingerprint)) throw new Error('passkey_revoked')
     const result = await verifyAuthenticationResponse({
         response, expectedChallenge: challenge, expectedOrigin: entry.origins, expectedRPID: entry.rpId,
@@ -371,7 +371,7 @@ export function createPasskeyLoginRoutes(deps: PasskeyRouteDeps): Hono<WebAppEnv
         if (!entry || !constantTimeEquals(sha256(verifier), entry.codeChallenge)) return c.json({ error: 'Invalid authorization code' }, 401)
         deps.challenges.codes.take(code)
         const credential = deps.store.passkeys.get(entry.credentialId)
-        if (!credential || credential.namespace !== entry.namespace || !constantTimeEquals(credential.tokenFingerprint, fingerprint(deps))
+        if (!credential || credential.namespace !== 'default' || credential.namespace !== entry.namespace || !constantTimeEquals(credential.tokenFingerprint, fingerprint(deps))
             || !constantTimeEquals(entry.fingerprint, fingerprint(deps))) return c.json({ error: 'passkey_revoked' }, 401)
         if (entry.operation === 'register') return c.json({ operation: 'register' as const })
         return c.json({ operation: 'login' as const, ...await session(deps, entry.credentialId, entry.namespace) })

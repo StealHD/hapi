@@ -72,7 +72,8 @@ import type {
     WorkspaceRipgrepRequest
 } from '@hapi/protocol/apiTypes'
 import type { Server } from 'socket.io'
-import type { RpcRegistry } from '../socket/rpcRegistry'
+import { requestNamespace } from '../utils/requestNamespace'
+import type { RpcKind, RpcRegistry } from '../socket/rpcRegistry'
 
 const MODEL_LIST_RPC_TIMEOUT_MS = 120_000
 // Codex can spend 30s awaiting startup after preflight and process creation.
@@ -168,7 +169,8 @@ export type RpcUsageQueryResult = UsageQueryResult
 export class RpcGateway {
     constructor(
         private readonly io: Server,
-        private readonly rpcRegistry: RpcRegistry
+        private readonly rpcRegistry: RpcRegistry,
+        private readonly namespaceOf?: (kind: RpcKind, id: string) => string | undefined
     ) {
     }
 
@@ -891,7 +893,7 @@ export class RpcGateway {
         params: unknown,
         timeoutMs: number = DEFAULT_RPC_TIMEOUT_MS
     ): Promise<unknown> {
-        return await this.rpcCall(`${sessionId}:${method}`, params, timeoutMs)
+        return await this.rpcCall('session', sessionId, method, params, timeoutMs)
     }
 
     private async machineRpc(
@@ -900,17 +902,23 @@ export class RpcGateway {
         params: unknown,
         timeoutMs: number = DEFAULT_RPC_TIMEOUT_MS
     ): Promise<unknown> {
-        return await this.rpcCall(`${machineId}:${method}`, params, timeoutMs)
+        return await this.rpcCall('machine', machineId, method, params, timeoutMs)
     }
 
-    private async rpcCall(method: string, params: unknown, timeoutMs: number = DEFAULT_RPC_TIMEOUT_MS): Promise<unknown> {
-        const socketId = this.rpcRegistry.getSocketIdForMethod(method)
+    private async rpcCall(kind: RpcKind, id: string, name: string, params: unknown, timeoutMs: number): Promise<unknown> {
+        const method = id + ':' + name
+        const namespace = this.namespaceOf ? this.namespaceOf(kind, id) : 'default'
+        const caller = requestNamespace.getStore()
+        if (!namespace || (caller && caller !== namespace)) {
+            throw new RpcTargetMissingError(method, 'handler-not-registered')
+        }
+        const socketId = this.rpcRegistry.getSocketIdForMethod(method, namespace, kind)
         if (!socketId) {
             throw new RpcTargetMissingError(method, 'handler-not-registered')
         }
 
         const socket = this.io.of('/cli').sockets.get(socketId)
-        if (!socket) {
+        if (!socket || (this.namespaceOf && socket.data?.namespace !== namespace)) {
             throw new RpcTargetMissingError(method, 'socket-disconnected')
         }
 

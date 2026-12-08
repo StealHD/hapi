@@ -42,7 +42,7 @@ hapi hub
 ```
 
 Then message your bot with `/start`, open the app, and bind using
-`CLI_API_TOKEN:<namespace>` (for example, `your-token:default`).
+the owner’s `CLI_API_TOKEN`. Members receive in-app updates only.
 
 Related environment variables:
 

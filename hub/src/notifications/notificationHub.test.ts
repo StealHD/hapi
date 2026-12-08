@@ -124,6 +124,30 @@ function createSession(overrides: Partial<Session> = {}): Session {
 }
 
 describe('NotificationHub', () => {
+    it('routes member approvals exclusively to in-app channels, even without member configuration', async () => {
+        const engine = new FakeSyncEngine()
+        const owner = new StubChannel()
+        const inApp = new StubChannel()
+        const hub = new NotificationHub(engine as unknown as SyncEngine, [owner], {
+            memberChannels: [inApp], permissionDebounceMs: 5
+        })
+        const unconfigured = new NotificationHub(engine as unknown as SyncEngine, [owner], { permissionDebounceMs: 5 })
+        try {
+            const member = createSession({
+                namespace: 'member-a',
+                agentState: { requests: { req: { tool: 'Edit', arguments: {}, createdAt: 1 } } }
+            })
+            engine.setSession(member)
+            engine.emit({ type: 'session-updated', sessionId: member.id })
+            await sleep(25)
+            expect(inApp.permissionSessions).toEqual([member])
+            expect(owner.permissionSessions).toEqual([])
+        } finally {
+            hub.stop()
+            unconfigured.stop()
+        }
+    })
+
     it('debounces permission notifications and triggers when request IDs change', async () => {
         const engine = new FakeSyncEngine()
         const channel = new StubChannel()

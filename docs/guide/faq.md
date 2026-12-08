@@ -67,7 +67,7 @@ After signing in once with the token, you can add **passkeys** (Face ID, Touch I
 
 ### Do you support multiple accounts?
 
-Yes. We support lightweight multi-account access via namespaces for shared team hubs. See [Namespace (Advanced)](./namespace.md).
+Yes. Create a personal key for each member in **Settings → User management**. See [Sharing a hub](./namespace.md).
 
 ### Can I use HAPI without Telegram?
 
@@ -290,7 +290,7 @@ hapi doctor clean
 | Aspect | Happy | HAPI |
 |--------|-------|------|
 | Design | Cloud-first | Local-first |
-| Users | Multi-user | Single user by default; lightweight multi-account isolation via [namespaces](./namespace.md) |
+| Users | Multi-user | Owner and [independent member accounts](./namespace.md) |
 | Deployment | Multiple services | Single binary |
 | Session history | Encrypted on server | Stored on your own hub |
 

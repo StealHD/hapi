@@ -1,3 +1,4 @@
+import { accountKey, accountStorage } from '@/lib/accountStorage'
 import { useSyncExternalStore } from 'react'
 import { EMPTY_READ_STATE, mergeReadState, type SessionReadState, type SessionReadStateRequest } from '@hapi/protocol'
 import { randomId } from '@/lib/randomId'
@@ -33,7 +34,7 @@ function trustUntilNextCheckpoint(): void {
 function readStore(key = scope): Store {
     if (trusted && cache?.key === key) return cache.store
     let raw: string | null
-    try { raw = localStorage.getItem(PREFIX + key) } catch { return {} }
+    try { raw = accountStorage(localStorage).getItem(PREFIX + key) } catch { return {} }
     if (cache?.key !== key || cache.raw !== raw) {
         let store: Store
         try { store = JSON.parse(raw ?? '{}') as Store } catch { store = {} }
@@ -45,7 +46,7 @@ function readStore(key = scope): Store {
 function save(store: Store, key = scope): boolean {
     try {
         const raw = JSON.stringify(store)
-        localStorage.setItem(PREFIX + key, raw)
+        accountStorage(localStorage).setItem(PREFIX + key, raw)
         cache = { key, raw, store }
         trustUntilNextCheckpoint()
         return true
@@ -292,7 +293,7 @@ export function getUnreadSessionCount(sessions: Iterable<SessionInput>): number 
 }
 function subscribe(listener: () => void): () => void {
     const storage = (event: StorageEvent) => {
-        if (event.key === PREFIX + scope || event.key === null) { changeVersion += 1; listener(); void flushSessionReadState() }
+        if (event.key === accountKey(PREFIX + scope) || event.key === null) { changeVersion += 1; listener(); void flushSessionReadState() }
     }
     window.addEventListener(CHANGE_EVENT, listener)
     window.addEventListener('storage', storage)

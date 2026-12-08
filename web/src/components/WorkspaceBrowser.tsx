@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { ApiClient } from '@/api/client'
@@ -162,7 +163,7 @@ const SHOW_HIDDEN_STORAGE_KEY = 'hapi:workspaceBrowserShowHidden'
 
 function readShowHidden(): boolean {
     try {
-        return localStorage.getItem(SHOW_HIDDEN_STORAGE_KEY) === '1'
+        return accountStorage(localStorage).getItem(SHOW_HIDDEN_STORAGE_KEY) === '1'
     } catch {
         return false
     }
@@ -200,7 +201,7 @@ export function WorkspaceBrowser(props: {
             return
         }
         try {
-            const lastUsed = localStorage.getItem('hapi:lastMachineId')
+            const lastUsed = accountStorage(localStorage).getItem('hapi:lastMachineId')
             const found = lastUsed ? machines.find(m => m.id === lastUsed) : null
             setMachineId(found ? found.id : machines[0].id)
         } catch {
@@ -287,7 +288,7 @@ export function WorkspaceBrowser(props: {
         const next = !showHidden
         setShowHidden(next)
         try {
-            localStorage.setItem(SHOW_HIDDEN_STORAGE_KEY, next ? '1' : '0')
+            accountStorage(localStorage).setItem(SHOW_HIDDEN_STORAGE_KEY, next ? '1' : '0')
         } catch {
         }
         if (currentPath) void loadDirectory(currentPath, next)

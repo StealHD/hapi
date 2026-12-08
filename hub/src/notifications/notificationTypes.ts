@@ -53,6 +53,7 @@ export type NotificationChannel = {
 }
 
 export type NotificationHubOptions = {
+    memberChannels?: NotificationChannel[]
     readyCooldownMs?: number
     permissionDebounceMs?: number
     /**

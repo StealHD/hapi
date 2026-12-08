@@ -6,14 +6,19 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { writeAutoBridgeTransientModelErrorsEnabled } from '../../config/autoBridgeTransientModelErrors'
+import { Store } from '../../store'
 import { createCliRoutes } from './cli'
 import { SessionIdentityConflictError } from '../../store/sessions'
+
+const accountDb = new Store(':memory:')
+const tenantKey = accountDb.accounts.create('tenant-a')!.key
+afterAll(() => accountDb.close())
 
 function createApp(engine: Partial<SyncEngine>) {
     const app = new Hono()
     app.route('/cli', createCliRoutes(() => engine as SyncEngine, () => ({
         cliApiToken: 'test-token', dataDir, githubPrAwareness: true, sources: { githubPrAwareness: 'file' }
-    })))
+    }), accountDb.accounts))
     return app
 }
 
@@ -47,7 +52,7 @@ describe('cli shutdown preparation', () => {
 
     it('requires the same namespace and runner machine before requesting shutdown', async () => {
         const f = fixture()
-        expect((await f.request('machine-1', 'test-token:other')).status).toBe(403)
+        expect((await f.request('machine-1', tenantKey)).status).toBe(403)
         expect((await f.request('machine-2')).status).toBe(403)
         expect(f.calls()).toBe(0)
         const response = await f.request('machine-1')
@@ -586,7 +591,7 @@ describe('cli autoBridgeTransientModelErrors namespace gate', () => {
         const tenantCreate = await app.request('/cli/sessions', {
             method: 'POST',
             headers: {
-                authorization: 'Bearer test-token:tenant-a',
+                authorization: `Bearer ${tenantKey}`,
                 'content-type': 'application/json'
             },
             body: JSON.stringify({
@@ -600,7 +605,7 @@ describe('cli autoBridgeTransientModelErrors namespace gate', () => {
         expect(tenantCreateBody.autoBridgeTransientModelErrors).toBe(false)
 
         const tenantGet = await app.request(`/cli/sessions/${sessionId}`, {
-            headers: { authorization: 'Bearer test-token:tenant-a' }
+            headers: { authorization: `Bearer ${tenantKey}` }
         })
         expect(tenantGet.status).toBe(200)
         const tenantGetBody = await tenantGet.json() as { autoBridgeTransientModelErrors?: boolean }

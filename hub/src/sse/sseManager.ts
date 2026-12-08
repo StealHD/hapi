@@ -216,6 +216,14 @@ export class SSEManager {
         return seq
     }
 
+    disconnectNamespace(namespace: string): void {
+        for (const connection of this.connections.values()) {
+            if (connection.namespace !== namespace) continue
+            this.unsubscribe(connection.id)
+            connection.close?.()
+        }
+    }
+
     unsubscribe(id: string): void {
         this.connections.delete(id)
         this.visibilityTracker.removeConnection(id)

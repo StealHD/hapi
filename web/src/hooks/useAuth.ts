@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { activateAccount } from '@/lib/accountStorage'
 import { AuthProxyRedirectError } from '@/api/authProxy'
 import { ApiClient, ApiError } from '@/api/client'
 import type { AuthResponse } from '@/types/api'
@@ -172,6 +173,7 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
                 transientFailureCountRef.current = 0
                 nextTransientRetryAtRef.current = 0
                 lastErrorKindRef.current = null
+                if (!activateAccount(auth.token, baseUrl)) return null
                 tokenRef.current = auth.token
                 setSession({ token: auth.token, user: auth.user, authSource: currentSource, baseUrl })
                 setError(null)
@@ -284,6 +286,7 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
             lastErrorKindRef.current = null
             refreshPromiseRef.current = null
             setTransientRetryTick(0)
+            if (!activateAccount(auth.token, baseUrl)) return
             tokenRef.current = auth.token
             setSession({ token: auth.token, user: auth.user, authSource: currentSource, baseUrl })
             setNeedsBinding(false)

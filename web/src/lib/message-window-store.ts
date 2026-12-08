@@ -1,3 +1,4 @@
+import { accountKey, accountStorage } from '@/lib/accountStorage'
 import { AGENT_MESSAGE_PAYLOAD_TYPE } from '@hapi/protocol'
 import { getReasoningStreamId, unwrapRoleWrappedRecordEnvelope } from '@hapi/protocol/messages'
 import type { ApiClient } from '@/api/client'
@@ -233,7 +234,7 @@ function persistState(sessionId: string, state: InternalState): void {
     }
     try {
         if (!shouldPersistState(state)) {
-            sessionStorage.removeItem(getStorageKey(sessionId))
+            accountStorage(sessionStorage).removeItem(getStorageKey(sessionId))
             return
         }
         const persisted: PersistedMessageWindowState = {
@@ -248,7 +249,7 @@ function persistState(sessionId: string, state: InternalState): void {
             epoch: state.epoch,
             requiresLatestReset: state.requiresLatestReset
         }
-        sessionStorage.setItem(getStorageKey(sessionId), JSON.stringify(persisted))
+        accountStorage(sessionStorage).setItem(getStorageKey(sessionId), JSON.stringify(persisted))
         pruneExcessPersistedWindows()
     } catch {
     }
@@ -264,7 +265,7 @@ function clearPersistedState(sessionId: string): void {
         return
     }
     try {
-        sessionStorage.removeItem(getStorageKey(sessionId))
+        accountStorage(sessionStorage).removeItem(getStorageKey(sessionId))
     } catch {
     }
 }
@@ -289,7 +290,7 @@ function hasProtectedMessages(messages: ReadonlyArray<{
 
 function hasProtectedPersistedWindow(key: string): boolean {
     try {
-        const raw = sessionStorage.getItem(key)
+        const raw = accountStorage(sessionStorage).getItem(key)
         if (!raw) {
             return false
         }
@@ -335,18 +336,18 @@ function pruneExcessPersistedWindows(): void {
         }
         let inactiveCount = 0
         const candidateKeys: string[] = []
+        // Scan the backing store once, even when many accounts have retained windows.
+        const prefix = accountKey(STORAGE_KEY_PREFIX)
         for (let i = 0; i < sessionStorage.length; i += 1) {
             const key = sessionStorage.key(i)
-            if (!key || !key.startsWith(STORAGE_KEY_PREFIX)) {
-                continue
-            }
-            const id = key.slice(STORAGE_KEY_PREFIX.length)
+            if (!key?.startsWith(prefix)) continue
+            const id = key.slice(prefix.length)
             if ((listeners.get(id)?.size ?? 0) > 0) {
                 continue
             }
             inactiveCount += 1
             if (!states.has(id)) {
-                candidateKeys.push(key)
+                candidateKeys.push(STORAGE_KEY_PREFIX + id)
             }
         }
         let excess = inactiveCount - MAX_RETAINED_INACTIVE_WINDOWS
@@ -360,7 +361,7 @@ function pruneExcessPersistedWindows(): void {
             if (hasProtectedPersistedWindow(key)) {
                 continue
             }
-            sessionStorage.removeItem(key)
+            accountStorage(sessionStorage).removeItem(key)
             excess -= 1
         }
     } catch {
@@ -467,7 +468,7 @@ function hydrateState(sessionId: string): InternalState | null {
         return null
     }
     try {
-        const raw = sessionStorage.getItem(getStorageKey(sessionId))
+        const raw = accountStorage(sessionStorage).getItem(getStorageKey(sessionId))
         if (!raw) {
             return null
         }

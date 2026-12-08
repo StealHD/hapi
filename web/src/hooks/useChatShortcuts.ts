@@ -1,3 +1,4 @@
+import { accountKey, accountStorage } from '@/lib/accountStorage'
 import { useSyncExternalStore } from 'react'
 import { CHAT_SHORTCUTS_STORAGE_KEY, DEFAULT_CHAT_SHORTCUTS, parseChatShortcuts, type ChatShortcuts } from '@/lib/chatShortcuts'
 
@@ -8,7 +9,7 @@ let unsaved: ChatShortcuts | null = null
 function getSnapshot(): ChatShortcuts {
     if (unsaved) return unsaved
     try {
-        const raw = localStorage.getItem(CHAT_SHORTCUTS_STORAGE_KEY)
+        const raw = accountStorage(localStorage).getItem(CHAT_SHORTCUTS_STORAGE_KEY)
         if (raw !== snapshot.raw) snapshot = { raw, shortcuts: parseChatShortcuts(raw) }
     } catch {
         return DEFAULT_CHAT_SHORTCUTS
@@ -18,7 +19,7 @@ function getSnapshot(): ChatShortcuts {
 
 function subscribe(onChange: () => void): () => void {
     const onStorage = (event: StorageEvent) => {
-        if (event.key === CHAT_SHORTCUTS_STORAGE_KEY || event.key === null) onChange()
+        if (event.key === accountKey(CHAT_SHORTCUTS_STORAGE_KEY) || event.key === null) onChange()
     }
     window.addEventListener(CHANGE_EVENT, onChange)
     window.addEventListener('storage', onStorage)
@@ -30,8 +31,8 @@ function subscribe(onChange: () => void): () => void {
 
 export function setChatShortcuts(shortcuts: ChatShortcuts): void {
     try {
-        if (shortcuts === DEFAULT_CHAT_SHORTCUTS) localStorage.removeItem(CHAT_SHORTCUTS_STORAGE_KEY)
-        else localStorage.setItem(CHAT_SHORTCUTS_STORAGE_KEY, JSON.stringify(shortcuts))
+        if (shortcuts === DEFAULT_CHAT_SHORTCUTS) accountStorage(localStorage).removeItem(CHAT_SHORTCUTS_STORAGE_KEY)
+        else accountStorage(localStorage).setItem(CHAT_SHORTCUTS_STORAGE_KEY, JSON.stringify(shortcuts))
         unsaved = null
     } catch {
         unsaved = shortcuts

@@ -77,7 +77,9 @@ export class AutomaticTitleSuggestionService {
                 try {
                     if (this.stopped) return
                     if (!this.titleSuggestionService.isConfigured()) return
-                    const metadata = this.sessionCache.getSession(sessionId)?.metadata
+                    const session = this.sessionCache.getSession(sessionId)
+                    if (session?.namespace && session.namespace !== 'default') return
+                    const metadata = session?.metadata
                     if (metadata?.name?.trim() || metadata?.summary?.text?.trim()
                         || metadata?.titleSuggestionAutoAttemptedAt !== undefined) return
                     if (turn?.first === false) return

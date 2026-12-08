@@ -8,11 +8,11 @@ import type { EventPublisher } from './eventPublisher'
 const stores: Store[] = []
 afterEach(() => { for (const store of stores.splice(0)) store.close() })
 
-function setup(provider = { suggest: async (_prompt: string) => 'Fallback title' }) {
+function setup(provider = { suggest: async (_prompt: string) => 'Fallback title' }, namespace = 'default') {
     const store = new Store(':memory:')
     stores.push(store)
     const cache = new SessionCache(store, { emit() {} } as unknown as EventPublisher)
-    const session = cache.getOrCreateSession('edge-case', { path: '/project', host: 'test' }, null, 'tenant')
+    const session = cache.getOrCreateSession('edge-case', { path: '/project', host: 'test' }, null, namespace)
     const service = new TitleSuggestionService(store, { provider })
     const automatic = new AutomaticTitleSuggestionService(cache, service, () => 1000)
     const add = (role: string, text: string, queued = false) => store.messages.addMessage(session.id,
@@ -27,6 +27,16 @@ function deferred() {
 }
 
 describe('automatic title safety and first-turn eligibility', () => {
+    it('never forwards member prompts to the owner title provider', async () => {
+        let calls = 0
+        const h = setup({ suggest: async () => { calls++; return 'Unexpected' } }, 'member-a')
+        h.automatic.onTurnStarted(h.session.id)
+        h.add('user', 'Private task')
+        h.add('assistant', 'Private output')
+        await h.automatic.onTurnCompleted(h.session.id)
+        expect(calls).toBe(0)
+    })
+
     it('uses the observed first turn for steering when completion has no ready record', async () => {
         const h = setup()
         h.automatic.onTurnStarted(h.session.id)
@@ -144,7 +154,7 @@ describe('automatic title safety and first-turn eligibility', () => {
         h.add('user', 'Explain deployment'); h.add('assistant', 'Deployment explained')
         const work = h.automatic.onTurnCompleted(h.session.id)
         await Promise.resolve()
-        h.store.sessions.deleteSession(h.session.id, 'tenant')
+        h.store.sessions.deleteSession(h.session.id, 'default')
         pending.resolve('Deleted title')
         await work
         expect(h.store.sessions.getSession(h.session.id)).toBeNull()

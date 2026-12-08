@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 import { useCallback, useMemo, useState } from 'react'
 
 const STORAGE_KEY = 'hapi:recentPaths'
@@ -7,7 +8,7 @@ type RecentPathsData = Record<string, string[]>
 
 function loadRecentPaths(): RecentPathsData {
     try {
-        const stored = localStorage.getItem(STORAGE_KEY)
+        const stored = accountStorage(localStorage).getItem(STORAGE_KEY)
         return stored ? JSON.parse(stored) : {}
     } catch {
         return {}
@@ -16,7 +17,7 @@ function loadRecentPaths(): RecentPathsData {
 
 function saveRecentPaths(data: RecentPathsData): void {
     try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+        accountStorage(localStorage).setItem(STORAGE_KEY, JSON.stringify(data))
     } catch {
         // Ignore storage errors
     }
@@ -48,7 +49,7 @@ export function useRecentPaths() {
 
     const getLastUsedMachineId = useCallback((): string | null => {
         try {
-            return localStorage.getItem('hapi:lastMachineId')
+            return accountStorage(localStorage).getItem('hapi:lastMachineId')
         } catch {
             return null
         }
@@ -56,7 +57,7 @@ export function useRecentPaths() {
 
     const setLastUsedMachineId = useCallback((machineId: string): void => {
         try {
-            localStorage.setItem('hapi:lastMachineId', machineId)
+            accountStorage(localStorage).setItem('hapi:lastMachineId', machineId)
         } catch {
             // Ignore storage errors
         }

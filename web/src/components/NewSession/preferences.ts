@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 import {
     CREATABLE_AGENT_FLAVORS,
     getPermissionModesForFlavor,
@@ -78,7 +79,7 @@ export function seedNewSessionFromPeerSpawnDefaults(
 
 export function loadPreferredAgent(): AgentType {
     try {
-        const stored = localStorage.getItem(AGENT_STORAGE_KEY)
+        const stored = accountStorage(localStorage).getItem(AGENT_STORAGE_KEY)
         if (stored && VALID_AGENTS.includes(stored as AgentType)) {
             return stored as AgentType
         }
@@ -90,7 +91,7 @@ export function loadPreferredAgent(): AgentType {
 
 export function savePreferredAgent(agent: AgentType): void {
     try {
-        localStorage.setItem(AGENT_STORAGE_KEY, agent)
+        accountStorage(localStorage).setItem(AGENT_STORAGE_KEY, agent)
     } catch {
         // Ignore storage errors
     }
@@ -98,7 +99,7 @@ export function savePreferredAgent(agent: AgentType): void {
 
 export function loadPreferredYoloMode(): boolean {
     try {
-        const stored = localStorage.getItem(YOLO_STORAGE_KEY)
+        const stored = accountStorage(localStorage).getItem(YOLO_STORAGE_KEY)
         // No key → stock yolo (matches hub peerSpawnDefaults / STOCK_PEER_SPAWN_DEFAULTS).
         if (stored === null) {
             return true
@@ -112,7 +113,7 @@ export function loadPreferredYoloMode(): boolean {
 /** True only when the operator previously persisted a Yolo preference. */
 export function hasSavedPreferredYoloMode(): boolean {
     try {
-        return localStorage.getItem(YOLO_STORAGE_KEY) !== null
+        return accountStorage(localStorage).getItem(YOLO_STORAGE_KEY) !== null
     } catch {
         return false
     }
@@ -120,7 +121,7 @@ export function hasSavedPreferredYoloMode(): boolean {
 
 export function savePreferredYoloMode(enabled: boolean): void {
     try {
-        localStorage.setItem(YOLO_STORAGE_KEY, enabled ? 'true' : 'false')
+        accountStorage(localStorage).setItem(YOLO_STORAGE_KEY, enabled ? 'true' : 'false')
     } catch {
         // Ignore storage errors
     }
@@ -135,7 +136,7 @@ export function loadPreferredLaunchSettings(
     agent: AgentType
 ): PreferredLaunchSettings | null {
     try {
-        const raw = localStorage.getItem(launchSettingsStorageKey(machineId, agent))
+        const raw = accountStorage(localStorage).getItem(launchSettingsStorageKey(machineId, agent))
         if (!raw) {
             return null
         }
@@ -162,7 +163,7 @@ export function savePreferredLaunchSettings(
     settings: PreferredLaunchSettings
 ): void {
     try {
-        localStorage.setItem(
+        accountStorage(localStorage).setItem(
             launchSettingsStorageKey(machineId, agent),
             JSON.stringify(settings)
         )

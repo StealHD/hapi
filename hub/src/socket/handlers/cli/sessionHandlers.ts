@@ -347,6 +347,11 @@ export function registerSessionHandlers(socket: CliSocketWithData, deps: Session
             return
         }
 
+        if (metadata && typeof metadata === 'object' && 'machineId' in metadata &&
+            typeof metadata.machineId === 'string' && !store.machines.getMachineByNamespace(metadata.machineId, sessionAccess.value.namespace)) {
+            reply({ result: 'error' })
+            return
+        }
         const gatedMetadata = gateExternalRefs(metadata)
         if (!externalRefsInMetadataValid(gatedMetadata)) {
             reply({ result: 'error' })

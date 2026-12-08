@@ -15,6 +15,7 @@ import { useDelayedFlag } from '@/hooks/useDelayedFlag'
 import { useSessions } from '@/hooks/queries/useSessions'
 import { useReconnectingState } from '@/hooks/useReconnectingState'
 import { useSyncingState } from '@/hooks/useSyncingState'
+import { getNamespaceFromToken, resetAccountDocument } from '@/lib/accountStorage'
 import { pushNotificationsDisabled, usePushNotifications } from '@/hooks/usePushNotifications'
 import { useViewportHeight } from '@/hooks/useViewportHeight'
 import { useVisibilityReporter } from '@/hooks/useVisibilityReporter'
@@ -61,6 +62,17 @@ function withPwaBanner(content: ReactNode) {
     )
 }
 
+// A browser push endpoint belongs to the installation, not the signed-in
+// person. Retire it when leaving the owner account on a shared device.
+async function detachOwnerPush() {
+    try {
+        const registration = await navigator.serviceWorker?.getRegistration()
+        const subscription = await registration?.pushManager?.getSubscription()
+        await subscription?.unsubscribe()
+        for (const notification of await registration?.getNotifications?.() ?? []) notification.close()
+    } catch { /* Push is unavailable in some browsers. */ }
+}
+
 export function App() {
     return (
         <ToastProvider>
@@ -76,6 +88,7 @@ function AppInner() {
     const { serverUrl, baseUrl, setServerUrl, clearServerUrl } = useServerUrl()
     const { authSource, isLoading: isAuthSourceLoading, setAccessToken, setPasskeySession, clearAuth } = useAuthSource(baseUrl)
     const { token, api, isLoading: isAuthLoading, error: authError, needsBinding, connectionError, retryConnection, cancelRecovery, bind, handleSseClosed } = useAuth(authSource, baseUrl)
+    const isOwner = getNamespaceFromToken(token) === 'default'
     const isOnline = useOnlineStatus()
     const connectionMessage = connectionError ? authConnectionMessage(connectionError, isOnline) : null
     const [titleSuggestionAvailable, setTitleSuggestionAvailable] = useState(false)
@@ -224,7 +237,10 @@ function AppInner() {
         isLoading: appBadgeSessionsLoading,
         hasError: Boolean(appBadgeSessionsError),
     })
-    const { isSupported: isPushSupported, permission: pushPermission, subscribe } = usePushNotifications(api)
+    const { isSupported: isPushSupported, permission: pushPermission, subscribe } = usePushNotifications(isOwner ? api : null)
+    useEffect(() => {
+        if (token && !isOwner) void detachOwnerPush()
+    }, [isOwner, token])
 
     useEffect(() => {
         if (baseUrlRef.current === baseUrl) {
@@ -270,7 +286,7 @@ function AppInner() {
             pushPromptedRef.current = false
             return
         }
-        if (isTelegramApp() || !isPushSupported) {
+        if (!isOwner || isTelegramApp() || !isPushSupported) {
             return
         }
         if (pushPromptedRef.current) {
@@ -285,7 +301,7 @@ function AppInner() {
         }
 
         void run()
-    }, [api, isPushSupported, pushPermission, subscribe, token])
+    }, [api, isOwner, isPushSupported, pushPermission, subscribe, token])
 
     const handleSseConnect = useCallback((info: { resumed: boolean }) => {
         // Clear disconnected state on successful connection
@@ -585,7 +601,15 @@ function AppInner() {
     }
 
     return (
-        <AppContextProvider value={{ api, token, baseUrl, titleSuggestionAvailable }}>
+        <AppContextProvider value={{
+            api, token, baseUrl, titleSuggestionAvailable: isOwner && titleSuggestionAvailable,
+            signOut: authSource.type === 'telegram' ? undefined : async () => {
+                clearAuth()
+                clearSignInUrl(true)
+                if (isOwner) await detachOwnerPush()
+                resetAccountDocument()
+            }
+        }}>
             <VoiceProvider>
                 <SyncingBanner isSyncing={revealSyncing} />
                 <ReconnectingBanner

@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 const RECENT_SKILLS_KEY = 'hapi-recent-skills'
 const MAX_RECENT_SKILLS = 200
 
@@ -14,7 +15,7 @@ function safeParseJson(value: string): unknown {
 export function getRecentSkills(): RecentSkillsMap {
     if (typeof window === 'undefined') return {}
     try {
-        const raw = localStorage.getItem(RECENT_SKILLS_KEY)
+        const raw = accountStorage(localStorage).getItem(RECENT_SKILLS_KEY)
         if (!raw) return {}
         const parsed = safeParseJson(raw)
         if (!parsed || typeof parsed !== 'object') return {}
@@ -46,7 +47,7 @@ export function markSkillUsed(skillName: string): void {
             .slice(0, MAX_RECENT_SKILLS)
 
         const next: RecentSkillsMap = Object.fromEntries(entries)
-        localStorage.setItem(RECENT_SKILLS_KEY, JSON.stringify(next))
+        accountStorage(localStorage).setItem(RECENT_SKILLS_KEY, JSON.stringify(next))
     } catch {
         // Ignore storage errors
     }

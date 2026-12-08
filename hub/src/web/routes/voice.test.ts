@@ -22,7 +22,9 @@ async function authHeaders() {
 
 function createApp(dataDir?: string) {
     const app = new Hono<WebAppEnv>()
-    app.use('*', createAuthMiddleware(JWT_SECRET))
+    app.use('*', createAuthMiddleware(JWT_SECRET, {
+        isCurrent: (ns, uid, version) => ns === 'other' && uid === 2 && version === 1
+    }))
     app.route('/api', createVoiceRoutes(dataDir ? { dataDir } : {}))
     return app
 }
@@ -949,7 +951,7 @@ describe('transcription credentials onboarding', () => {
         dir = mkdtempSync(join(tmpdir(), 'hapi-voice-creds-ns-'))
         writeFileSync(join(dir, 'settings.json'), JSON.stringify({}))
         const app = createApp(dir)
-        const token = await new SignJWT({ uid: 2, ns: 'other' })
+        const token = await new SignJWT({ uid: 2, ns: 'other', av: 1 })
             .setProtectedHeader({ alg: 'HS256' })
             .setIssuedAt()
             .setExpirationTime('1h')

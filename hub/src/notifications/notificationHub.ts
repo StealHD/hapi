@@ -10,6 +10,7 @@ import { extractMessageEventType } from './eventParsing'
 
 export class NotificationHub {
     private readonly channels: NotificationChannel[]
+    private readonly memberChannels: NotificationChannel[]
     private readonly readyCooldownMs: number
     private readonly permissionDebounceMs: number
     private readonly modelErrorRetryDelaysMs: number[]
@@ -40,6 +41,7 @@ export class NotificationHub {
         options?: NotificationHubOptions
     ) {
         this.channels = channels
+        this.memberChannels = options?.memberChannels ?? []
         this.readyCooldownMs = options?.readyCooldownMs ?? 5000
         this.permissionDebounceMs = options?.permissionDebounceMs ?? 500
         this.modelErrorRetryDelaysMs = options?.modelErrorRetryDelaysMs
@@ -406,9 +408,13 @@ export class NotificationHub {
         await this.notifySessionCompletion(session, reason)
     }
 
+    private channelsFor(session: Session): NotificationChannel[] {
+        return session.namespace === 'default' ? this.channels : this.memberChannels
+    }
+
     private async notifyReady(session: Session): Promise<void> {
         const ctx: NotificationSendContext = { nativeGate: { sent: false } }
-        for (const channel of this.channels) {
+        for (const channel of this.channelsFor(session)) {
             try {
                 await channel.sendReady(session, ctx)
             } catch (error) {
@@ -419,7 +425,7 @@ export class NotificationHub {
 
     private async notifyPermission(session: Session): Promise<void> {
         const ctx: NotificationSendContext = { nativeGate: { sent: false } }
-        for (const channel of this.channels) {
+        for (const channel of this.channelsFor(session)) {
             try {
                 await channel.sendPermissionRequest(session, ctx)
             } catch (error) {
@@ -429,7 +435,7 @@ export class NotificationHub {
     }
 
     private async notifySessionCompletion(session: Session, reason: SessionEndReason): Promise<void> {
-        for (const channel of this.channels) {
+        for (const channel of this.channelsFor(session)) {
             if (typeof channel.sendSessionCompletion !== 'function') {
                 continue
             }
@@ -445,7 +451,7 @@ export class NotificationHub {
         const ctx: NotificationSendContext = { nativeGate: { sent: false } }
         let attempted = false
         let delivered = false
-        for (const channel of this.channels) {
+        for (const channel of this.channelsFor(session)) {
             if (typeof channel.sendModelError !== 'function') {
                 continue
             }

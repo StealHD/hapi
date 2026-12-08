@@ -47,15 +47,11 @@ Android `core/data/.../auth/HubUrls.kt` and `core/protocol/.../pairing/PairingLi
 
 Source of truth: `hub/src/utils/accessToken.ts`.
 
-```
-accessToken = base [":" namespace]
-```
-
-- Split on the **last** `:`. No colon → namespace defaults to `"default"`.
-- After splitting, both parts must be non-empty and contain no leading/trailing whitespace, else the token is invalid.
-- The whole input is trimmed before parsing.
-
-Clients must treat the access token as an **opaque string** and pass it through unchanged to `POST /api/auth` — never split it client-side to "normalize" it. The hub does the splitting; the namespace part selects which sessions the resulting JWT can see (see [Namespaces](#namespaces)).
+Send the complete access key unchanged to `POST /api/auth`. The hub trims
+outer whitespace, rejects empty keys or colons, and maps the owner token to
+`default`. A member key resolves to a server-assigned namespace. Member JWTs
+include an `av` claim checked against the active account, user ID and namespace
+on every authenticated request. Disabling or resetting a member advances `av`.
 
 ## Token exchange
 
@@ -303,12 +299,14 @@ of the marketing site's `website/dist/public/` output.
 
 Source of truth: `hub/src/web/middleware/auth.ts` (sets `namespace` from `ns`), `hub/src/web/routes/guards.ts`, `hub/src/web/routes/{usage,storage,hubSettings,voice}.ts`.
 
-Every request executes in the JWT's namespace (`ns` claim, derived from the access-token suffix). Sessions and machines are namespace-scoped: a session in another namespace answers `403 Session access denied` / `404 Session not found` per the guard logic.
+Every request executes in the JWT's namespace (`ns` claim, assigned by the hub). Sessions and machines are namespace-scoped: a session in another namespace answers `403 Session access denied` / `404 Session not found` per the guard logic.
 
 `ns === "default"` is the **hub owner**. Owner-only surfaces (403 for any other namespace):
 
 | Endpoint | Check |
 |----------|-------|
+| `GET`/`POST /api/admin/users` and `POST /api/admin/users/:id/{disable,enable,reset-key}` | `hub/src/web/routes/adminUsers.ts` |
+| Passkey management, voice, push, devices | `hub/src/web/server.ts` |
 | `GET /api/usage/summary` | `hub/src/web/routes/usage.ts` |
 | `GET /api/storage/sqlite` | `hub/src/web/routes/storage.ts` |
 | `PUT /api/hub-settings` (write; read is open to all namespaces) | `hub/src/web/routes/hubSettings.ts` |
@@ -316,7 +314,7 @@ Every request executes in the JWT's namespace (`ns` claim, derived from the acce
 
 Both native apps gate usage/storage screens on the authenticated JWT's `ns`
 claim and hide them unless it is `default`; missing claims fail closed. Pass
-the access token unchanged during authentication rather than rewriting its
+the access token unchanged during authentication without appending a
 namespace suffix. The hub remains authoritative for every owner-only request.
 
 ## Credential storage guidance

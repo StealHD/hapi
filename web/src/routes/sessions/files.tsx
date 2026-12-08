@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { PRESERVE_SESSION_SIDEBAR_SCROLL } from '@/lib/sessionNavigation'
@@ -77,7 +78,7 @@ type FilesTab = 'changes' | 'directories'
 
 function readFilesTab(): FilesTab {
     try {
-        const value = localStorage.getItem(FILES_TAB_STORAGE_KEY)
+        const value = accountStorage(localStorage).getItem(FILES_TAB_STORAGE_KEY)
         if (value === 'changes' || value === 'directories') {
             return value
         }
@@ -89,7 +90,7 @@ function readFilesTab(): FilesTab {
 
 function persistFilesTab(tab: FilesTab): void {
     try {
-        localStorage.setItem(FILES_TAB_STORAGE_KEY, tab)
+        accountStorage(localStorage).setItem(FILES_TAB_STORAGE_KEY, tab)
     } catch {
         // Tab switching still works when storage is unavailable.
     }
@@ -97,7 +98,7 @@ function persistFilesTab(tab: FilesTab): void {
 
 function readDirectorySort(): DirectorySort {
     try {
-        const value = JSON.parse(localStorage.getItem(DIRECTORY_SORT_STORAGE_KEY) ?? '') as Partial<DirectorySort>
+        const value = JSON.parse(accountStorage(localStorage).getItem(DIRECTORY_SORT_STORAGE_KEY) ?? '') as Partial<DirectorySort>
         if (['name', 'modified', 'size'].includes(value.field ?? '') && ['asc', 'desc'].includes(value.direction ?? '')) {
             return value as DirectorySort
         }
@@ -385,7 +386,7 @@ export default function FilesPage() {
 
     useEffect(() => {
         try {
-            localStorage.setItem(DIRECTORY_SORT_STORAGE_KEY, JSON.stringify(directorySort))
+            accountStorage(localStorage).setItem(DIRECTORY_SORT_STORAGE_KEY, JSON.stringify(directorySort))
         } catch {
             // Sorting still works when storage is unavailable.
         }
@@ -403,14 +404,14 @@ export default function FilesPage() {
         if (!el) return
         const key = `${SCROLL_KEY_PREFIX}${sessionId}:${activeTab}`
         try {
-            const saved = sessionStorage.getItem(key)
+            const saved = accountStorage(sessionStorage).getItem(key)
             if (saved !== null) el.scrollTop = Number(saved)
         } catch {
             // ignore
         }
         return () => {
             try {
-                sessionStorage.setItem(key, String(el.scrollTop))
+                accountStorage(sessionStorage).setItem(key, String(el.scrollTop))
             } catch {
                 // ignore
             }

@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 import { useEffect, useMemo, useRef } from 'react'
 import type { Machine } from '@/types/api'
 
@@ -16,7 +17,7 @@ function isBrowser(): boolean {
 function readCachedLabels(): Record<string, string> {
     if (!isBrowser()) return {}
     try {
-        const raw = localStorage.getItem(STORAGE_KEY)
+        const raw = accountStorage(localStorage).getItem(STORAGE_KEY)
         if (!raw) return {}
         const parsed: unknown = JSON.parse(raw)
         if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {}
@@ -35,7 +36,7 @@ function readCachedLabels(): Record<string, string> {
 function writeCachedLabels(labels: Record<string, string>): void {
     if (!isBrowser()) return
     try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(labels))
+        accountStorage(localStorage).setItem(STORAGE_KEY, JSON.stringify(labels))
     } catch {
         // Ignore storage errors
     }

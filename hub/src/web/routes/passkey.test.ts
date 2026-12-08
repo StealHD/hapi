@@ -49,7 +49,7 @@ function createApp(store: Store, config: { now?: () => number; cors?: string[]; 
     }
     app.route('/api', createAuthRoutes(JWT_SECRET, store))
     app.route('/api', createPasskeyLoginRoutes(deps))
-    app.use('/api/*', createAuthMiddleware(JWT_SECRET))
+    app.use('/api/*', createAuthMiddleware(JWT_SECRET, { isCurrent: (_ns, _uid, version) => version === 1 }))
     app.route('/api', createPasskeyManagementRoutes(deps))
     return { app, deps }
 }
@@ -61,7 +61,7 @@ function post(app: Hono<WebAppEnv>, path: string, body: unknown, extra: Record<s
     })
 }
 async function bearer(namespace = 'default') {
-    return { authorization: `Bearer ${await signWebJwt(JWT_SECRET, 1, namespace)}` }
+    return { authorization: `Bearer ${await signWebJwt(JWT_SECRET, 1, namespace, 1)}` }
 }
 async function nativeOptions(app: Hono<WebAppEnv>, kind: 'register', namespace = 'default') {
     return post(app, `/api/passkey/${kind}/options`, { client: 'native' }, await bearer(namespace))
@@ -200,7 +200,7 @@ describe('unified passkeys', () => {
         const store = newStore()
         const { app } = createApp(store)
         const a = new SoftAuthenticator(PASSKEY_RP_ID, ANDROID_ORIGIN)
-        await registerNative(app, a, 'team')
+        await registerNative(app, a)
         a.origin = PASSKEY_ORIGIN
         const { request, input } = await browserStart(app, 'login')
         expect(request.options.allowCredentials.map((c: { id: string }) => c.id)).toEqual([b64url(a.credentialId)])
@@ -215,7 +215,7 @@ describe('unified passkeys', () => {
         const body = await result.json() as Session
         expect(body.operation).toBe('login')
         expect(body.passkeySession).toBeString()
-        expect(JSON.parse(Buffer.from(body.token.split('.')[1], 'base64url').toString()).ns).toBe('team')
+        expect(JSON.parse(Buffer.from(body.token.split('.')[1], 'base64url').toString()).ns).toBe('default')
         expect((await post(app, '/api/auth', { passkeySession: body.passkeySession })).status).toBe(200)
         expect((await complete(app, request.options.challenge, response)).status).toBe(401)
         expect((await exchange(app, redirect)).status).toBe(401)
@@ -224,7 +224,7 @@ describe('unified passkeys', () => {
         const store = newStore()
         const { app } = createApp(store)
         const a = new SoftAuthenticator(PASSKEY_RP_ID, PASSKEY_ORIGIN)
-        const { request } = await browserStart(app, 'register', 'team')
+        const { request } = await browserStart(app, 'register')
         const redirect = await complete(app, request.options.challenge, a.create(request.options))
         expect(await (await exchange(app, redirect)).json()).toEqual({ operation: 'register' })
         a.origin = ANDROID_ORIGIN
@@ -300,10 +300,15 @@ describe('unified passkeys', () => {
         await registerNative(app, a, 'team')
         const id = b64url(a.credentialId)
         expect((await app.request(`/api/passkeys/${id}`, { method: 'DELETE', headers: await bearer() })).status).toBe(404)
+        // Legacy non-owner passkeys are not a way around the member key.
+        expect((await nativeLogin(app, a)).res.status).toBe(401)
+        const owner = new SoftAuthenticator(PASSKEY_RP_ID, PASSKEY_ORIGIN)
+        await registerNative(app, owner)
         const { request } = await browserStart(app, 'login')
-        expect((await complete(app, request.options.challenge, a.get(request.options), 'https://evil.example')).status).toBe(400)
+        expect(request.options.allowCredentials.map((c: { id: string }) => c.id)).toEqual([b64url(owner.credentialId)])
+        expect((await complete(app, request.options.challenge, owner.get(request.options), 'https://evil.example')).status).toBe(400)
         // Wrong origin did not consume the challenge.
-        expect((await exchange(app, await complete(app, request.options.challenge, a.get(request.options)))).status).toBe(200)
+        expect((await exchange(app, await complete(app, request.options.challenge, owner.get(request.options)))).status).toBe(200)
         const native = { challenge: createPasskeyNativeLoginChallenge() }
         expect((await complete(app, native.challenge, a.get(native))).status).toBe(401)
         const browser = await browserStart(app, 'login')

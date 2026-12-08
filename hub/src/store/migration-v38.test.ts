@@ -3,7 +3,7 @@ import { Database } from 'bun:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Store } from '.'
+import { SCHEMA_VERSION, Store } from '.'
 
 it('adds preferences_json to fcm_devices when upgrading a v37 database', () => {
     const dir = mkdtempSync(join(tmpdir(), 'hapi-push-prefs-v38-migration-'))
@@ -28,11 +28,11 @@ it('adds preferences_json to fcm_devices when upgrading a v37 database', () => {
         const migrated = new Store(path)
         try {
             expect(log.mock.calls).toEqual([
-                ['[Store] Migrating database schema from v37 to v39...'],
-                ['[Store] Database schema migration complete (v37 to v39).']
+                [`[Store] Migrating database schema from v37 to v${SCHEMA_VERSION}...`],
+                [`[Store] Database schema migration complete (v37 to v${SCHEMA_VERSION}).`]
             ])
             const internalDb = (migrated as unknown as { db: Database }).db
-            expect((internalDb.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(39)
+            expect((internalDb.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(SCHEMA_VERSION)
 
             const devices = migrated.fcm.getDevicesByNamespace('default', ['ios'])
             expect(devices).toHaveLength(1)

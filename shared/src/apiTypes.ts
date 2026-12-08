@@ -142,6 +142,17 @@ export const ClearOpencodeSessionCallbackRequestSchema = z.object({
 })
 export type ClearOpencodeSessionCallbackRequest = z.infer<typeof ClearOpencodeSessionCallbackRequestSchema>
 
+export type HubMember = {
+    id: number
+    username: string
+    status: 'active' | 'disabled'
+    onlineDevices: number
+    createdAt: number
+    lastActiveAt: number | null
+}
+
+export type MemberAction = 'disable' | 'enable' | 'reset-key'
+
 export type AuthResponse = {
     token: string
     user: {

@@ -10,7 +10,7 @@ import { PROTOCOL_VERSION, WORK_GRAPH_MAX_BODY_BYTES } from '@hapi/protocol'
 const JWT_SECRET = new TextEncoder().encode('test-secret')
 
 async function authHeaders(namespace: string, userId = 1) {
-    const token = await new SignJWT({ uid: userId, ns: namespace })
+    const token = await new SignJWT({ uid: userId, ns: namespace, av: 1 })
         .setProtectedHeader({ alg: 'HS256' })
         .setIssuedAt()
         .setExpirationTime('1h')
@@ -25,7 +25,7 @@ function createApp(store: Store) {
         protocolVersion: PROTOCOL_VERSION,
         capabilities: { workGraph: true }
     }))
-    app.use('/api/*', createAuthMiddleware(JWT_SECRET))
+    app.use('/api/*', createAuthMiddleware(JWT_SECRET, { isCurrent: (_ns, _uid, version) => version === 1 }))
     app.route('/api', createWorkGraphRoutes(store))
     return app
 }

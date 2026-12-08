@@ -244,7 +244,7 @@ machine that connects to a hub.
 | Variable | `settings.json` | Default | Description |
 |----------|-----------------|---------|-------------|
 | `HAPI_API_URL` | `apiUrl` | `http://localhost:3006` | Hub URL. Settings also accepts the legacy key `serverUrl`. |
-| `CLI_API_TOKEN` | `cliApiToken` | Prompted on first interactive run | Access token, optionally with `:<namespace>`. Saved by `hapi auth login`. Non-interactive runs fail if it is missing. |
+| `CLI_API_TOKEN` | `cliApiToken` | Prompted on first interactive run | Personal key from the hub owner or the owner token. Suffixes are rejected. Saved by `hapi auth login`. Non-interactive runs fail if it is missing. |
 | `HAPI_EXTRA_HEADERS_JSON` | `extraHeaders` | – | JSON object of extra headers for CLI → hub HTTP and WebSocket requests, for example an access-proxy cookie. |
 | `HAPI_HOME` | – | `~/.hapi` | Data directory. Use one per namespace when a machine serves several. |
 | `HAPI_API_FALLBACK_URLS` | – | – | Comma-separated alternative URLs for the **same** hub (for example LAN and tunnel addresses). The machine connection rotates to the next URL after repeated connect failures and retries the primary after 30 minutes. |

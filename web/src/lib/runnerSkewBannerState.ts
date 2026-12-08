@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 const MINIMIZED_KEY = 'hapi.runnerSkew.minimized.v1'
 const DISMISS_UNTIL_KEY = 'hapi.runnerSkew.dismissUntil.v1'
 export const RUNNER_SKEW_TEMP_DISMISS_MS = 60 * 60_000
@@ -11,7 +12,7 @@ function readStorage(): Storage | null {
         return null
     }
     try {
-        return window.sessionStorage
+        return accountStorage(window.sessionStorage)
     } catch {
         return null
     }

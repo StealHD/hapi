@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 import type { PendingSchedule } from '@/components/AssistantChat/ScheduleTimePicker'
 
 const STORAGE_KEY = 'hapi:queued-edit-recovery'
@@ -54,7 +55,7 @@ function hydrate(): RecoveryMap {
         return cache
     }
     try {
-        const raw = sessionStorage.getItem(STORAGE_KEY)
+        const raw = accountStorage(sessionStorage).getItem(STORAGE_KEY)
         if (!raw) {
             cache = {}
             return cache
@@ -96,7 +97,7 @@ function hydrate(): RecoveryMap {
         cache = result
         if (sanitized) {
             try {
-                sessionStorage.setItem(STORAGE_KEY, JSON.stringify(result))
+                accountStorage(sessionStorage).setItem(STORAGE_KEY, JSON.stringify(result))
             } catch {
                 // Keep the in-memory sanitized cache even if persistence fails.
             }
@@ -111,7 +112,7 @@ function hydrate(): RecoveryMap {
 function persist(): void {
     if (typeof window === 'undefined') return
     try {
-        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(hydrate()))
+        accountStorage(sessionStorage).setItem(STORAGE_KEY, JSON.stringify(hydrate()))
     } catch {
         // Recovery is best effort when sessionStorage is unavailable or full.
     }

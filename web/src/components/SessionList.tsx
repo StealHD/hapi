@@ -1,3 +1,4 @@
+import { accountStorage } from '@/lib/accountStorage'
 import { isLiveLifecycleState } from '@hapi/protocol/sessionLifecycle'
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import * as Popover from '@radix-ui/react-popover'
@@ -684,7 +685,7 @@ export function groupSessionsByDirectory(
 function readClosedProjects(storageKey: string | null): Set<string> {
     if (!storageKey) return new Set()
     try {
-        const stored: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]')
+        const stored: unknown = JSON.parse(accountStorage(localStorage).getItem(storageKey) ?? '[]')
         return new Set(Array.isArray(stored) ? stored.filter((key): key is string => typeof key === 'string') : [])
     } catch { return new Set() }
 }
@@ -2870,7 +2871,7 @@ export function SessionList(props: {
             if (isCollapsed) closed.delete(groupKey)
             else closed.add(groupKey)
             try {
-                localStorage.setItem(foldKey, JSON.stringify([...closed]))
+                accountStorage(localStorage).setItem(foldKey, JSON.stringify([...closed]))
                 setFoldRevision(n => n + 1)
             } catch { /* in-memory override still works */ }
         }
@@ -3150,7 +3151,7 @@ export function SessionList(props: {
             if (isOpen) open.delete(leaderId)
             else open.add(leaderId)
             try {
-                localStorage.setItem(memberListKey, JSON.stringify([...open]))
+                accountStorage(localStorage).setItem(memberListKey, JSON.stringify([...open]))
                 setFoldRevision(n => n + 1)
             } catch { /* in-memory override still works */ }
         }

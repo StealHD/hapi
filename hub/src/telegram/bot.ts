@@ -187,7 +187,7 @@ export class HappyBot implements NotificationChannel {
             return null
         }
         const stored = this.store.users.getUser('telegram', String(chatId))
-        return stored?.namespace ?? null
+        return stored?.namespace === 'default' ? 'default' : null
     }
 
     private getSessionMachine(session: Session): Machine | undefined {
