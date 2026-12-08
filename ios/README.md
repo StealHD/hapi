@@ -79,9 +79,7 @@ xcodebuild build -project ios/Hapi.xcodeproj -scheme Hapi \
 swift test --package-path ios/Packages/HapiKit
 ```
 
-CI runs package tests, the simulator build, and app-hosted transcript tests
-on the `xcode-27` runner image via `.github/workflows/ios.yml` (triggered by
-changes under `ios/**` and `shared/fixtures/**`).
+Run the package tests for changes to `shared/fixtures/**` and the simulator checks for affected app code. The [fork workflow](../.github/workflows/stealhd.yml) lists the checks run on PRs to `custom`.
 
 ### Linux verification (no Mac needed)
 
@@ -401,10 +399,7 @@ It never deletes real entries: review/remove unwanted auto-extracted additions
 before `--fix`, rather than silently making them permanent. Keep dynamic values
 and decorative text verbatim in SwiftUI where they are not localization keys.
 
-CI checks manual ownership, tests normalization idempotence, and verifies that
-building/testing does not rewrite the catalog. Formatting is delegated to the
-installed Xcode rather than reimplementing its ordering in Python; `--check`
-does not enforce one Xcode version's byte-level formatting on another version.
+The [catalog tests](scripts/tests/test_localizations.py) cover normalization idempotence. After building or testing, inspect `git diff -- ios/Hapi/Resources/Localizable.xcstrings` from the repository root for Xcode rewrites. The ownership check works across Xcode versions and the normalizer uses the installed Xcode for formatting.
 
 After migrating an existing checkout, use **Product → Clean Build Folder** if
 Xcode still synchronizes old extraction results, then rebuild/reopen and inspect

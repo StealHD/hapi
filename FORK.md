@@ -11,7 +11,7 @@
 | `feature/sync` | 预留给指定项目的会话同步。 |
 | `feature/lock` | 预留给手机和桌面切换时的会话占用处理。 |
 
-两个功能分支初始指向同一个 `custom` 提交，尚未实现功能。每次开发前先同步最新的 `custom`。在 GitHub 创建 PR 时确认目标是 **StealHD/hapi 的 custom**，避免默认投到上游。以同步功能为例：
+两个功能分支在建立 Fork 时预留。稳定分支与开发分支的实现差异和验证命令见[开发指南](DEVELOPMENT.md)。个人功能以最新的 `custom` 为集成基线，PR 目标选 **StealHD/hapi 的 custom**。例如开发同步功能时可运行以下命令。
 
 ```bash
 git fetch origin
