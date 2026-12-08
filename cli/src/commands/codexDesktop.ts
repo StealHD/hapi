@@ -18,12 +18,15 @@ const flag = 'CODEX_APP_SERVER_USE_LOCAL_DAEMON'
 const ownerFlag = 'HAPI_CODEX_DESKTOP_DAEMON_FLAG_OWNER'
 const launchctl = '/bin/launchctl'
 const HELP = `Sync ChatGPT's Codex sessions with HAPI (experimental, macOS).
+  hapi codex-desktop enable              Index local Codex chats after runner restart
+  hapi codex-desktop launch              Launch ChatGPT with a private shared server for this run
+  hapi codex-desktop disable             Stop indexing after runner restart
   hapi codex-desktop setup [--restart]   Install a per-user login agent and configure this login
   hapi codex-desktop remove [--restart]  Remove the setup without stopping the daemon
 
-Uses /Applications/ChatGPT.app, the default ~/.codex directory, and saved
-HAPI settings. Loaded desktop conversations appear automatically in HAPI.
-Without --restart, reopen ChatGPT yourself. Run without sudo.`
+Use /Applications/ChatGPT.app and the same CODEX_HOME as the Runner.
+Enable/launch are independent of the legacy setup/remove login agent.
+Quit ChatGPT before launch. Run without sudo.`
 
 // Used at login and for synchronous setup. Check the GUI launch environment, not
 // the calling terminal's exports. Keep the flag off until the daemon is ready.
@@ -262,6 +265,11 @@ export const codexDesktopCommand: CommandDefinition = {
         if (commandArgs.length === 0 || commandArgs.includes('--help') || commandArgs.includes('-h')) return console.log(HELP)
         try {
             const [action, option, ...rest] = commandArgs
+            if ((action === 'enable' || action === 'disable' || action === 'launch') && commandArgs.length === 1) {
+                if (process.platform !== 'darwin' || process.getuid?.() === 0) throw new Error('Run as your logged-in macOS user')
+                const { configureCooperation } = await import('@/codex/shared/desktopAdapter')
+                return await configureCooperation(action)
+            }
             if (action !== 'setup' && action !== 'remove' && action !== '_sync' || rest.length || option !== undefined && (option !== '--restart' || action === '_sync')) {
                 throw new Error(HELP)
             }

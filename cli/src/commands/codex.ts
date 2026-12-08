@@ -137,7 +137,7 @@ export const codexCommand: CommandDefinition = {
                 options.codexArgs = unknownArgs
             }
 
-            resolveSharedCodex()
+            resolveSharedCodex(options.startedBy === 'runner')
             await initializeToken()
             if (options.startedBy === 'runner') {
                 await maybeAutoStartServer()

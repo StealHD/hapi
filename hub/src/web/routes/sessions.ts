@@ -1,6 +1,7 @@
 import { compareSessionSummaries } from '@hapi/protocol'
 import {
     ATTACHED_JOB_STALE_MS,
+    MACHINE_CAPABILITIES,
     AcknowledgeModelErrorRequestSchema,
     AttachedJobPatchSchema,
     AttachedJobSchema,
@@ -274,7 +275,13 @@ export function createSessionsRoutes(
             }
         })
 
-        return c.json({ sessions, serverTime: Date.now() })
+        // Keep the last complete per-machine catalog available while a Mac is
+        // asleep. The client also applies it to cached imports and SSE updates.
+        const catalogs = (engine.getMachinesByNamespace?.(namespace) ?? [])
+            .filter(machine => machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop))
+            .map(machine => [machine.id, machine.metadata?.codexProjects ?? null] as const)
+        return c.json({ sessions, serverTime: Date.now(),
+            ...(catalogs.length ? { codexProjects: Object.fromEntries(catalogs) } : {}) })
     })
 
     app.get('/sessions/scratchlist-status', (c) => {
@@ -670,6 +677,19 @@ export function createSessionsRoutes(
         }
 
         return c.json(result.status)
+    })
+
+    app.post('/sessions/:id/desktop/open', async (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) return engine
+        const result = requireSessionFromParam(c, engine)
+        if (result instanceof Response) return result
+        try {
+            await engine.watchCodexDesktop(result.sessionId, c.get('namespace'))
+            return c.json({ ok: true })
+        } catch (error) {
+            return c.json({ error: error instanceof Error ? error.message : 'Cannot open Codex history' }, 409)
+        }
     })
 
     app.post('/sessions/:id/resume', async (c) => {

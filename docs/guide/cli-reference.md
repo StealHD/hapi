@@ -169,6 +169,14 @@ hapi detach <hapi-session-id>
 `attach` runs in the foreground. Ctrl-C, `detach`, and ending the session in
 HAPI disconnect HAPI only; the external thread keeps running.
 
+### `hapi codex-desktop enable`, `launch` and `disable` (experimental, macOS)
+
+`enable` and `disable` set the HAPI Runner's local indexing preference for its
+next start. `launch` starts ChatGPT with a private server for that launch,
+allowing a phone to approve or interrupt desktop turns. Quit ChatGPT first.
+See [Follow Codex on the phone](./codex-shared-sessions.md#follow-codex-on-the-phone-macos-opt-in)
+for setup, fallback behavior and rollback.
+
 ### `hapi codex-desktop setup` / `hapi codex-desktop remove` (experimental, macOS)
 
 Syncs loaded Codex conversations from the official ChatGPT desktop app to the

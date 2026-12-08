@@ -103,7 +103,13 @@ import { cn } from '@/lib/utils'
 import { useTranslation } from '@/lib/use-translation'
 import { DEFAULT_SESSION_PREVIEW_LIMIT, useSessionPreviewLimit } from '@/hooks/useSessionPreviewLimit'
 import { useSessionListStatusMode } from '@/hooks/useSessionListStatusMode'
-import { DEFAULT_SESSION_LIST_VIEW, useSessionListView, type SessionListView } from '@/hooks/useSessionListView'
+import {
+    DEFAULT_SESSION_LIST_VIEW,
+    effectiveSessionListView,
+    getShowCodexWorktrees,
+    useSessionListView,
+    type SessionListView
+} from '@/hooks/useSessionListView'
 import { SessionListViewMenu } from '@/components/SessionListViewMenu'
 import { useKeepUnreadSessionsVisible } from '@/hooks/useKeepUnreadSessionsVisible'
 import {
@@ -134,7 +140,7 @@ import { useSessionRowTooltipIds } from '@/components/HoverTooltip'
 import { formatReopenError } from '@/lib/reopenError'
 import { resolveCursorReopenGate } from '@/lib/sessionResume'
 import { getSessionTitle, hasSessionTitleSignal } from '@/lib/sessionTitle'
-import { getWorktreeSessionLabel } from '@/lib/sessionWorktreeLabel'
+import { getWorktreeSessionLabel, isCodexWorktreeSession } from '@/lib/sessionWorktreeLabel'
 import {
     disambiguateProjectGroupTitles,
     getSessionProjectLabel,
@@ -208,6 +214,7 @@ type SessionGroup = {
     key: string
     directory: string
     displayName: string
+    codexProject?: NonNullable<SessionSummary['metadata']>['codexProject']
     machineId: string | null
     sessions: SessionSummary[]
     latestOrderAt: number
@@ -440,6 +447,7 @@ export function getSessionDedupKey(session: SessionSummary): string | null {
     // sessions recorded on different machines apart: hiding one behind the
     // other would make an imported session look deleted.
     const machineId = MACHINE_LOCAL_AGENT_FLAVORS.has(flavor) ? session.metadata?.machineId : undefined
+    if (machineId && session.metadata?.codexDesktop) return [flavor, machineId, session.metadata.codexDesktop.home, agentId].join(':')
     return machineId ? `${flavor}:${machineId}:${agentId}` : `${flavor}:${agentId}`
 }
 
@@ -498,25 +506,32 @@ export function isSidebarEmptySessionStub(session: SessionSummary): boolean {
     return true
 }
 
-export function shouldShowSessionInSidebar(session: SessionSummary, selectedSessionId?: string | null): boolean {
-    if (session.id === selectedSessionId) return true
-    // Running attached jobs must survive before the empty-stub filter — a job can
-    // register before agentSessionId/name/summary land, and idle agents still
-    // need the outliving meter visible in the list.
-    if (
-        session.active
-        || session.pinned
-        || session.globalPinned
-        || hasRunningAttachedJob(session)
-    ) {
+export function shouldShowSessionInSidebar(
+    session: SessionSummary,
+    selectedSessionId?: string | null,
+    showCodexWorktrees = false
+): boolean {
+    // Keep explicit pins, the open chat and outliving jobs reachable even
+    // before a title arrives or when the checkout is normally hidden.
+    if (session.id === selectedSessionId || session.pinned || session.globalPinned
+        || session.metadata?.codexDesktop?.pin != null || hasRunningAttachedJob(session)) {
         return true
     }
-    return !isSidebarEmptySessionStub(session)
+    if (!showCodexWorktrees && isCodexWorktreeSession(session)) {
+        return hasAgentInProgressActivity(session)
+    }
+    return !!session.metadata?.codexDesktop || !isSidebarEmptySessionStub(session)
 }
 
-export function prepareSidebarSessions(sessions: SessionSummary[], selectedSessionId?: string | null): SessionSummary[] {
-    return deduplicateSessionsByAgentId(sessions, selectedSessionId)
-        .filter(session => shouldShowSessionInSidebar(session, selectedSessionId))
+export function prepareSidebarSessions(
+    sessions: SessionSummary[],
+    selectedSessionId?: string | null,
+    // Share and mention pickers take a snapshot when opened.
+    showCodexWorktrees = getShowCodexWorktrees()
+): SessionSummary[] {
+    // A hidden checkout must not win deduplication over an ordinary import.
+    const visible = sessions.filter(session => shouldShowSessionInSidebar(session, selectedSessionId, showCodexWorktrees))
+    return deduplicateSessionsByAgentId(visible, selectedSessionId)
 }
 
 // "Active sessions only" view: hide inactive sessions, but never hide the one the
@@ -632,12 +647,14 @@ export function groupSessionsByDirectory(
             )
             const hasActiveSession = group.sessions.some(s => s.active)
             const hasPinnedSession = group.sessions.some(s => s.pinned)
-            const displayName = getSessionProjectLabel(group.directory)
+            const codexProject = group.sessions.find(session => session.metadata?.codexProject)?.metadata?.codexProject
+            const displayName = codexProject?.name || getSessionProjectLabel(group.directory)
 
             return {
                 key,
                 directory: group.directory,
                 displayName,
+                codexProject,
                 machineId: group.machineId,
                 sessions: sortedSessions,
                 latestOrderAt,
@@ -646,10 +663,14 @@ export function groupSessionsByDirectory(
             }
         })
         .sort((a, b) => {
+            if (order.sort === 'codex') {
+                const position = (a.codexProject?.position ?? Infinity) - (b.codexProject?.position ?? Infinity)
+                if (position) return position
+            }
             if (a.hasPinnedSession !== b.hasPinnedSession) {
                 return a.hasPinnedSession ? -1 : 1
             }
-            if (order.activeFirst && a.hasActiveSession !== b.hasActiveSession) {
+            if (order.sort !== 'codex' && order.activeFirst && a.hasActiveSession !== b.hasActiveSession) {
                 return a.hasActiveSession ? -1 : 1
             }
             return compareDescWithKeyTiebreak(
@@ -2173,7 +2194,10 @@ export function SessionList(props: {
     )
     const { sessionPreviewLimit } = useSessionPreviewLimit()
     const { sessionListStatusMode } = useSessionListStatusMode()
-    const { view: listView, setView: setListView } = useSessionListView()
+    const hasDesktop = useMemo(() => props.sessions.some(session => !!session.metadata?.codexDesktop), [props.sessions])
+    const hasCodexWorktrees = useMemo(() => props.sessions.some(isCodexWorktreeSession), [props.sessions])
+    const { view: preferences, setView: setListView } = useSessionListView(hasDesktop)
+    const listView = useMemo(() => effectiveSessionListView(preferences, hasDesktop), [preferences, hasDesktop])
     const listComparator = useMemo(() => createSessionComparator(listView), [listView])
     const lastSeenVersion = useSessionLastSeenVersion()
 
@@ -2385,12 +2409,14 @@ export function SessionList(props: {
     }
 
     const sidebarSessions = useMemo(
-        () => prepareSidebarSessions(props.sessions, selectedSessionId),
-        [props.sessions, selectedSessionId]
+        () => prepareSidebarSessions(listView.sort === 'codex'
+            ? props.sessions.filter(row => !row.metadata?.codexDesktop?.missing || row.id === selectedSessionId)
+            : props.sessions, selectedSessionId, listView.showCodexWorktrees),
+        [props.sessions, selectedSessionId, listView.sort, listView.showCodexWorktrees]
     )
     const readableSessions = useMemo(
-        () => props.sessions.filter(session => shouldShowSessionInSidebar(session, selectedSessionId)),
-        [props.sessions, selectedSessionId]
+        () => props.sessions.filter(session => shouldShowSessionInSidebar(session, selectedSessionId, listView.showCodexWorktrees)),
+        [props.sessions, selectedSessionId, listView.showCodexWorktrees]
     )
     // Keep status filtering separate from the unread lens. Machine choices are
     // derived from this set, so selecting a machine with no unread matches must
@@ -2423,9 +2449,10 @@ export function SessionList(props: {
     const visibleSessions = useMemo(
         () => {
             if (contentSearchActive) {
-                const results = contentSearchResponse?.results.map((result) => result.session) ?? []
-                const prepared = prepareSidebarSessions(results, selectedSessionId)
-                const byStatus = filterSessionsForListStatus(prepared, listView.status, selectedSessionId)
+                // Intersect with the current list. A search response may predate
+                // a project removal and does not carry desktop display names.
+                const current = new Map(allSessions.map(session => [session.id, session]))
+                const byStatus = (contentSearchResponse?.results ?? []).flatMap(result => current.get(result.session.id) ?? [])
                 const unreadFiltered = listView.unreadOnly
                     ? filterUnreadSessionsOnly(byStatus, isSessionUnread, selectedSessionId)
                     : byStatus
@@ -2451,7 +2478,7 @@ export function SessionList(props: {
             }
             return matched
         },
-        [allSessions, contentSearchActive, contentSearchResponse, hasTextQuery, isFiltering, normalizedQuery, searchMatchMode, searchScoreIndex, selectedSessionId, listView.status, listView.unreadOnly, isSessionUnread, machineLabelsById, timeScopedSessions, timeRange?.start, timeRange?.end] // eslint-disable-line react-hooks/exhaustive-deps
+        [allSessions, contentSearchActive, contentSearchResponse, hasTextQuery, isFiltering, normalizedQuery, searchMatchMode, searchScoreIndex, selectedSessionId, listView.status, listView.unreadOnly, listView.showCodexWorktrees, isSessionUnread, machineLabelsById, timeScopedSessions, timeRange?.start, timeRange?.end] // eslint-disable-line react-hooks/exhaustive-deps
     )
     const contentSnippetBySessionId = useMemo(() => {
         const snippets = new Map<string, string>()
@@ -2720,8 +2747,9 @@ export function SessionList(props: {
             }
             return listComparator(a, b)
         }
+        if (listView.sort === 'codex' && !hasTextQuery) return { jobs: [], working: [], pending: [] }
         return bucketRunningGroups(topLevelSessions, groupMembersByLeader, effectivePinInProgressMode, byRelevanceOrRecent, api?.hubClock?.now())
-    }, [api, listClockTick, topLevelSessions, groupMembersByLeader, effectivePinInProgressMode, rowSearchScoreIndex, hasTextQuery, listComparator])
+    }, [api, listClockTick, topLevelSessions, groupMembersByLeader, effectivePinInProgressMode, rowSearchScoreIndex, hasTextQuery, listComparator, listView.sort])
     // Stopped rows show their stop time only where the list orders them by it:
     // Active first, and no text query (which orders rows by relevance or, for
     // project rows in either search mode, by the legacy comparator).
@@ -3064,7 +3092,7 @@ export function SessionList(props: {
     }
 
     const renderActionOnlyGroupHeader = (group: SessionGroup) => {
-        const projectTitle = projectGroupTitles.get(group.key) ?? group.displayName
+        const projectTitle = group.codexProject?.name || projectGroupTitles.get(group.key) || group.displayName
         // With multiple machines in the unfiltered view, display a muted
         // machine label beside the project title.
         const machineLabel = showMachineFilterBar && activeMachineFilter === null
@@ -3235,7 +3263,7 @@ export function SessionList(props: {
         const collapseCount = visibleGroupSessions.length - previousGroupSessions.length
         const canShowFewerSessions = previousLimit < currentLimit && collapseCount > 0
         const expandCount = Math.min(sessionPreviewLimit, hiddenSessionCount)
-        const projectTitle = projectGroupTitles.get(group.key) ?? group.displayName
+        const projectTitle = group.codexProject?.name || projectGroupTitles.get(group.key) || group.displayName
         // With multiple machines in the unfiltered view, display a muted
         // machine label beside the project title.
         const machineLabel = showMachineFilterBar && activeMachineFilter === null
@@ -3788,10 +3816,12 @@ export function SessionList(props: {
                                     widthPx: slotWidth('view', TOOLBAR_ICON_PX),
                                     node: (
                                         <SessionListViewMenu
+                                            hasDesktop={hasDesktop}
+                                            hasCodexWorktrees={hasCodexWorktrees}
                                             view={listView}
                                             onChange={setListView}
                                             onReset={() => {
-                                                setListView(DEFAULT_SESSION_LIST_VIEW)
+                                                setListView(hasDesktop ? { ...DEFAULT_SESSION_LIST_VIEW, sort: 'codex' } : DEFAULT_SESSION_LIST_VIEW)
                                                 setShowScratchlistOnly(false)
                                                 setShowActiveOnly(false)
                                                 setShowWorkingOnly(false)
@@ -3954,6 +3984,15 @@ export function SessionList(props: {
             <div ref={scrollContainerRef} className="app-scroll-y session-list-scrollbar-left scrollbar-auto-hide min-h-0 flex-1">
             <QuickUnpinFocusContext.Provider value={quickUnpinFocusRef}>
             <SessionListScrollAnchor sessions={props.sessions} className="mx-auto flex w-full max-w-content flex-col gap-1 pl-1.5 pr-2 pb-2">
+                {hasCodexWorktrees && !listView.showCodexWorktrees && sidebarSessions.length === 0 && !props.isLoading && !isFiltering ? (
+                    <button
+                        type="button"
+                        className="mx-auto px-4 py-8 text-sm text-[var(--app-link)]"
+                        onClick={() => setListView({ showCodexWorktrees: true })}
+                    >
+                        {t('sessions.view.showCodexWorktrees')}
+                    </button>
+                ) : null}
                 {props.sessions.length === 0 && !props.isLoading ? (
                     <SessionsEmptyState
                         onNewSession={props.onNewSession}

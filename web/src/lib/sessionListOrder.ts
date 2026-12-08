@@ -1,7 +1,7 @@
 import type { SessionSummary } from '@/types/api'
 import type { SessionListSort, SessionListView } from '@/hooks/useSessionListView'
 
-type OrderFields = Pick<SessionSummary, 'id' | 'active' | 'createdAt' | 'lastUserMessageAt'>
+type OrderFields = Pick<SessionSummary, 'id' | 'active' | 'createdAt' | 'lastUserMessageAt'> & Partial<Pick<SessionSummary, 'metadata'>>
 
 // Sessions that stop together (a hub restart or upgrade) disconnect seconds
 // apart; within one minute they keep the chosen sort instead of keepalive order.
@@ -27,6 +27,7 @@ function stoppedAtBucket(session: Pick<SessionSummary, 'activeAt' | 'updatedAt'>
  * - created: newest sessions first.
  */
 export function getSessionSortKey(session: OrderFields, sort: SessionListSort): number {
+    if (sort === 'codex' && session.metadata?.codexDesktop) return session.metadata.codexDesktop.updatedAt
     return sort === 'created'
         ? session.createdAt ?? 0
         : session.lastUserMessageAt ?? session.createdAt ?? 0
@@ -36,6 +37,15 @@ export type SessionComparator = (a: SessionSummary, b: SessionSummary) => number
 
 export function createSessionComparator(view: Pick<SessionListView, 'sort' | 'activeFirst'>): SessionComparator {
     return (a, b) => {
+        if (view.sort === 'codex') {
+            const left = a.metadata?.codexDesktop
+            const right = b.metadata?.codexDesktop
+            const pin = (left?.pin ?? Infinity) - (right?.pin ?? Infinity)
+            if (pin) return pin
+            return getSessionSortKey(b, view.sort) - getSessionSortKey(a, view.sort)
+                || (right?.createdAt ?? b.createdAt ?? 0) - (left?.createdAt ?? a.createdAt ?? 0)
+                || (b.metadata?.agentSessionId ?? b.id).localeCompare(a.metadata?.agentSessionId ?? a.id)
+        }
         if (view.activeFirst) {
             if (a.active !== b.active) return a.active ? -1 : 1
             // Stopped and archived sessions: the one stopped most recently comes

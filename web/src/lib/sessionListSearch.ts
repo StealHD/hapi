@@ -61,6 +61,8 @@ export function collectSessionSearchFields(
 ): FieldValues {
     const pathParts = [
         session.metadata?.path,
+        session.metadata?.codexProject?.name,
+        session.metadata?.codexProject?.root,
         session.metadata?.worktree?.basePath,
         session.metadata?.worktree?.worktreePath,
     ].filter((part): part is string => typeof part === 'string' && part.length > 0)

@@ -30,6 +30,71 @@ coexist. They are independent: the bridge uses the desktop daemon and cannot
 stop it. Desktop sync is opt-in; starting HAPI or its Runner alone does not
 discover or adopt desktop threads.
 
+### Follow Codex on the phone (macOS, opt-in)
+
+Use matching HAPI Hub, Web and CLI builds. The Mac needs to be awake, with the
+Runner connected to the Hub and the same local Codex home and credentials as
+ChatGPT. The app itself may be closed. Run these commands as the logged-in Mac
+user. Keep your usual workspace root restrictions when starting the Runner.
+
+```bash
+hapi codex-desktop enable
+hapi runner start
+```
+
+To approve or stop a turn that ChatGPT owns, quit ChatGPT normally once and
+start it with the following command each time you want those controls.
+
+```bash
+hapi codex-desktop launch
+```
+
+The launcher leaves a running app alone. It supplies a per-launch CLI path,
+keeps the app's stdio interface and passes startup and OAuth probes through to
+the bundled CLI. The adapter starts the bundled app-server on a private Unix
+socket. The Runner can subscribe to loaded chats on that socket. There is no
+TCP listener, change to the application bundle or global login environment.
+The adapter relies on the installed app's CLI override and protocol. Recheck
+the connection after app updates. The older daemon setup below is separate.
+
+| State when you open a chat | What happens when you send from the Web/PWA |
+| --- | --- |
+| ChatGPT is closed or the chat is unloaded | HAPI resumes that native ID on the Mac. Once the turn, queue and child work have settled it releases its writer. Open the same chat on the Mac to continue. |
+| ChatGPT loaded the chat through the launcher | Both clients share the official server. You can approve, deny or stop a running turn from the phone. |
+| An independent app or CLI owns the writer | The phone uses the native queue. Execution may wait for the owner. Use that owner for approvals and stop. |
+
+Wait for a mobile turn to finish before switching writers. Opening history alone
+does not acquire a cold writer. New Web chats are created in the same Codex
+home. If an acknowledgment is lost, inspect the queue and history before
+resending. The local delivery record is keyed by the original message ID.
+
+The Runner advertises this feature only when enabled. The Hub requests pages
+of unarchived user chat metadata about every five seconds and reconciles the
+whole list every five minutes. When the server omits the thread source, the
+Runner checks the local Codex state index read-only for those IDs to exclude
+automation runs. Titles, project paths, native IDs, timestamps
+and a hash of the local Codex home go to the Hub. Opening a chat copies its
+history to HAPI. Existing imports reuse their row after a prefix check. A
+missing or rewritten history is preserved and blocked from automatic resume.
+**Follow Codex** uses native update times and any available native pin order.
+An explicit HAPI sort choice remains selected. Private desktop-only pin and
+section preferences may be absent from the native API.
+
+With desktop cooperation enabled, the web list shows only registered Codex
+projects for that Mac. The Runner reads the native project list in sidebar
+order and respects workspace restrictions. It uses explicit project assignments
+when available. Older chats must match a registered root exactly. Unassigned
+folders, unregistered subdirectories and automatic Codex worktrees stay hidden
+in all sort modes. HAPI keeps existing history and the original working directory.
+Project changes trigger a full refresh even when no chat has new messages.
+The Hub retains the last complete catalog while the Mac is offline.
+
+To turn off discovery, run `hapi codex-desktop disable`, restart the Runner
+with your usual flags and reopen ChatGPT normally. This keeps local Codex
+history and existing HAPI rows. Re-enable cooperation to use the indexed rows
+from the phone again. For a temporary Runner, `HAPI_CODEX_DESKTOP=1` enables
+cooperation and `HAPI_CODEX_DESKTOP=0` overrides the saved flag.
+
 ### One-time ChatGPT desktop setup
 
 On macOS, with a compatible `/Applications/ChatGPT.app`, the default `~/.codex`

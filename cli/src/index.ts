@@ -3,6 +3,17 @@
 import { handleDisclaimExecEntry, takeDisclaimFallbackNote } from './runtime/disclaimExec'
 
 async function main(): Promise<void> {
+    if (process.argv[2] === '__desktop-worker') {
+        const { runDesktopWorker } = await import('./codex/shared/desktopCooperation')
+        const { logger } = await import('./ui/logger')
+        try { await runDesktopWorker(process.argv[3]) }
+        catch (error) { logger.warn('[Codex desktop] worker stopped', error); process.exitCode = 1 }
+        return
+    }
+    if (process.argv[2] === '__desktop-adapter') {
+        const { runDesktopAdapter } = await import('./codex/shared/desktopAdapter')
+        return runDesktopAdapter(process.argv.slice(3))
+    }
     // Before the CLI module graph loads: the macOS responsibility re-exec must
     // happen before any module side effects.
     await handleDisclaimExecEntry()

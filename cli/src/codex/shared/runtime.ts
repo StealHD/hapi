@@ -13,6 +13,7 @@ import { CodexAppServerClient, isIndeterminateError } from '../codexAppServerCli
 import { codexHome, saveRuntime, runtimeDirectory, runtimeAuthHash, findColdBinding, withThreadOwnership, type CodexRuntimeRecord } from './registry';
 import { startCodexGateway, record, string, type Envelope } from './gateway';
 import { resolveSharedCodex, sharedLaunchConfig, initializeSharedClient, checkSharedCapabilities, takeReservedSessionId, type SharedLaunchOptions } from './launch';
+import { desktopEnabled } from './desktopConfig';
 import { SharedCodexRoot } from './root';
 import { buildForkSessionSummary } from '@hapi/protocol';
 
@@ -42,7 +43,9 @@ async function freePort(): Promise<number> {
 /** One ordinary CLI execution owns one private engine, with concurrent frontends. */
 export async function runSharedRuntime(options: SharedLaunchOptions, onReady?: (ready: RuntimeReady) => void, abortSignal?: AbortSignal): Promise<void> {
     abortSignal?.throwIfAborted();
-    const command = resolveSharedCodex();
+    const cooperative = desktopEnabled() && options.startedBy === 'runner' && !options.existingSessionId
+        && !options.resumeSessionId && !options.resumeLast;
+    const command = resolveSharedCodex(options.startedBy === 'runner');
     const launch = sharedLaunchConfig(options, options.workingDirectory ?? process.cwd());
     const id = randomUUID();
     await mkdir(codexHome(), { recursive: true, mode: 0o700 });
@@ -199,7 +202,7 @@ export async function runSharedRuntime(options: SharedLaunchOptions, onReady?: (
                 reservedSessionId,
                 agentState: { controlledByUser: false },
             });
-        const root = new SharedCodexRoot(bootstrap, { directory: join(runtimeDirectory(), 'queues'), generation: id, endpoint: upstream, token: upstreamToken,
+        const root = new SharedCodexRoot(bootstrap, { desktop: cooperative && !parent ? 'background' : undefined, directory: join(runtimeDirectory(), 'queues'), generation: id, endpoint: upstream, token: upstreamToken,
             settingsFor: threadId => nativeSettings.get(threadId), create, end });
         prepared.add(root);
         try { assertRunning(); await root.prepare(); assertRunning(); return root; }
@@ -225,6 +228,13 @@ export async function runSharedRuntime(options: SharedLaunchOptions, onReady?: (
         await control.request('thread/metadata/update', { threadId, gitInfo: gitInfo(string(record(response.thread).cwd) ?? root.bootstrap.workingDirectory) });
         assertRunning();
         roots.set(threadId, root);
+        if (cooperative && freshThread) {
+            const thread = record(response.thread);
+            root.session.updateMetadata(meta => ({ ...meta, codexDesktop: {
+                home: createHash('sha256').update(home).digest('hex'), mode: 'background',
+                createdAt: Number(thread.createdAt) * 1000 || Date.now(), updatedAt: Number(thread.updatedAt) * 1000 || Date.now()
+            } }));
+        }
         await root.bind(threadId, response, subscribe);
         // A thread this runtime created (thread/start) starts from zero
         // cumulative usage: seed before activate() opens the input gates, or
@@ -238,6 +248,21 @@ export async function runSharedRuntime(options: SharedLaunchOptions, onReady?: (
         // new-thread subscription. Subscribe once without changing settings.
         await control.request('thread/resume', { threadId, excludeTurns: true });
         await root.activate(initialOptions);
+        if (cooperative && freshThread && root.desktopMode) {
+            const opened = Date.now();
+            const release = async () => {
+                if (stopping || !roots.has(threadId)) return;
+                try {
+                    if ((root.hasDesktopInput || Date.now() - opened > 45_000) && roots.size === 1 && !reservations.size
+                        && !gateway?.hasClients() && await root.canReleaseDesktop() && roots.size === 1
+                        && !reservations.size && !gateway?.hasClients()) {
+                        void shutdown(); return;
+                    }
+                } catch (error) { logger.debug('[Codex desktop] idle check', error); }
+                if (!stopping) setTimeout(release, 750).unref();
+            };
+            setTimeout(release, 750).unref();
+        }
         await root.session.flush();
         await persist();
         // The hub's view of the metadata is what the hub kept of it: a hub

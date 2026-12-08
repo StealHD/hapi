@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionSummary } from '@/types/api'
 import { markSessionSeen } from '@/lib/sessionLastSeen'
 import { canUseAppBadging, countUnreadSessions, useAppBadge } from './useAppBadge'
+import { updateSessionListView } from './useSessionListView'
 
 function createSession(
     id: string,
@@ -102,6 +103,23 @@ describe('useAppBadge', () => {
             [createSession('session-a', 11, true, false)],
             { 'session-a': 10 },
         )).toBe(1)
+    })
+
+    it('recounts the badge when Codex worktree visibility changes', async () => {
+        setDisplayMode(true)
+        const { setAppBadge, clearAppBadge } = setAppBadgeNavigator()
+        const sessions = [{
+            ...createSession('checkout', 10),
+            metadata: { flavor: 'codex', path: '/home/me/.codex/worktrees/abcd/repo' }
+        }]
+        const { unmount } = renderHook(() => useAppBadge({
+            enabled: true, scope: 'https://hapi.test', sessions, isLoading: false, hasError: false
+        }))
+        await waitFor(() => expect(clearAppBadge).toHaveBeenCalledOnce())
+        expect(setAppBadge).not.toHaveBeenCalled()
+        act(() => updateSessionListView({ showCodexWorktrees: true }))
+        await waitFor(() => expect(setAppBadge).toHaveBeenCalledWith(1))
+        unmount()
     })
 
     it('sets the native badge to the number of unread sessions in an installed PWA', async () => {

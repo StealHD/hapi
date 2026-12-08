@@ -1,5 +1,5 @@
 import type { Machine, MachinePatch } from '@hapi/protocol/types'
-import { MachineHealthSchema, MachineMetadataSchema, RunnerStateSchema } from '@hapi/protocol/schemas'
+import { MachineHealthSchema, MachineMetadataSchema, RunnerStateSchema, type CodexProjectCatalog } from '@hapi/protocol/schemas'
 import type { Store } from '../store'
 import { clampAliveTime } from './aliveTime'
 import { EventPublisher } from './eventPublisher'
@@ -91,7 +91,20 @@ export class MachineCache {
      * An empty `displayName` removes the key so the label falls back to the
      * hostname; the empty string is never stored. Only that one key is touched,
      * leaving everything the CLI reported intact.
-     *
+     */
+    async renameMachine(machineId: string, displayName: string): Promise<void> {
+        this.updateMetadata(machineId, current => {
+            const { displayName: _previous, ...rest } = current
+            return displayName.length > 0 ? { ...rest, displayName } : rest
+        })
+    }
+
+    saveCodexProjects(machine: Machine, catalog: CodexProjectCatalog): void {
+        if (!this.getMachineByNamespace(machine.id, machine.namespace)) throw new Error('Machine not found')
+        this.updateMetadata(machine.id, current => ({ ...current, codexProjects: catalog }), machine.namespace)
+    }
+
+    /**
      * Reads the raw stored metadata rather than `this.machines`, because the
      * cached view is narrowed by `MachineMetadataSchema`: it strips unknown keys
      * and collapses to `null` when a row fails validation (which is reachable —
@@ -104,16 +117,15 @@ export class MachineCache {
      * database between the read and the write. `refreshMachine` publishes the
      * `machine-updated` event that makes web clients refetch.
      */
-    async renameMachine(machineId: string, displayName: string): Promise<void> {
+    private updateMetadata(machineId: string, update: (current: Record<string, unknown>) => Record<string, unknown>, namespace?: string): void {
         for (let attempt = 0; attempt < METADATA_RETRY_ATTEMPTS; attempt += 1) {
             const stored = this.store.machines.getMachine(machineId)
-            if (!stored) {
+            if (!stored || (namespace !== undefined && stored.namespace !== namespace)) {
                 throw new Error('Machine not found')
             }
 
             const current = isPlainObject(stored.metadata) ? stored.metadata : {}
-            const { displayName: _previous, ...rest } = current
-            const newMetadata = displayName.length > 0 ? { ...rest, displayName } : rest
+            const newMetadata = update(current)
 
             const result = this.store.machines.updateMachineMetadata(
                 machineId,

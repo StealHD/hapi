@@ -41,6 +41,7 @@ function SortFilterIcon(props: { className?: string }) {
 }
 
 const SORT_OPTIONS: Array<{ value: SessionListSort; labelKey: string }> = [
+    { value: 'codex', labelKey: 'sessions.view.sort.codex' },
     { value: 'last-message', labelKey: 'sessions.view.sort.lastMessage' },
     { value: 'created', labelKey: 'sessions.view.sort.created' }
 ]
@@ -93,6 +94,8 @@ function SectionLabel(props: { children: string }) {
  * be combined; a dot on the trigger marks a non-default view.
  */
 export function SessionListViewMenu(props: {
+    hasDesktop?: boolean
+    hasCodexWorktrees?: boolean
     view: SessionListView
     onChange: (patch: Partial<SessionListView>) => void
     onReset: () => void
@@ -121,7 +124,7 @@ export function SessionListViewMenu(props: {
     const menuRef = useRef<HTMLDivElement>(null)
     const [anchor, setAnchor] = useState<MachineFilterMenuAnchor | null>(null)
     const [menuLeft, setMenuLeft] = useState<number | null>(null)
-    const customized = !isDefaultSessionListView(props.view)
+    const customized = !isDefaultSessionListView(props.view, props.hasDesktop)
         || Boolean(props.scratchlistOnly || props.activeOnly || props.workingOnly || props.customStart || props.customEnd || props.machineFilter)
     const closeDatePicker = useCallback(() => {
         setDatePickerOpen(false)
@@ -262,7 +265,7 @@ export function SessionListViewMenu(props: {
                     >
                         <div role="group" aria-label={t('sessions.view.sort')}>
                             <SectionLabel>{t('sessions.view.sort')}</SectionLabel>
-                            {SORT_OPTIONS.map((option) => (
+                            {SORT_OPTIONS.filter(option => option.value !== 'codex' || props.hasDesktop || props.view.sort === 'codex').map((option) => (
                                 <MenuRow
                                     key={option.value}
                                     role="menuitemradio"
@@ -271,12 +274,12 @@ export function SessionListViewMenu(props: {
                                     onSelect={() => props.onChange({ sort: option.value })}
                                 />
                             ))}
-                            <MenuRow
+                            {props.view.sort !== 'codex' && <MenuRow
                                 role="menuitemcheckbox"
                                 label={t('sessions.view.activeFirst')}
                                 checked={props.view.activeFirst}
                                 onSelect={() => props.onChange({ activeFirst: !props.view.activeFirst })}
-                            />
+                            />}
                         </div>
                         <div className="mx-3 my-1 h-px bg-[var(--app-divider)]" />
                         <div role="group" aria-label={t('sessions.view.status')}>
@@ -296,6 +299,14 @@ export function SessionListViewMenu(props: {
                                 checked={props.view.unreadOnly}
                                 onSelect={() => props.onChange({ unreadOnly: !props.view.unreadOnly })}
                             />
+                            {props.hasCodexWorktrees ? (
+                                <MenuRow
+                                    role="menuitemcheckbox"
+                                    label={t('sessions.view.showCodexWorktrees')}
+                                    checked={props.view.showCodexWorktrees}
+                                    onSelect={() => props.onChange({ showCodexWorktrees: !props.view.showCodexWorktrees })}
+                                />
+                            ) : null}
                             {props.onDateRangeChange ? (
                                 <SessionDateFilterMenuRow
                                     start={props.customStart ?? ''}

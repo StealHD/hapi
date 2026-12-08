@@ -853,6 +853,10 @@ export class ApiClient {
         })
     }
 
+    async watchCodexDesktop(sessionId: string): Promise<void> {
+        await this.request('/api/sessions/' + encodeURIComponent(sessionId) + '/desktop/open', { method: 'POST' })
+    }
+
     async resumeSession(sessionId: string, opts?: { permissionMode?: string }): Promise<string> {
         const response = await this.request<{ sessionId: string }>(
             `/api/sessions/${encodeURIComponent(sessionId)}/resume`,

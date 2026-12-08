@@ -13,6 +13,29 @@ async function checkpoint() {
 const turn = (id: string, text = id, status = 'completed') => ({ id, status, items: [{ id, type: 'agentMessage', text }] });
 
 describe('attached completed-history checkpoint', () => {
+    it('follows a Mac writer through empty, partially persisted and completed snapshots without accepting rewrites', async () => {
+        const file = await checkpoint();
+        const user = { id: 'u', type: 'userMessage', content: ['phone'] };
+        const reply = { id: 'r', type: 'agentMessage', text: 'done' };
+        const pending = { id: 'b', status: 'interrupted', completedAt: null, durationMs: null };
+        const check = (last: unknown) => validateAttachedHistory(file, { turns: [turn('a'), last] }, { desktopReader: true });
+        await check({ ...pending, items: [] });
+        await check({ ...pending, items: [user] });
+        await expect(check({ ...pending, items: [] })).rejects.toBeInstanceOf(AttachedHistoryChangedError);
+        await expect(check({ ...pending, items: [{ ...user, content: ['changed'] }, reply] })).rejects.toBeInstanceOf(AttachedHistoryChangedError);
+        await check({ ...pending, status: 'inProgress', items: [user] });
+        await check({ id: 'b', status: 'completed', completedAt: 10, items: [user, reply] });
+        await expect(check({ id: 'b', status: 'completed', items: [user, reply, reply] })).rejects.toBeInstanceOf(AttachedHistoryChangedError);
+    });
+    it('keeps real interruptions and non-desktop snapshots sealed', async () => {
+        for (const [desktopReader, completedAt] of [[true, 42], [false, null]] as const) {
+            const file = await checkpoint();
+            const last = { ...turn('a', 'stopped', 'interrupted'), completedAt, durationMs: null };
+            await validateAttachedHistory(file, { turns: [last] }, { desktopReader });
+            await expect(validateAttachedHistory(file, { turns: [{ ...last, items: [...last.items, ...last.items] }] },
+                { desktopReader })).rejects.toBeInstanceOf(AttachedHistoryChangedError);
+        }
+    });
     it('accepts appends and changing in-progress items, sealing terminal content privately', async () => {
         const file = await checkpoint();
         await validateAttachedHistory(file, { turns: [turn('a'), turn('b', 'partial', 'inProgress')] });

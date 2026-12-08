@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { MACHINE_CAPABILITIES } from '@hapi/protocol'
 import { Hono } from 'hono'
 import type { Session, SyncEngine } from '../../sync/syncEngine'
 import type { WebAppEnv } from '../middleware/auth'
@@ -2547,6 +2548,28 @@ describe('sessions routes', () => {
             body: JSON.stringify({})
         })
         expect(response.status).toBe(400)
+    })
+
+    it('includes only opted-in project catalogs from the current namespace, including sleeping Macs', async () => {
+        const catalog = { home: 'a'.repeat(64), projects: [{ id: 'a', name: 'A', roots: ['/work'] }] }
+        const desktop = { capabilities: [MACHINE_CAPABILITIES.CodexDesktop] }
+        const engine = {
+            getSessionsByNamespace: () => [],
+            getMachinesByNamespace: (namespace: string) => namespace === 'here' ? [
+                { id: 'mac', active: false, metadata: { ...desktop, codexProjects: catalog } },
+                { id: 'starting', metadata: desktop },
+                { id: 'disabled', metadata: { codexProjects: catalog } }
+            ] : [],
+            getFutureScheduledMessageCounts: () => new Map(),
+            getNextScheduledAtBySessionIds: () => new Map(),
+            getPrimaryAttachedJobsBySessionIds: () => new Map()
+        }
+        const app = new Hono<WebAppEnv>()
+        app.use('*', async (c, next) => { c.set('namespace', 'here'); await next() })
+        app.route('/api', createSessionsRoutes(() => engine as unknown as SyncEngine))
+        const response = await app.request('/api/sessions')
+        const body = await response.json() as { codexProjects: unknown }
+        expect(body.codexProjects).toEqual({ mac: catalog, starting: null })
     })
 
     it('honors optional limit on GET /sessions after sort', async () => {

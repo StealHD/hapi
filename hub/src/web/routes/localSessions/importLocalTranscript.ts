@@ -243,6 +243,8 @@ export function runLocalImportSync(options: {
     machine: Machine
     request?: LocalImportRequestContext
     existingSession?: StoredSession | null
+    /** A desktop open must never select a fork, another home or a replacement row. */
+    requireExistingId?: string
 }): LocalImportOutcome {
     const { store, engine, namespace, source, transcript, machine } = options
     const request = options.request ?? {}
@@ -305,6 +307,7 @@ export function runLocalImportSync(options: {
             let delta: LocalTranscript['messages']
             if (source.match.strategy === 'contentPrefix') {
                 const candidates = collectImportCandidates(store, namespace, () => engine)
+                    .filter(candidate => !options.requireExistingId || candidate.sessionId === options.requireExistingId)
                 const result = matchContentPrefix({
                     candidates,
                     transcript,
@@ -325,6 +328,9 @@ export function runLocalImportSync(options: {
                         hapiSessionId: result.targetSessionId,
                         error: { code: 'transcript_diverged', message: result.message }
                     }, 'diverged')
+                }
+                if (options.requireExistingId && result.targetSessionId !== options.requireExistingId) {
+                    throw new Error('Imported Codex thread identity changed')
                 }
                 if (result.targetSessionId) {
                     const resolved = store.sessions.getSessionByNamespace(result.targetSessionId, namespace)

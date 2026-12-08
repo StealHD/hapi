@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { ApiClient } from '@/api/client'
 import type { SessionsResponse, SessionSummary } from '@/types/api'
 import { queryKeys } from '@/lib/query-keys'
-import { useSessions } from './useSessions'
+import { selectProjectSessions, useSessions } from './useSessions'
 
 afterEach(cleanup)
 
@@ -20,6 +20,36 @@ function row(id: string, at: number): SessionSummary {
         model: null, effort: null
     }
 }
+
+it('limits desktop and imported chats to the official projects for their own Mac and home', () => {
+    const home = 'a'.repeat(64)
+    const catalog = { home, projects: [{ id: 'p', name: 'Official', roots: ['/work/repo', '/work/second'] }] }
+    const make = (id: string, path: string, meta: Partial<NonNullable<SessionSummary['metadata']>> = {}) => ({
+        ...row(id, 100), metadata: { machineId: 'mac', flavor: 'codex', path, ...meta }
+    })
+    const desktop = { home, createdAt: 2, updatedAt: 3 }
+    const sessions = [
+        make('root', '/work/repo', { codexDesktop: desktop }),
+        make('multi', '/work/second/'),
+        make('assigned', '/work/repo/sub', { codexDesktop: { ...desktop, projectId: 'p' } }),
+        make('child', '/work/repo/sub'),
+        make('old-import', '/old/repo', { codexImportedAt: 123 }),
+        { ...make('pinned', '/work/other'), pinned: true, active: true },
+        make('checkout', '/home/me/.codex/worktrees/ab12/repo', { codexDesktop: { ...desktop, projectId: 'p' } }),
+        make('removed', '/work/repo', { codexDesktop: { ...desktop, projectId: 'missing' } }),
+        make('different-home', '/work/repo', { codexDesktop: { ...desktop, home: 'b'.repeat(64) } }),
+        make('other-host', '/work/other', { machineId: 'server' }),
+        make('other-agent', '/work/other', { flavor: 'claude' })
+    ]
+    const visible = selectProjectSessions({ sessions, codexProjects: { mac: catalog } })
+    expect(visible.map(s => s.id)).toEqual(['root', 'multi', 'assigned', 'other-host', 'other-agent'])
+    expect(visible[2]?.metadata).toMatchObject({ path: '/work/repo/sub', codexProject: { root: '/work/repo', name: 'Official' } })
+    expect(sessions[0]?.metadata.codexProject).toBeUndefined()
+    for (const mac of [null, { home, projects: [] }]) {
+        expect(selectProjectSessions({ sessions, codexProjects: { mac } }).map(s => s.id)).toEqual(['other-host', 'other-agent'])
+    }
+    expect(selectProjectSessions({ sessions })).toBe(sessions)
+})
 
 it('does not let a delayed REST snapshot undo newer user input from SSE', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })

@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -10,7 +10,7 @@ export const SubmissionSchema = z.object({ id: z.string(), input: InputSchema, c
 const StateSchema = z.enum(['unknown', 'queued', 'consumed', 'canceled', 'rejected', 'released']);
 const EntrySchema = z.object({
     input: InputSchema, state: StateSchema, nativeId: z.string().optional(), batchId: z.string().optional(),
-    detachedSteer: z.boolean().optional()
+    mobile: z.boolean().optional(), detachedSteer: z.boolean().optional()
 });
 const MemberSchema = z.object({ id: z.string(), input: InputSchema });
 const RemovalSchema = z.object({
@@ -80,7 +80,8 @@ export class SharedCodexQueue {
         private readonly file: string, private readonly consumed: (ids: string[], steered?: boolean) => void,
         private readonly uncertain: (ids: string[]) => void,
         private readonly mirror?: (id: string, input: QueueInput | null) => void,
-        private readonly requeued?: (ids: string[]) => Promise<unknown>) {}
+        private readonly requeued?: (ids: string[]) => Promise<unknown>,
+        private readonly desktop = false) {}
 
     async load(): Promise<void> {
         let raw: unknown;
@@ -107,14 +108,28 @@ export class SharedCodexQueue {
         this.writes = this.writes.catch(() => {}).then(async () => {
             await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
             const temp = `${this.file}.${randomUUID()}.tmp`;
-            await writeFile(temp, snapshot, { mode: 0o600 });
+            if (!this.desktop) {
+                await writeFile(temp, snapshot, { mode: 0o600 });
+                await rename(temp, this.file);
+                return;
+            }
+            const handle = await open(temp, 'wx', 0o600);
+            try { await handle.writeFile(snapshot); await handle.sync(); } finally { await handle.close(); }
             await rename(temp, this.file);
+            if (process.platform !== 'win32') {
+                const directory = await open(dirname(this.file), 'r');
+                try { await directory.sync(); } finally { await directory.close(); }
+            }
         });
         return this.writes;
     }
     private serial<T>(work: () => Promise<T>): Promise<T> {
         const next = this.operations.catch(() => {}).then(work); this.operations = next; return next;
     }
+    get hasUnsettled(): boolean {
+        return Object.values(this.entries).some(entry => entry.state === 'queued' || entry.state === 'unknown');
+    }
+    submittedHere(id: string): boolean { return this.entries[id]?.mobile === true && this.entries[id]?.state === 'queued'; }
     owns(id: string): boolean { return id in this.entries; }
     state(id: string): Entry['state'] | undefined { return this.entries[id]?.state; }
 
@@ -207,6 +222,8 @@ export class SharedCodexQueue {
     async committed(id: string, actualContent?: unknown): Promise<Array<{ id: string; input: QueueInput }> | undefined | void> {
         const batch = this.batches[id];
         if (!batch) {
+            if (this.desktop && !this.entries[id] && id.startsWith('codex:' + this.threadId + ':user:')) return undefined;
+            if (this.desktop && this.entries[id]?.state === 'consumed') { this.consumed([id]); return undefined; }
             const entry = this.entries[id] ??= { state: 'consumed', input: [] };
             entry.state = 'consumed';
             await this.save(); this.consumed([id]);
@@ -502,7 +519,7 @@ export class SharedCodexQueue {
         }
         // Preserve native edits and non-text input when the hub redelivers.
         if (existing?.state === 'released') input = existing.input;
-        const entry: Entry = { state: 'unknown', input };
+        const entry: Entry = { state: 'unknown', input, ...(this.desktop ? { mobile: true } : {}) };
         this.entries[id] = entry; await this.save();
         try {
             const response = z.object({ queuedSubmission: SubmissionSchema }).parse(await this.client.request('thread/queue/add', {

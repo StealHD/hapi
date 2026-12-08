@@ -201,6 +201,8 @@ function isDistinctNativeIdentity(
 ): boolean {
     // An attached projection is not an owned engine or another post-rewrite
     // view of the same native thread. Never merge their transcripts/queues.
+    if (field === 'codexSessionId' && a.codexDesktop?.home && b.codexDesktop?.home
+        && a.codexDesktop.home !== b.codexDesktop.home) return true
     if (field === 'codexSessionId' && a.codexRuntime?.bindingId !== b.codexRuntime?.bindingId) return true
     if (field !== 'codexSessionId' && field !== 'claudeSessionId' && field !== 'cursorSessionId') return false
     return typeof a.machineId === 'string'

@@ -48,6 +48,8 @@ export const RPC_METHODS = {
     ListCodexModels: 'listCodexModels',
     ListPiModelsForMachine: 'listPiModelsForMachine',
     ListCodexSessions: 'listCodexSessions',
+    CodexDesktop: 'codexDesktop',
+    WatchCodexDesktop: 'watchCodexDesktop',
     ListLocalSessions: 'listLocalSessions',
     /** Cursor-only: ACP verify + legacy→ACP transplant before creating a HAPI row. */
     PrepareCursorImport: 'prepareCursorImport',

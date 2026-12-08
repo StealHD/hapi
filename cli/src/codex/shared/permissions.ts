@@ -18,6 +18,7 @@ type Pending = { nativeId: string | number; threadId: string; turnId?: string; t
 /** No winner is inferred from submitting a Web candidate: only native resolution closes it. */
 export class SharedCodexPermissions {
     private readonly pending = new Map<string, Pending>();
+    get hasPending(): boolean { return this.pending.size > 0; }
     private readonly retired = new Set<string>();
     private closed = false;
     private questionEvent(request: Pending, status?: 'resolved' | 'canceled'): void {

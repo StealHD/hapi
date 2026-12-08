@@ -55,6 +55,20 @@ function makeSession(overrides: Partial<SessionSummary> & { id: string }): Sessi
     }
 }
 
+it('groups all roots of a registered project by its native name and position while keeping real cwd values', () => {
+    const project = { id: 'a', name: 'Project A', root: '/a', position: 0 }
+    const a = makeSession({ id: 'old', createdAt: 1, metadata: { path: '/a', codexProject: project } })
+    const b = makeSession({ id: 'new', createdAt: 9, metadata: {
+        path: '/b', codexProject: { id: 'b', name: 'Project B', root: '/b', position: 1 }
+    } })
+    const extra = makeSession({ id: 'extra', createdAt: 3, metadata: { path: '/elsewhere', codexProject: project } })
+    const groups = groupSessionsByDirectory([b, a, extra], { sort: 'codex', activeFirst: false })
+    expect(groups.map(g => g.displayName)).toEqual(['Project A', 'Project B'])
+    expect(groups[0]?.sessions.map(s => s.metadata?.path)).toEqual(['/elsewhere', '/a'])
+    expect(sessionMatchesQuery(extra, 'project a', '')).toBe(true)
+    expect(groupSessionsByDirectory([b, a, extra], { sort: 'created', activeFirst: false })[0]?.directory).toBe('/b')
+})
+
 describe('getWorktreeSessionLabel', () => {
     it('returns the worktree name for sessions grouped under a shared repository', () => {
         const session = makeSession({
@@ -424,6 +438,48 @@ describe('prepareSidebarSessions', () => {
 })
 
 describe('shouldShowSessionInSidebar', () => {
+    const path = '/Users/me/.codex/worktrees/ab12/app'
+    const codexDesktop = { home: 'a'.repeat(64), createdAt: 1, updatedAt: 2 }
+    const checkout = makeSession({ id: 'checkout', metadata: { flavor: 'codex', path, codexDesktop } })
+
+    it('hides desktop checkouts and older imports even in nested working directories', () => {
+        const imported = makeSession({
+            id: 'imported',
+            metadata: { path: 'C:\\Users\\me\\.codex\\worktrees\\named-slot\\app\\src', flavor: 'codex', agentSessionId: 'native' }
+        })
+        expect(prepareSidebarSessions([checkout, imported], null, false)).toEqual([])
+        expect(prepareSidebarSessions([checkout, imported], null, true)).toEqual([checkout, imported])
+        expect(shouldShowSessionInSidebar({ ...checkout, active: true })).toBe(false)
+    })
+
+    it('keeps a matching normal import if a hidden duplicate was updated later', () => {
+        const metadata = { flavor: 'codex', agentSessionId: 'same' }
+        const ordinary = makeSession({ id: 'ordinary', metadata: { ...metadata, path: '/work/app' } })
+        const newer = makeSession({ id: 'newer', metadata: { ...metadata, path }, updatedAt: 100 })
+        expect(prepareSidebarSessions([newer, ordinary], null, false)).toEqual([ordinary])
+    })
+
+    it('leaves manual worktrees, other agents and similarly named directories alone', () => {
+        for (const ordinary of ['/work/worktrees/main/app', '/work/.codex/worktrees-old/id/app', '/work/x.codex/worktrees/id/app']) {
+            expect(shouldShowSessionInSidebar({ ...checkout, metadata: { path: ordinary, flavor: 'codex', codexDesktop } })).toBe(true)
+        }
+        expect(shouldShowSessionInSidebar({ ...checkout, metadata: { path, flavor: 'claude', name: 'Other' } })).toBe(true)
+        expect(shouldShowSessionInSidebar({ ...checkout, metadata: {
+            path, flavor: 'codex', name: 'Manual', worktree: { basePath: '/work/app', branch: 'dev', name: 'dev' }
+        } })).toBe(true)
+    })
+
+    it('keeps selected, pinned, busy and waiting worktree chats reachable', () => {
+        expect(shouldShowSessionInSidebar(checkout, 'checkout')).toBe(true)
+        expect(shouldShowSessionInSidebar({ ...checkout, pinned: true })).toBe(true)
+        expect(shouldShowSessionInSidebar({ ...checkout, globalPinned: true })).toBe(true)
+        expect(shouldShowSessionInSidebar({ ...checkout, metadata: { path, codexDesktop: { ...codexDesktop, pin: 0 } } })).toBe(true)
+        expect(shouldShowSessionInSidebar({ ...checkout, active: true, thinking: true })).toBe(true)
+        expect(shouldShowSessionInSidebar({ ...checkout, active: true, pendingRequestsCount: 1 })).toBe(true)
+        expect(shouldShowSessionInSidebar({ ...checkout, active: true, backgroundTaskCount: 1 })).toBe(true)
+        expect(shouldShowSessionInSidebar({ ...checkout, active: false, thinking: true, pendingRequestsCount: 1 })).toBe(false)
+    })
+
     it('always shows active, selected, and pinned sessions', () => {
         const stub = makeSession({ id: 'stub', metadata: { path: '/work/hapi' } })
         expect(shouldShowSessionInSidebar(stub)).toBe(false)
@@ -449,6 +505,7 @@ describe('shouldShowSessionInSidebar', () => {
         })
         expect(isSidebarEmptySessionStub(stub)).toBe(true)
         expect(shouldShowSessionInSidebar(stub)).toBe(true)
+        expect(shouldShowSessionInSidebar({ ...checkout, attachedJob: stub.attachedJob })).toBe(true)
         expect(prepareSidebarSessions([stub]).map((s) => s.id)).toEqual(['job-stub'])
     })
 })

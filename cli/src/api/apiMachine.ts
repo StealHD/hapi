@@ -75,6 +75,7 @@ import {
 } from '../modules/common/codexSessions'
 import { listLocalPiSessionSummaries, listLocalPiSessionsWithMessagesByIds } from '../modules/common/piSessions'
 import { listLocalOpencodeSessionSummaries, listLocalOpencodeSessionsWithMessagesByIds } from '../modules/common/opencodeSessions'
+import { desktopEnabled } from '@/codex/shared/desktopConfig'
 import { registerLocalSessionHandlers } from '../modules/common/localSessions/rpcHandlers'
 import { registerLocalSessionSource } from '../modules/common/localSessions/registry'
 import { codexLocalSessionSource } from '../modules/common/localSessions/sources/codex'
@@ -562,6 +563,12 @@ export class ApiMachineClient {
             cursorLocalSessionSource
         ]) {
             registerLocalSessionSource(source)
+        }
+        if (desktopEnabled()) {
+            this.rpcHandlerManager.registerHandler(RPC_METHODS.CodexDesktop, async (raw: unknown) => {
+                const { desktopRequest } = await import('@/codex/shared/desktopCooperation')
+                return desktopRequest(raw, cwd => this.isLocalSessionWithinWorkspaceRoots({ cwd }))
+            })
         }
         registerLocalSessionHandlers({
             registerHandler: (method, handler) => this.rpcHandlerManager.registerHandler(method, handler),

@@ -1,4 +1,4 @@
-import { mergeReadState } from '@hapi/protocol'
+import { MACHINE_CAPABILITIES, mergeReadState } from '@hapi/protocol'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -821,6 +821,13 @@ export function useSSE(options: {
             if (event.type === 'machine-updated') {
                 if (isMachineRecord(event.data)) {
                     upsertMachine(event.data)
+                    // A catalog edit can move many existing rows without any
+                    // session mutation. Reconcile once, never on health pings.
+                    const meta = event.data.metadata
+                    const next = meta?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)
+                        ? meta.codexProjects ?? null : undefined
+                    const current = queryClient.getQueryData<SessionsResponse>(queryKeys.sessions)?.codexProjects?.[event.machineId]
+                    if (JSON.stringify(next) !== JSON.stringify(current)) queueSessionListInvalidation()
                 } else if (event.data === null) {
                     removeMachine(event.machineId)
                 } else {

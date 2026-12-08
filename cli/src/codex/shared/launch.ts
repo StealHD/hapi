@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { z } from 'zod';
+import { desktopEnabled, desktopBinary } from './desktopConfig';
 import { resolveCodexCommand, type CodexCommand } from '../utils/codexExecutable';
 import { parseCodexCliOverrides, stripCodexCliOverrides } from '../utils/codexCliOverrides';
 import { resolveCodexPermissionModeConfig } from '../utils/permissionModeConfig';
@@ -32,8 +33,8 @@ export function takeReservedSessionId(options: SharedLaunchOptions): string | un
 }
 
 /** Resolve once: a desktop server and a different PATH TUI are never mixed. */
-export function resolveSharedCodex(): CodexCommand {
-    const command = resolveCodexCommand();
+export function resolveSharedCodex(fromRunner = false): CodexCommand {
+    const command = fromRunner && desktopEnabled() ? { command: desktopBinary, args: [] } : resolveCodexCommand();
     const version = execFileSync(command.command, [...command.args, '--version'], {
         encoding: 'utf8', timeout: 10_000, windowsHide: true
     }).match(/codex-cli (\d+)\.(\d+)\.(\d+)/);

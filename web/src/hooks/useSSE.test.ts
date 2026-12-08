@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MACHINE_CAPABILITIES } from '@hapi/protocol'
 import { act, renderHook } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -179,7 +180,7 @@ describe('useSSE connection liveness (mobile suspend/resume)', () => {
     })
 })
 
-describe('useSSE scratchlist status invalidation', () => {
+describe('useSSE list invalidation', () => {
     beforeEach(() => {
         vi.useFakeTimers()
         FakeEventSource.instances = []
@@ -189,6 +190,28 @@ describe('useSSE scratchlist status invalidation', () => {
     afterEach(() => {
         vi.unstubAllGlobals()
         vi.useRealTimers()
+    })
+
+    it('refreshes the list when a desktop project changes without a chat event', () => {
+        const { unmount, queryClient } = renderUseSSE()
+        const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined)
+        const catalog = { home: 'a'.repeat(64), projects: [{ id: 'p', name: 'Old', roots: ['/p'] }] }
+        queryClient.setQueryData(queryKeys.sessions, { sessions: [], codexProjects: { mac: catalog } })
+        const emit = (name: string) => act(() => {
+            FakeEventSource.instances[0]?.simulateMessage({ type: 'machine-updated', machineId: 'mac', data: {
+                id: 'mac', namespace: 'ns', active: true, activeAt: 1, seq: 1, createdAt: 1, updatedAt: 2,
+                metadataVersion: 3, runnerState: null, runnerStateVersion: 1,
+                metadata: { host: 'mac', platform: 'darwin', happyCliVersion: 'test',
+                    capabilities: [MACHINE_CAPABILITIES.CodexDesktop],
+                    codexProjects: { ...catalog, projects: [{ ...catalog.projects[0], name }] } }
+            } })
+            vi.advanceTimersByTime(30)
+        })
+        emit('Old')
+        expect(invalidate).not.toHaveBeenCalledWith({ queryKey: queryKeys.sessions })
+        emit('New')
+        expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.sessions })
+        unmount()
     })
 
     it('invalidates both the session scratchlist and batch status queries', () => {

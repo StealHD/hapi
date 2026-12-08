@@ -57,11 +57,17 @@ it('keeps rendered rows and machine filters stable by default, but promotes new 
     expect(machineOrder()).toEqual([...machinesBefore].reverse())
 })
 
-function renderSessions(rows: Array<{ id: string; path: string; active: boolean; lastUserMessageAt: number }>) {
+function renderSessions(rows: Array<{
+    id: string
+    path: string
+    active: boolean
+    lastUserMessageAt: number
+    metadata?: Partial<NonNullable<Session['metadata']>>
+}>) {
     const sessions = rows.map((row): Session => ({
         id: row.id, namespace: 'default', seq: 1, createdAt: 1, lastUserMessageAt: row.lastUserMessageAt, updatedAt: row.lastUserMessageAt,
         active: row.active, activeAt: 1, thinking: false, thinkingAt: 1,
-        metadata: { path: row.path, host: 'mac', name: `Row ${row.id}`, machineId: 'm1', ...(row.active ? {} : { lifecycleState: 'archived' }) },
+        metadata: { path: row.path, host: 'mac', name: `Row ${row.id}`, machineId: 'm1', ...(row.active ? {} : { lifecycleState: 'archived' }), ...row.metadata },
         metadataVersion: 1, agentState: null, agentStateVersion: 1,
         model: null, modelReasoningEffort: null, effort: null, serviceTier: null
     }))
@@ -86,6 +92,39 @@ const MIXED_ROWS = [
     { id: 'liveOld', path: '/a', active: true, lastUserMessageAt: 1_000 },
     { id: 'archivedOther', path: '/b', active: false, lastUserMessageAt: 5_000 }
 ]
+
+const checkout = {
+    id: 'checkout', path: '/Users/me/.codex/worktrees/a1b2/temporary-project', active: true, lastUserMessageAt: 5_000,
+    metadata: { flavor: 'codex', codexDesktop: { home: 'a'.repeat(64), createdAt: 1, updatedAt: 5_000 } }
+}
+
+it('hides an entire Codex checkout group across sorts and lets the user reveal and reset it', () => {
+    const rowOrder = renderSessions([checkout, MIXED_ROWS[1]!])
+    expect(rowOrder()).toEqual(['liveOld'])
+    expect(screen.queryByText('temporary-project')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Sort and filter' }))
+    expect(screen.getByRole('menuitemradio', { name: 'Follow Codex' })).toHaveAttribute('aria-checked', 'true')
+    const toggle = screen.getByRole('menuitemcheckbox', { name: 'Show Codex worktrees' })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Last message' }))
+    expect(rowOrder()).toEqual(['liveOld'])
+    fireEvent.click(toggle)
+    expect(rowOrder()).toEqual(['checkout', 'liveOld'])
+    expect(screen.getByText('temporary-project')).toBeInTheDocument()
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reset to default' }))
+    expect(rowOrder()).toEqual(['liveOld'])
+    expect(screen.queryByRole('menuitem', { name: 'Reset to default' })).toBeNull()
+    expect(screen.getByRole('menuitemradio', { name: 'Follow Codex' })).toHaveAttribute('aria-checked', 'true')
+    expect(localStorage.getItem('hapi-session-list-show-codex-worktrees')).toBeNull()
+})
+
+it('offers a way back when all sessions are in Codex worktrees', () => {
+    const rowOrder = renderSessions([checkout])
+    expect(rowOrder()).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Show Codex worktrees' }))
+    expect(rowOrder()).toEqual(['checkout'])
+})
 
 it('lists active sessions ahead of archived ones by default', () => {
     const rowOrder = renderSessions(MIXED_ROWS)

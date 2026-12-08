@@ -61,6 +61,7 @@ type Resolution = { status: 'resolved'; answer: string } | { status: 'canceled';
 /** Reuses the existing question UI; replies are native user input, never RPC responses. */
 export class SharedCodexAsyncQuestions {
     private readonly pending = new Map<string, Pending>();
+    get hasPending(): boolean { return this.pending.size > 0; }
     private readonly questions = new Map<string, AsyncQuestion>();
     private readonly completed = new Map<string, Resolution>();
     private closed = false;

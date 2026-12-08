@@ -47,6 +47,7 @@ import { SessionReceiptService } from './sessionReceiptService'
 
 import { isUserInputMessage } from '../store/sessionUserActivity'
 import { EventPublisher, type SyncEventListener } from './eventPublisher'
+import { DesktopIndex } from './desktopIndex'
 import { MachineCache, type Machine } from './machineCache'
 import { MessageService, type RetryIndeterminateMessageResult } from './messageService'
 import { createTitleSuggestionService, type TitleSuggestionService } from './titleSuggestion'
@@ -259,6 +260,7 @@ export class SyncEngine {
     /** Completed turns whose final chat message may still be in transit. */
     private readonly titleTurnCompletedIds = new Set<string>()
     private readonly rpcGateway: RpcGateway
+    private readonly desktopIndex: DesktopIndex
     private inactivityTimer: NodeJS.Timeout | null = null
     /** Sessions that emitted `session-ready` (Cursor ACP or validated Pi get_state). */
     private readonly sessionReadyIds = new Set<string>()
@@ -414,7 +416,13 @@ export class SyncEngine {
         this.rpcGateway = new RpcGateway(io, rpcRegistry)
         this.sessionCache.closeTurnsLeftOpen()
         this.reloadAll()
-        this.inactivityTimer = setInterval(() => this.expireInactive(), 5_000)
+        this.desktopIndex = new DesktopIndex(store, this.sessionCache, this.rpcGateway, this.machineCache)
+        this.inactivityTimer = setInterval(() => {
+            this.expireInactive()
+            for (const machine of this.getOnlineMachines()) {
+                void this.desktopIndex.sync(machine).catch(error => console.warn('[Codex desktop] index failed', machine.id, error))
+            }
+        }, 5_000)
         // Hub start: undelivered opt-in wakes survive process restart as eligible
         // SQLite rows — requeue after caches are warm.
         this.requeuePendingJobTerminalWakes()
@@ -429,6 +437,7 @@ export class SyncEngine {
 
     stop(): void {
         this.receiptService?.dispose()
+        this.desktopIndex.stop()
         this.automaticTitleSuggestionService.stop()
         this.titleTurnCompletedIds.clear()
         if (this.inactivityTimer) {
@@ -5620,6 +5629,25 @@ export class SyncEngine {
         }
     }
 
+    async watchCodexDesktop(sessionId: string, namespace: string): Promise<void> {
+        const session = this.getSessionByNamespace(sessionId, namespace)
+        const metadata = session?.metadata
+        const machine = metadata?.machineId && this.getMachineByNamespace(metadata.machineId, namespace)
+        if (!session || !metadata?.codexDesktop || metadata.codexDesktop.missing || metadata.conversationHistoryDiverged
+            || metadata.lifecycleState === 'archived' || !machine || !machine.active
+            || !machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)) {
+            throw new Error('Codex desktop cooperation unavailable')
+        }
+        if (session.active) {
+            if (metadata.codexDesktop.mode && metadata.codexDesktop.mode !== 'background') {
+                await this.rpcGateway.watchCodexDesktop(sessionId)
+            }
+            return
+        }
+        const result = await this.resumeSession(sessionId, namespace)
+        if (result.type === 'error') throw new Error(result.message)
+    }
+
     async resumeSession(sessionId: string, namespace: string, opts?: { permissionMode?: PermissionMode }): Promise<ResumeSessionResult> {
         if (this.archivedForkPending(sessionId, namespace)) {
             return { type: 'error', message: 'Archived fork is in progress; retry the fork before reopening', code: 'resume_failed' }
@@ -5700,6 +5728,33 @@ export class SyncEngine {
         }
         if (initialSession.active) {
             return { type: 'success', sessionId: access.sessionId }
+        }
+
+        const desktop = initialSession.metadata?.codexDesktop
+        if (desktop) {
+            const { machineId, codexSessionId, conversationHistoryDiverged, lifecycleState } = initialSession.metadata!
+            const machine = machineId && this.getMachineByNamespace(machineId, namespace)
+            if (!machine || !machine.active) return { type: 'error', code: 'no_machine_online', message: 'Codex runner is offline' }
+            if (!machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)
+                || !codexSessionId || desktop.missing || conversationHistoryDiverged || lifecycleState === 'archived') {
+                return { type: 'error', code: 'resume_unavailable', message: 'Codex desktop session unavailable. Check the original runner and history.' }
+            }
+            this.sessionReadyIds.delete(access.sessionId)
+            try {
+                // Old manual imports used positional message ids. Refresh their verified
+                // prefix once before switching to native item ids for subsequent turns.
+                if (initialSession.metadata?.codexImportedAt && !initialSession.metadata.codexLegacyTurns) {
+                    const { refreshImportedDesktop } = await import('./desktopIndex')
+                    await refreshImportedDesktop(this.store, this, machine, initialSession, codexSessionId)
+                }
+                const result = await this.rpcGateway.codexDesktop(machine.id, { action: 'open',
+                    sessionId: access.sessionId, threadId: codexSessionId, home: desktop.home })
+                if (result !== true || !await this.waitForSessionActive(access.sessionId)
+                    || await this.waitForSessionReady(access.sessionId) !== 'ready') throw new Error('Codex session did not become ready')
+                return { type: 'success', sessionId: access.sessionId }
+            } catch (error) {
+                return { type: 'error', code: 'resume_failed', message: error instanceof Error ? error.message : 'Cannot open Codex session' }
+            }
         }
 
         // tiann/hapi#824 — invisible, automatic, per-session ACP migration on

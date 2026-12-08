@@ -11,8 +11,8 @@ import { record } from './gateway';
 // Real CLI worker -> native externally owned server + real isolated Hub.
 // No desktop UI automation, account tokens, or real model requests.
 describe.skipIf(process.env.HAPI_RUN_SHARED_CODEX_TESTS !== '1' || process.platform !== 'darwin')('external attachment full stack', () => {
-    it.each(['manual', 'automatic'] as const)('%s: exchanges mobile/native input, detaches without engine shutdown and reuses the Hub row', async mode => {
-        const home = await mkdtemp('/tmp/hapi-attached-e2e-'); await chmod(home, 0o700);
+    it.each(['manual', 'automatic', 'desktop'] as const)('%s: exchanges mobile/native input, detaches without engine shutdown and reuses the Hub row', async mode => {
+        const home = await mkdtemp('/private/tmp/hapi-attached-e2e-'); await chmod(home, 0o700);
         const cwd = join(home, 'work'); const ch = join(home, 'codex'); const hh = join(home, 'hapi');
         await Promise.all([cwd, ch, hh].map(path => mkdir(path)));
         const endpoint = `unix://${join(home, 'engine.sock')}`;
@@ -97,6 +97,45 @@ trust_level = "trusted"
                 return threadId;
             };
             const threadId = await newThread();
+            if (mode === 'desktop') {
+                // Use a real native owner, then remove it entirely. The phone has
+                // to load the same thread without relying on a GUI or daemon.
+                await client.request('turn/start', { threadId, input: [{ type: 'text', text: 'INITIAL_DESKTOP' }] });
+                await eventually(async () => record(record(await client.request('thread/read', { threadId, includeTurns: true })).thread),
+                    thread => Array.isArray(thread.turns) && record(thread.turns.at(-1)).status === 'completed');
+                await client.disconnect();
+                engine.kill('SIGTERM');
+                await eventually(async () => engine.exitCode !== null || engine.signalCode !== null, Boolean);
+                env.HAPI_CODEX_DESKTOP = '1';
+                cli(['runner', 'start-sync']);
+                const row = await eventually(async () => {
+                    const page = await api('/sessions');
+                    return (Array.isArray(page.sessions) ? page.sessions.map(record) : [])
+                        .find(s => record(s.metadata).agentSessionId === threadId);
+                }, Boolean);
+                const path = '/sessions/' + row!.id;
+                expect((await api(path + '/messages')).messages).toEqual([]);
+                expect((await api(path + '/desktop/open', {})).status).toBe(200);
+                expect(JSON.stringify((await api(path + '/messages')).messages)).toContain('MOCK_RESPONSE_1');
+                const message = { text: 'FROM_MOBILE', localId: randomUUID() };
+                expect((await api(path + '/messages', message)).status).toBe(200);
+                await api(path + '/messages', message);
+                await eventually(() => api(path), value => record(value.session).active === false);
+                expect(requests).toHaveLength(2);
+                expect(JSON.stringify(requests[1])).toContain('INITIAL_DESKTOP');
+                const reopened = track(spawn(process.env.HAPI_CODEX_APP_SERVER_BIN ?? 'codex',
+                    ['app-server', '--listen', endpoint], { cwd, env }));
+                await eventually(async () => readdir(home), names => names.includes('engine.sock'));
+                await initializeSharedClient(client);
+                const result = record(await client.request('thread/resume', { threadId }));
+                expect(record(result.thread).id).toBe(threadId);
+                expect(JSON.stringify(result)).toContain('FROM_MOBILE');
+                await client.request('turn/start', { threadId, input: [{ type: 'text', text: 'MAC_CONTINUES' }] });
+                await eventually(async () => requests.length, count => count === 3);
+                expect(JSON.stringify(requests[2])).toContain('FROM_MOBILE');
+                expect(reopened.exitCode).toBeNull();
+                return;
+            }
             const launch = () => cli(mode === 'automatic' ? ['codex-desktop', '_sync'] : ['attach', threadId, '--socket', endpoint]);
             const worker = launch();
             const readRuntime = (thread: string) => eventually(async () => {

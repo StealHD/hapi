@@ -58,3 +58,14 @@ describe('createSessionComparator', () => {
         ])
     })
 })
+
+describe('Follow Codex', () => {
+    it('uses native metadata across imports, heartbeats, ties and active sessions', () => {
+        const row = (id: string, updatedAt: number, active: boolean, createdAt: number, pin?: number) => ({
+            id, active, createdAt, updatedAt: createdAt, activeAt: createdAt, lastUserMessageAt: createdAt,
+            metadata: { agentSessionId: id, codexDesktop: { home: 'mac', createdAt: 1, updatedAt, pin } }
+        }) as SessionSummary
+        const rows = [row('a', 30, false, 1), row('c', 10, true, 900), row('b', 30, true, 0), row('d', 2, false, 3, 0)]
+        expect(rows.sort(createSessionComparator({ sort: 'codex', activeFirst: true })).map(s => s.id)).toEqual(['d', 'b', 'a', 'c'])
+    })
+})

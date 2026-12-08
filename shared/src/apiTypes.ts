@@ -19,6 +19,7 @@ import {
     ResolvedPeerSpawnDefaultsSchema
 } from './peerSpawnDefaults'
 import type {
+    CodexProjectCatalog,
     DecryptedMessage,
     Machine,
     Session
@@ -151,7 +152,11 @@ export type AuthResponse = {
     }
 }
 
-export type SessionsResponse = { sessions: SessionSummary[]; serverTime?: number }
+export type SessionsResponse = {
+    sessions: SessionSummary[]
+    serverTime?: number
+    codexProjects?: Record<string, CodexProjectCatalog | null>
+}
 export type ScratchlistSessionIdsResponse = { sessionIds: string[] }
 export type SessionContentMatch = {
     messageId: string

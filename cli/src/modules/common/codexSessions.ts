@@ -77,7 +77,7 @@ function inferSessionIdFromFileName(filePath: string): string | null {
     return /([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/.exec(filePath)?.[1] ?? null
 }
 
-function collectJsonlFiles(root: string, files: string[]): void {
+function collectJsonlFiles(root: string, files: string[], includeCompressed = false): void {
     let entries: import('node:fs').Dirent[]
     try {
         entries = readdirSync(root, { withFileTypes: true })
@@ -86,8 +86,9 @@ function collectJsonlFiles(root: string, files: string[]): void {
     }
     for (const entry of entries) {
         const fullPath = join(root, entry.name)
-        if (entry.isDirectory()) collectJsonlFiles(fullPath, files)
-        else if (entry.isFile() && fullPath.toLowerCase().endsWith('.jsonl')) files.push(fullPath)
+        if (entry.isDirectory()) collectJsonlFiles(fullPath, files, includeCompressed)
+        else if (entry.isFile() && (fullPath.toLowerCase().endsWith('.jsonl')
+            || (includeCompressed && entry.name.endsWith('.jsonl.zst')))) files.push(fullPath)
     }
 }
 
@@ -343,7 +344,12 @@ function parseCodexLocalSession(
     sessionIndexTitles = new Map<string, CodexSessionIndexTitle>()
 ): LocalCodexSessionWithMessages | LocalCodexSessionSummary | null {
     let content: string
-    try { content = readFileSync(filePath, 'utf-8') } catch { return null }
+    const compressed = filePath.endsWith('.jsonl.zst')
+    try {
+        content = compressed
+            ? zstdDecompressSync(readFileSync(filePath), { maxOutputLength: 256 * 1024 * 1024 }).toString('utf8')
+            : readFileSync(filePath, 'utf-8')
+    } catch { return null }
     const lines = content.split(/\r?\n/).filter(Boolean)
     const headLines = lines.slice(0, 200)
     let sessionId: string | null = null
@@ -400,7 +406,9 @@ function parseCodexLocalSession(
         } catch { continue }
     }
 
-    sessionId = sessionId ?? inferSessionIdFromFileName(filePath)
+    // The name of a compressed rollout is only a lookup hint. Require its
+    // embedded identity before using it to validate an existing import.
+    if (!compressed) sessionId = sessionId ?? inferSessionIdFromFileName(filePath)
     if (!sessionId) return null
     const sessionIndexTitle = sessionIndexTitles.get(sessionId)?.threadName ?? null
     const changedTitle = getLatestCodexChangedTitle(lines)
@@ -452,13 +460,24 @@ export function listLocalCodexSessionsWithMessagesByIds(ids: Set<string>): Local
     if (ids.size === 0) return []
     const sessionIndexTitles = readCodexSessionIndexTitles()
     const files: string[] = []
-    for (const root of getCodexSessionRoots()) collectJsonlFiles(root, files)
+    for (const root of getCodexSessionRoots()) collectJsonlFiles(root, files, true)
     const candidates = new Map<string, Array<{ file: string; modifiedAt: number }>>()
     for (const file of files) {
         let fd: number | undefined
         let identity: string | null = null
         let rejected = false
         try {
+            // Codex can compress a previously imported rollout while the Mac
+            // is idle. Decompress only selected IDs, after checking for a live copy.
+            if (file.endsWith('.jsonl.zst')) {
+                const id = inferSessionIdFromFileName(basename(file))
+                if (id && ids.has(id)) {
+                    const entries = candidates.get(id) ?? []
+                    entries.push({ file, modifiedAt: statSync(file).mtimeMs })
+                    candidates.set(id, entries)
+                }
+                continue
+            }
             // 先读取有限的元数据，再完整加载被选中的会话记录。
             fd = openSync(file, 'r')
             const buffer = Buffer.alloc(1024 * 1024)
@@ -489,7 +508,15 @@ export function listLocalCodexSessionsWithMessagesByIds(ids: Set<string>): Local
     }
     const result: LocalCodexSessionWithMessages[] = []
     for (const [id, entries] of candidates) {
-        entries.sort((a, b) => b.modifiedAt - a.modifiedAt)
+        // A separately named import copy can be newer than the native file
+        // while containing older turns. Prefer Codex's own rollout in either format.
+        const priority = (file: string) => {
+            const name = basename(file)
+            if (!name.startsWith('rollout-')) return 2
+            if (name.endsWith(`-${id}.jsonl`)) return 0
+            return name.endsWith(`-${id}.jsonl.zst`) ? 1 : 2
+        }
+        entries.sort((a, b) => priority(a.file) - priority(b.file) || b.modifiedAt - a.modifiedAt)
         for (const entry of entries) {
             const session = parseCodexLocalSession(entry.file, true, sessionIndexTitles)
             if (session?.id !== id) continue

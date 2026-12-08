@@ -462,7 +462,7 @@ function SessionPage() {
     } = useCursorChatStoreStatus({ api, session })
     const {
         messages,
-        warning: messagesWarning,
+        warning: historyWarning,
         isSyncingTail: messagesSyncingTail,
         isCatchingUpFromCache: messagesCatchingUpFromCache,
         cachedTailFirstFrame: messagesCachedTailFirstFrame,
@@ -484,6 +484,38 @@ function SessionPage() {
     } = useMessages(api, sessionId, {
         skipInitialTailSync: hasCompleteInitialMessageTarget
     })
+
+    // Only the selected chat requests its transcript. List renders and prefetches
+    // must never start a native writer or hydrate every chat in a project.
+    const desktop = session?.metadata?.codexDesktop
+    const desktopOpenKey = desktop && !desktop.missing && !session?.metadata?.conversationHistoryDiverged
+        && session?.metadata?.lifecycleState !== 'archived' ? sessionId + '/' + desktop.home + '/' + desktop.updatedAt + '/' + session?.active : null
+    const [desktopError, setDesktopError] = useState<string | null>(null)
+    useEffect(() => {
+        setDesktopError(null)
+        if (!api || !desktopOpenKey) return
+        let cancelled = false
+        let pending = false
+        const open = async () => {
+            if (document.hidden || pending) return
+            pending = true
+            try {
+                await api.watchCodexDesktop(sessionId)
+                if (!cancelled) {
+                    setDesktopError(null)
+                    await Promise.all([refetchSession(), refetchMessages()])
+                }
+            } catch (error) {
+                if (!cancelled) setDesktopError(error instanceof Error ? error.message : t('resume.failed.title'))
+            } finally { pending = false }
+        }
+        void open()
+        const timer = window.setInterval(open, 20_000)
+        document.addEventListener('visibilitychange', open)
+        return () => { cancelled = true; window.clearInterval(timer); document.removeEventListener('visibilitychange', open) }
+    }, [api, desktopOpenKey, sessionId, refetchSession, refetchMessages, t])
+
+    const messagesWarning = desktopError ?? historyWarning
 
     // Must stay above the `if (!session)` early return below: declaring it
     // after that branch changes the hook count once session data resolves.

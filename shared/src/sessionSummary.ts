@@ -3,6 +3,7 @@ import type { SessionReadState } from './sessionReadState'
 import type { ConversationHistoryCapabilities } from './conversationHistory'
 import { isKnownFlavor } from './flavors'
 import type { AgentFlavor } from './modes'
+import type { CodexProject } from './codexProjects'
 
 export type ForkSessionSummary = {
     text: string
@@ -70,6 +71,9 @@ export type SessionSummaryMetadata = {
     /** Leader of this session's group; absent for leaders and ungrouped sessions. */
     groupLeaderId?: string
     agentSessionId?: string
+    codexDesktop?: Metadata['codexDesktop']
+    /** List presentation only. Never substitute this root for the chat's cwd. */
+    codexProject?: CodexProject
     codexImportedAt?: number | null
     lifecycleState?: string
     /** Structured contribution links (GitHub PRs, …). tiann/hapi#1160. */
@@ -272,6 +276,7 @@ export function toSessionSummaryMetadata(metadata: Metadata | null | undefined):
         worktree: metadata.worktree,
         groupLeaderId: metadata.groupLeaderId,
         agentSessionId: getSummaryAgentSessionId(metadata),
+        ...(metadata.codexDesktop ? { codexDesktop: metadata.codexDesktop } : {}),
         codexImportedAt: metadata.codexImportedAt,
         lifecycleState: metadata.lifecycleState,
         externalRefs: metadata.externalRefs,

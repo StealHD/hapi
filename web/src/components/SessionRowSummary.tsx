@@ -75,6 +75,9 @@ function getSessionTimeLabel(
     t: (key: string, params?: Record<string, string | number>) => string,
     showStoppedTime: boolean
 ): string | null {
+    if (session.metadata?.codexDesktop && !showStoppedTime) {
+        return formatRelativeTime(session.metadata.codexDesktop.updatedAt, t)
+    }
     if (importedAt !== null) {
         return formatCodexImportedRelativeTime(importedAt, t)
     }

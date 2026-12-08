@@ -92,6 +92,19 @@ describe('SessionList mark all as read', () => {
         expect(action.querySelector('svg')).toBeTruthy()
     })
 
+    it('leaves hidden Codex worktree chats unread when marking the list as read', () => {
+        seedReads({ regular: 1, checkout: 1 })
+        renderSessionList([
+            makeSession({ id: 'regular', updatedAt: 2, metadata: { path: '/work/app', name: 'Regular' } }),
+            makeSession({ id: 'checkout', updatedAt: 2, metadata: {
+                path: '/home/me/.codex/worktrees/abcd/app', flavor: 'codex', name: 'Checkout'
+            } })
+        ])
+        fireEvent.click(screen.getByRole('button', { name: 'Mark all as read (1)' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+        expect(getSessionLastSeenSnapshot()).toMatchObject({ regular: 2, checkout: 1 })
+    })
+
     it('requires confirmation before marking every unread session read', async () => {
         seedReads({
             unreadA: 1000,

@@ -86,6 +86,7 @@ export function isIndeterminateError(error: unknown): boolean {
 }
 
 type CodexAppServerClientOptions = {
+    binary?: string;
     cwd?: string;
     /** An independently owned shared server. Disconnect only detaches this client. */
     endpoint?: string;
@@ -259,7 +260,7 @@ export class CodexAppServerClient extends JsonLineParser {
             return;
         }
 
-        const codexCommand = resolveSelectedCodexCommand(resolveCodexAppServerCommand());
+        const codexCommand = resolveSelectedCodexCommand(this.options.binary ?? resolveCodexAppServerCommand());
         logger.debug(`[CodexAppServer] Starting ${codexCommand.command} app-server`);
         const catalogArgs = resolveModelCatalogArgs();
         const child = spawn(codexCommand.command, [...codexCommand.args, 'app-server', ...catalogArgs], {

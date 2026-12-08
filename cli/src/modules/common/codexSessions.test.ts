@@ -188,6 +188,46 @@ describe('listLocalCodexSessionSummaries', () => {
         rmSync(root, { recursive: true, force: true })
     })
 
+    it('refreshes an imported rollout after compression and prefers the live plain copy', () => {
+        const root = mkdtempSync(join(tmpdir(), 'codex-compressed-'))
+        process.env.CODEX_HOME = root
+        const dir = join(root, 'sessions')
+        mkdirSync(dir)
+        const id = '12345678-1234-4234-8234-123456789abc'
+        const other = '10000000-1234-4234-8234-123456789abc'
+        const plain = join(dir, `rollout-${id}.jsonl`)
+        const unrelated = join(dir, `rollout-${other}.jsonl.zst`)
+        const encode = (key: string, text: string) =>
+            [sessionMetaLine(key), responseUserLine(text)].map(line => JSON.stringify(line)).join('\n')
+        const read = () => listLocalCodexSessionsWithMessagesByIds(new Set([id]))
+        const spy = vi.mocked(readFileSync)
+        try {
+            writeFileSync(unrelated, zstdCompressSync(encode(other, 'unrelated')))
+            writeFileSync(plain + '.zst', zstdCompressSync(encode(id, 'compressed')))
+            spy.mockClear()
+            expect(read().map(row => row.lastUserMessage)).toEqual(['compressed'])
+            expect(spy.mock.calls.some(call => call[0] === unrelated)).toBe(false)
+            writeFileSync(plain + '.zst', zstdCompressSync(encode(other, 'wrong id')))
+            expect(read()).toEqual([])
+            writeFileSync(plain + '.zst', zstdCompressSync(JSON.stringify(responseUserLine('no id'))))
+            expect(read()).toEqual([])
+            writeFileSync(plain + '.zst', 'invalid frame')
+            expect(read()).toEqual([])
+            writeFileSync(plain + '.zst', zstdCompressSync(encode(id, 'stale')))
+            utimesSync(plain + '.zst', 2, 2)
+            writeFileSync(join(dir, 'import-copy.jsonl'), encode(id, 'old copy'))
+            expect(read().map(row => row.lastUserMessage)).toEqual(['stale'])
+            writeFileSync(plain, encode(id, 'live'))
+            utimesSync(plain, 1, 1)
+            spy.mockClear()
+            expect(read().map(row => row.lastUserMessage)).toEqual(['live'])
+            expect(spy.mock.calls.some(call => call[0] === plain + '.zst')).toBe(false)
+        } finally {
+            spy.mockClear()
+            rmSync(root, { recursive: true, force: true })
+        }
+    })
+
     it('selects the latest matching session without mistaking child transcripts for it', () => {
         const root = mkdtempSync(join(tmpdir(), 'codex-home-'))
         process.env.CODEX_HOME = root

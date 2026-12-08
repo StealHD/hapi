@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { ApiClient } from '@/api/client'
 import { apiErrorMessage } from '@/api/client'
 import type { CodexDuplicateSessionGroup, CodexLocalSessionSummary, Machine, OpencodeLocalSessionSummary, PiLocalSessionSummary } from '@/types/api'
-import { CREATABLE_AGENT_FLAVORS, usesNativePermissionSelect, usesSharedPermissionModeState, getEffortRequestWireField, isEffortLaunchGatedBySelectedModel, getAgyModelChoices, splitAgyModelSelection, getClaudeEffortLevelsForModel, resolveClaudeEffortForModel } from '@hapi/protocol'
+import { MACHINE_CAPABILITIES, CREATABLE_AGENT_FLAVORS, usesNativePermissionSelect, usesSharedPermissionModeState, getEffortRequestWireField, isEffortLaunchGatedBySelectedModel, getAgyModelChoices, splitAgyModelSelection, getClaudeEffortLevelsForModel, resolveClaudeEffortForModel } from '@hapi/protocol'
 import type { AgentAvailabilityEntry, CodexCollaborationMode, PermissionModeOf, Flavors, PermissionMode, CopilotAgentMode } from '@hapi/protocol'
 import { codexModelAdvertisesFastTier } from '@/components/AssistantChat/codexFastMode'
 import { usePlatform } from '@/hooks/usePlatform'
@@ -2105,9 +2105,9 @@ export function NewSession(props: {
                     if (!importedSessionId) {
                         throw new Error('Imported session id missing')
                     }
-                    // 中文注释：Codex transcript 导入只会创建 Hapi 记录，不会自动启动 agent。
-                    // 这里立刻 resume，避免进入会话页时先看到离线，等首条消息才触发启动。
-                    const resumedSessionId = await props.api.resumeSession(
+                    // The selected desktop chat opens a read subscription in the router.
+                    const desktop = selectedMachine?.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)
+                    const resumedSessionId = desktop ? importedSessionId : await props.api.resumeSession(
                         importedSessionId,
                         nativePermissionMode !== 'default'
                             ? { permissionMode: nativePermissionMode }

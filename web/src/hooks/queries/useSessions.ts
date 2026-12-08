@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { compareSessionSummaries, mergeReadState } from '@hapi/protocol'
+import { compareSessionSummaries, indexCodexProjects, mergeReadState } from '@hapi/protocol'
 import type { ApiClient } from '@/api/client'
 import type { SessionsResponse, SessionSummary } from '@/types/api'
 import { queryKeys } from '@/lib/query-keys'
@@ -7,6 +7,29 @@ import { reconcileAttachedJobsFromCache } from './reconcileAttachedJobs'
 
 export type UseSessionsOptions = {
     enabled?: boolean
+}
+
+// Project the raw cache on every GET or SSE update. A project removal should
+// hide old imports without deleting history or changing the worker's cwd.
+export function selectProjectSessions({ sessions, codexProjects }: SessionsResponse): SessionSummary[] {
+    if (!codexProjects) return sessions
+    const machines = new Map(Object.entries(codexProjects).map(([id, catalog]) => [
+        id, catalog && { home: catalog.home, projectFor: indexCodexProjects(catalog.projects) }
+    ]))
+    const visible: SessionSummary[] = []
+    for (const session of sessions) {
+        const meta = session.metadata
+        const catalog = meta?.machineId ? machines.get(meta.machineId) : undefined
+        if (!meta || (meta.flavor !== 'codex' && !meta.codexDesktop) || catalog === undefined) {
+            visible.push(session)
+            continue
+        }
+        // null is a desktop runner awaiting its first complete catalog.
+        if (!catalog || (meta.codexDesktop && meta.codexDesktop.home !== catalog.home)) continue
+        const project = catalog.projectFor(meta.worktree?.basePath ?? meta.path, meta.codexDesktop?.projectId)
+        if (project) visible.push({ ...session, metadata: { ...meta, codexProject: project } })
+    }
+    return visible
 }
 
 export function useSessions(api: ApiClient | null, options: UseSessionsOptions = {}): {
@@ -41,10 +64,11 @@ export function useSessions(api: ApiClient | null, options: UseSessionsOptions =
             return reconcileAttachedJobsFromCache(withClocks, current)
         },
         enabled: Boolean(api) && (options.enabled ?? true),
+        select: selectProjectSessions,
     })
 
     return {
-        sessions: query.data?.sessions ?? [],
+        sessions: query.data ?? [],
         isLoading: query.isLoading,
         error: query.error instanceof Error ? query.error.message : query.error ? 'Failed to load sessions' : null,
         refetch: query.refetch,

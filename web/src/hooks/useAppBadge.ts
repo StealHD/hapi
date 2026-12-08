@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { SessionSummary } from '@/types/api'
 import { sessionIsUnread } from '@/lib/sessionAttention'
 import { shouldShowSessionInSidebar } from '@/components/SessionList'
+import { useShowCodexWorktrees } from './useSessionListView'
 import {
     getSessionLastSeenSnapshot,
     getSessionManualUnreadSnapshot,
@@ -113,6 +114,7 @@ function syncBadge(
 }
 
 export function useAppBadge(options: UseAppBadgeOptions): void {
+    const showCodexWorktrees = useShowCodexWorktrees()
     const lastSeenVersion = useSessionLastSeenVersion()
     const lastAppliedCountRef = useRef<number | null>(null)
 
@@ -137,7 +139,7 @@ export function useAppBadge(options: UseAppBadgeOptions): void {
         // filter and "mark all read" both exclude empty stub sessions via
         // shouldShowSessionInSidebar, so the badge must use the same set or
         // it can show a count nothing in the UI is able to clear (hapi#1845).
-        const eligibleSessions = options.sessions.filter(session => shouldShowSessionInSidebar(session))
+        const eligibleSessions = options.sessions.filter(session => shouldShowSessionInSidebar(session, null, showCodexWorktrees))
 
         // Reconcile the shared read state before deriving the icon badge.
         observeSessionReadStates(eligibleSessions)
@@ -149,6 +151,7 @@ export function useAppBadge(options: UseAppBadgeOptions): void {
         syncBadge(appBadgeNavigator, count, lastAppliedCountRef)
     }, [
         lastSeenVersion,
+        showCodexWorktrees,
         options.enabled,
         options.hasError,
         options.isLoading,

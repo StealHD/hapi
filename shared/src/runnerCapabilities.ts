@@ -29,6 +29,7 @@ export type RunnerCapabilities = typeof RUNNER_CAPABILITIES
  * instead of a silent fail-closed product bug.
  */
 export const MACHINE_CAPABILITIES = {
+    CodexDesktop: RPC_METHODS.CodexDesktop,
     ForkArchivedCodex: 'fork-archived-codex',
     AgentAvailability: RPC_METHODS.AgentAvailability,
     AgentQuotas: RPC_METHODS.AgentQuotas,

@@ -183,6 +183,43 @@ export const ExternalRefsSchema = z.array(ExternalRefSchema)
 })
 export type ExternalRefs = z.infer<typeof ExternalRefsSchema>
 
+const CodexHomeKeySchema = z.string().regex(/^[a-f0-9]{64}$/)
+export const CodexProjectCatalogSchema = z.object({
+    home: CodexHomeKeySchema,
+    projects: z.array(z.object({
+        id: z.string().min(1),
+        name: z.string(),
+        roots: z.array(z.string().min(1)).min(1)
+    }))
+})
+export type CodexProjectCatalog = z.infer<typeof CodexProjectCatalogSchema>
+
+export const CodexDesktopSchema = z.object({
+    home: CodexHomeKeySchema,
+    projectId: z.string().min(1).optional(),
+    updatedAt: z.number().nonnegative(),
+    createdAt: z.number().nonnegative(),
+    title: z.string().optional(),
+    pin: z.number().optional(),
+    missing: z.boolean().optional(),
+    mode: z.enum(['view', 'desktop', 'background', 'queue']).optional()
+})
+export const CodexDesktopRequestSchema = z.discriminatedUnion('action', [
+    z.object({ action: z.literal('index'), cursor: z.string().optional() }),
+    z.object({ action: z.literal('open'), sessionId: z.string().uuid(), threadId: z.string().uuid(),
+        home: CodexDesktopSchema.shape.home })
+])
+export type CodexDesktopRequest = z.infer<typeof CodexDesktopRequestSchema>
+export const CodexDesktopPageSchema = CodexProjectCatalogSchema.extend({
+    threads: z.array(CodexDesktopSchema.omit({ home: true, missing: true, mode: true }).extend({
+        id: z.string().uuid(), cwd: z.string().min(1)
+    })),
+    nextCursor: z.string().nullish(),
+    newest: z.number().nonnegative().optional(),
+    oldest: z.number().optional()
+})
+export type CodexDesktopPage = z.infer<typeof CodexDesktopPageSchema>
+
 export const MetadataSchema = z.object({
     path: z.string(),
     host: z.string(),
@@ -243,6 +280,7 @@ export const MetadataSchema = z.object({
     // 原始 Codex thread id。导入 Codex 历史后，HAPI 会 fork 出自己的续写 thread；
     // codexSessionId 保存 fork 后的 thread，codexSourceSessionId 保留来源 thread 便于同步/展示。
     codexSourceSessionId: z.string().optional(),
+    codexDesktop: CodexDesktopSchema.optional(),
     codexImportedAt: z.number().nullable().optional(),
     geminiSessionId: z.string().optional(),
     opencodeSessionId: z.string().optional(),
@@ -886,6 +924,8 @@ export const MachineMetadataSchema = z.object({
     happyHomeDir: z.string().optional(),
     happyLibDir: z.string().optional(),
     workspaceRoots: z.array(z.string()).optional(),
+    /** Last complete desktop project list, independent of runner authorization roots. */
+    codexProjects: CodexProjectCatalogSchema.optional(),
     /** Machine-scoped RPC capability ids this runner registers (see runnerCapabilities). */
     capabilities: z.array(z.string()).optional(),
     /** CLI binary/package mtime when this runner process started. */

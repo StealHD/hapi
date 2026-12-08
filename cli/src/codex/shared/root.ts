@@ -31,6 +31,7 @@ type RuntimeSettings = NonNullable<Parameters<ApiSessionClient['keepAlive']>[2]>
 export type RootHost = {
     directory: string; generation: string; endpoint: string; token?: string;
     attached?: boolean;
+    desktop?: 'view' | 'desktop' | 'background';
     beforeSubscribe?(threadId: string): Promise<void>;
     validateHistory?(threadId: string, thread: unknown): Promise<void>;
     settingsFor(threadId: string): Record<string, unknown> | undefined;
@@ -61,6 +62,13 @@ export class SharedCodexRoot {
     private work: Promise<unknown> = Promise.resolve();
     private notifications = Promise.resolve();
     private currentTurn: string | undefined;
+    private desktopState?: RootHost['desktop'] | 'queue';
+    private lastInput = 0;
+    private lastNativeUpdate?: number;
+    private verifySameSecond = false;
+    private lastWriterCheck = 0;
+    get desktopMode() { return this.desktopState; }
+    get hasDesktopInput() { return this.lastInput > 0; }
     // Ephemeral observations only: dequeue/compaction never prove acceptance.
     private readonly dequeuedInputs = new Set<string>();
     private deliveryTurn?: string;
@@ -88,6 +96,7 @@ export class SharedCodexRoot {
 
     constructor(readonly bootstrap: SessionBootstrapResult, private readonly host: RootHost) {
         this.session = bootstrap.session;
+        this.desktopState = host.desktop;
         this.client = new CodexAppServerClient({ endpoint: host.endpoint, token: host.token, cwd: bootstrap.workingDirectory });
         this.client.setNotificationHandler((method, params) => {
             if (this.host.attached && ['thread/reverted', 'thread/rolledBack'].includes(method)
@@ -140,11 +149,13 @@ export class SharedCodexRoot {
             } else void this.reconnect();
         });
         this.session.onUserMessage((message, localId) => {
+            this.lastInput = Date.now();
             this.work = this.work.catch(() => {}).then(async () => {
                 await this.bound;
                 if (this.closed || this.stopping) return;
                 if (this.host.attached) await this.refresh();
                 if (this.closed || this.stopping) return;
+                if (this.desktopState === 'view' || this.desktopState === 'queue') await this.acquireForInput();
                 const id = localId ?? randomUUID();
                 const text = formatMessageWithAttachments(message.content.text, message.content.attachments);
                 const resolved = text.trim().startsWith('/') ? await this.queue.command(id, () => this.command(text)) : text;
@@ -163,7 +174,7 @@ export class SharedCodexRoot {
                     disallowedTools: message.meta?.disallowedTools ?? null
                 });
                 await this.queue.enqueue(id, buildUserInputFromMessage(resolved), this.interrupted,
-                    text.trim().startsWith('/') || message.meta?.isNativeQueuedMessage ? undefined : batchKey);
+                    this.desktopState || text.trim().startsWith('/') || message.meta?.isNativeQueuedMessage ? undefined : batchKey);
             }).catch(error => this.notice(`Message not confirmed: ${error instanceof Error ? error.message : error}. Inspect the queue before retrying.`));
         });
         this.session.onCancelQueuedMessage(async id => { await this.bound; return this.stopping ? 'indeterminate' : this.queue.cancel(id); });
@@ -193,6 +204,63 @@ export class SharedCodexRoot {
                 })
                 .catch(error => { logger.debug('[Codex shared] hub resync', error); this.failAttached(); });
         });
+    }
+
+    private publishDesktopMode(): void {
+        const mode = this.desktopState;
+        if (mode) this.session.updateMetadata(meta => meta.codexDesktop
+            ? { ...meta, codexDesktop: { ...meta.codexDesktop, mode } } : meta);
+    }
+
+    private async acquireForInput(): Promise<void> {
+        try {
+            const response = record(await this.client.request('thread/resume', { threadId: this.threadId, excludeTurns: true }));
+            this.acceptSettings(response);
+            this.desktopState = 'background';
+        } catch (error) {
+            // Only this explicit native rejection proves another writer owns the thread.
+            // Never repeat an uncertain resume or enqueue to a different thread.
+            if (!(error instanceof Error) || !error.message.includes('already has an active writer')) throw error;
+            this.desktopState = 'queue';
+        }
+        this.publishDesktopMode();
+    }
+
+    async pollDesktop(): Promise<void> {
+        if (this.stopping || this.closed) return;
+        const thread = record(record(await this.client.request('thread/read', { threadId: this.threadId, includeTurns: false })).thread);
+        // Skip full replay for an unchanged preview. Pending inputs need positive proof of consumption.
+        if (!this.queue.hasUnsettled && !this.currentTurn && !this.verifySameSecond && this.lastNativeUpdate === thread.updatedAt) return;
+        await this.refresh();
+        // An owner may exit after accepting an input but before dequeuing it.
+        // Resume only an outstanding, positively identified mobile queue entry.
+        if (this.desktopState === 'queue' && this.queue.hasUnsettled && Date.now() - this.lastWriterCheck > 5000) {
+            this.lastWriterCheck = Date.now();
+            const pending = await this.queue.list();
+            if (pending.some(item => this.queue.submittedHere(item.clientUserMessageId))) await this.acquireForInput();
+        }
+    }
+
+    async canReleaseDesktop(): Promise<boolean> {
+        const work = this.work;
+        await work.catch(() => {});
+        await this.notifications;
+        const idle = () => !this.stopping && !this.closed && work === this.work && !this.currentTurn
+            && !this.compactingTurn && !this.submittingPlan && !this.controls.size && !this.permissions.hasPending
+            && !this.asyncQuestions.hasPending && !this.queue.hasUnsettled && !this.refreshing && Date.now() - this.lastInput >= 500;
+        if (!idle() || (await this.queue.list()).length) return false;
+        if (this.desktopState === 'background') {
+            await this.discoverChildren();
+            for (const threadId of [this.threadId, ...this.children.keys()]) {
+                const thread = record(record(await this.client.request('thread/read', { threadId, includeTurns: false })).thread);
+                if (record(thread.status).type === 'active' || (Array.isArray(thread.backgroundTasks) && thread.backgroundTasks.length)) return false;
+                if (threadId !== this.threadId) {
+                    const page = record(await this.client.request('thread/queue/list', { threadId, limit: 1 }));
+                    if (!Array.isArray(page.data) || page.data.length) return false;
+                }
+            }
+        }
+        return idle();
     }
 
     /** The host's approval hooks: a wait for the user is not generation time. */
@@ -282,6 +350,7 @@ export class SharedCodexRoot {
     async bind(threadId: string, response: Record<string, unknown>, subscribe: boolean): Promise<void> {
         if (this.threadId && this.threadId !== threadId) throw new Error('Cannot retarget a shared HAPI session');
         this.threadId = threadId;
+        this.publishDesktopMode();
         this.queue = new SharedCodexQueue(this.client, threadId, join(this.host.directory, `${this.session.sessionId}.queue.json`),
             (ids, steered) => {
                 this.session.emitMessagesConsumed(ids, { steered });
@@ -289,7 +358,7 @@ export class SharedCodexRoot {
                 this.publishCompaction();
             }, ids => this.session.emitSteerIndeterminate(ids),
             (id, input) => this.session.syncNativeQueuedMessage(id, input === null ? null : inputText(input)),
-            ids => this.session.setSteerDeliveryState(ids, 'queued'));
+            ids => this.session.setSteerDeliveryState(ids, 'queued'), Boolean(this.desktopState));
         await this.queue.load();
         this.projection = new SharedCodexProjection(this.session, threadId, (id, content) => this.queue.committed(id, content),
             undefined, async () => record(await this.client.request('thread/read', { threadId, includeTurns: false })).thread,
@@ -312,7 +381,7 @@ export class SharedCodexRoot {
         this.acceptSettings(response); this.acceptSettings(this.host.settingsFor(threadId) ?? {});
         await this.captureLegacyTurns();
         if (!this.host.attached) await this.projectHistory(this.projection, response.thread);
-        await this.refresh(); await this.refreshChildren(true);
+        await this.refresh(); await this.refreshChildren(this.desktopState !== 'view');
     }
     /**
      * The pre-shared launcher stored its rows without stable replay ids, so
@@ -459,7 +528,7 @@ export class SharedCodexRoot {
     private invalidateHistory(): void {
         this.stopAccepting();
         this.session.updateMetadata(metadata => ({ ...metadata, conversationHistoryDiverged: true,
-            codexRuntime: { kind: 'attached', bindingId: metadata.codexRuntime?.bindingId ?? this.session.sessionId, state: 'history-changed' } }));
+            codexRuntime: this.desktopState ? metadata.codexRuntime : { kind: 'attached', bindingId: metadata.codexRuntime?.bindingId ?? this.session.sessionId, state: 'history-changed' } }));
         this.notice('Native history changed outside HAPI. This view is frozen; use hapi attach --new-view for a fresh projection.');
         void this.host.end(this, false, 'history-changed').catch(error => logger.debug('[Codex attached] history change', error));
     }
@@ -523,6 +592,9 @@ export class SharedCodexRoot {
             }));
         }
         await this.projectHistory(this.projection, thread); await this.queue.reconcile(); this.alive();
+        if (typeof thread.updatedAt === 'number') this.lastNativeUpdate = thread.updatedAt;
+        // A second write may share the timestamp. Recheck once after the native second ends.
+        this.verifySameSecond = this.lastNativeUpdate === Math.floor(Date.now() / 1000);
     }
     private async discoverChildren(): Promise<void> {
         let cursor: string | undefined;
@@ -709,6 +781,7 @@ export class SharedCodexRoot {
         rpc.registerHandler(RPC_METHODS.Switch, async () => { throw new Error('control_mode_not_applicable'); });
         rpc.registerHandler(RPC_METHODS.HandoffLocal, async () => { throw new Error('control_mode_not_applicable'); });
         rpc.registerHandler(RPC_METHODS.Abort, async () => {
+            if (this.desktopState === 'queue' || this.desktopState === 'view') throw new Error('Open ChatGPT with hapi codex-desktop launch to interrupt desktop turns');
             const turnId = this.currentTurn;
             if (turnId) await this.client.request('turn/interrupt', { threadId: this.threadId, turnId });
         });
@@ -940,7 +1013,7 @@ export class SharedCodexRoot {
         return this.closing ??= (async () => {
             this.stopAccepting(); this.closed = true; clearInterval(this.heartbeat);
             this.permissions?.close(); this.asyncQuestions?.close();
-            await this.client.disconnect();
+            await this.client.disconnect(this.desktopState ? { gracefulTimeoutMs: 2000 } : undefined);
             if (this.host.attached) { await this.work.catch(() => {}); await Promise.allSettled([...this.controls]); }
             await this.notifications; await this.queue?.flush(); this.bridge?.server.stop();
             if (archived) this.session.updateMetadata(metadata => ({ ...metadata, lifecycleState: 'archived', lifecycleStateSince: Date.now() }));
