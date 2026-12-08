@@ -35,7 +35,7 @@ def main():
                 assert hashlib.sha256(package.read(name)).hexdigest() == digest
         # Match the updater's system extractor, including Windows' built-in bsdtar.
         exe = home / binary
-        command = ([str(Path(env['SystemRoot']) / 'System32' / 'tar.exe'), '-xOf'] if windows
+        command = ([str(Path(os.environ['SYSTEMROOT']) / 'System32' / 'tar.exe'), '-xOf'] if windows
                    else ['/usr/bin/unzip', '-p'])
         with exe.open('wb') as target:
             subprocess.run([*command, archive, binary], stdout=target, check=True)
