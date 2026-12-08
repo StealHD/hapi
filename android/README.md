@@ -9,7 +9,7 @@ End users: install HAPI from [Google Play](https://play.google.com/store/apps/de
 This README covers development builds.
 
 - **applicationId**: `run.hapi.companion` · **minSdk** 26 · **target/compileSdk** 36
-- **Toolchain**: Gradle 8.14.2 (wrapper) · AGP 8.11.1 · Kotlin 2.1.21 · Compose BOM 2025.05.00 · JDK 17+ (CI uses 21)
+- **Toolchain**: Gradle 8.14.2 (wrapper) · AGP 8.11.1 · Kotlin 2.1.21 · Compose BOM 2025.05.00 · JDK 17+
 
 ## Current capabilities
 
@@ -78,9 +78,7 @@ only the needed projects:
 ./gradlew --no-configuration-cache --configure-on-demand :core:protocol:test
 ```
 
-CI (`.github/workflows/android.yml`) runs protocol/data/app unit tests,
-`:app:assembleDebug`, `:app:lintDebug`, and Compose instrumentation on API 29
-and API 36 for PRs touching `android/**` or `shared/fixtures/**`.
+Use the Gradle tasks above to verify changes to `android/**`. For a change to the shared fixtures, run the protocol suite. The [fork workflow](../.github/workflows/stealhd.yml) lists the checks run on PRs to `custom`.
 
 ### Protocol conformance fixtures
 
@@ -95,9 +93,7 @@ tasks.test {
 }
 ```
 
-Fixture-driven tests read `System.getProperty("hapi.fixtures.dir")` from the
-checked-in golden fixture set. CI re-runs this suite whenever `android/**`
-or `shared/fixtures/**` change.
+Fixture-driven tests use `System.getProperty("hapi.fixtures.dir")` to locate the checked-in golden files.
 
 Fixtures pin protocol/state semantics, not identical web/native presentation.
 When changing fixture inputs or generation, run `bun run gen:fixtures` at the
@@ -249,8 +245,7 @@ for wire details and [relay deployment](../relay/README.md) for maintainer setup
 
 ### Official APK/AAB builds
 
-The [Android Official Build workflow](../.github/workflows/android-release.yml)
-is manually dispatched on `main`.
+Upstream maintainers dispatch the [Android Official Build workflow](https://github.com/tiann/hapi/blob/944dc3d17639049ba5efe5d4a6549579a26ffc90/.github/workflows/android-release.yml) on `tiann/hapi`'s `main` branch.
 It tests and uploads signed APK/AAB workflow artifacts. It does not publish to
 Google Play itself; the maintainer uploads the AAB to the Play Console.
 Provide the desired `version_name`; `versionCode` is the git commit count of the

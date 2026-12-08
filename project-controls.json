@@ -1,0 +1,116 @@
+{
+  "init_pro": {
+    "profile": "cli",
+    "project_id": "StealHD/hapi",
+    "schema": 3
+  },
+  "topics": {
+    "architecture": {
+      "kind": "file",
+      "managed": false,
+      "path": "docs/guide/how-it-works.md",
+      "watch": [
+        "cli/src/index.ts",
+        "cli/src/runner/run.ts",
+        "hub/src/startHub.ts",
+        "hub/src/socket/**",
+        "hub/src/sync/syncEngine.ts",
+        "hub/src/store/index.ts",
+        "web/src/main.tsx",
+        "relay/src/index.ts"
+      ]
+    },
+    "capabilities": {
+      "kind": "file",
+      "managed": false,
+      "path": "shared/src/runnerCapabilities.ts",
+      "watch": [
+        "cli/src/agent/sessionFactory.ts",
+        "cli/src/api/apiMachine.ts",
+        "hub/src/sync/syncEngine.ts",
+        "shared/src/rpcMethods.ts"
+      ]
+    },
+    "context": {
+      "kind": "file",
+      "managed": false,
+      "path": "AGENTS.md",
+      "watch": [
+        "project-controls.json",
+        "cli/README.md",
+        "hub/README.md",
+        "web/README.md"
+      ]
+    },
+    "decisions": {
+      "kind": "file",
+      "managed": false,
+      "path": "FORK.md",
+      "watch": [
+        ".github/workflows/stealhd.yml",
+        ".github/workflows/client-release.yml",
+        ".github/stealhd/**"
+      ]
+    },
+    "instructions": {
+      "kind": "file",
+      "managed": false,
+      "path": "AGENTS.md",
+      "watch": [
+        "CONTRIBUTING.md",
+        "package.json",
+        "shared/fixtures/README.md"
+      ]
+    },
+    "interface": {
+      "kind": "file",
+      "managed": false,
+      "path": "docs/api/client-contract/index.md",
+      "watch": [
+        "docs/api/client-contract/*.md",
+        "hub/src/web/routes/**",
+        "hub/src/sse/**",
+        "shared/src/apiTypes.ts",
+        "shared/src/schemas.ts",
+        "web/src/api/client.ts",
+        "shared/fixtures/**"
+      ]
+    },
+    "phase": {
+      "kind": "file",
+      "managed": true,
+      "path": "DEVELOPMENT.md",
+      "watch": [
+        ".github/workflows/stealhd.yml",
+        "cli/src/commands/codexDesktop.ts",
+        "cli/src/codex/shared/desktopSync.ts",
+        "cli/src/codex/shared/attached.ts",
+        "cli/src/member/projectReader.ts",
+        "hub/src/sync/desktopIndex.ts",
+        "hub/src/sync/sessionCache.ts",
+        "web/src/components/DeviceProjectList.tsx",
+        "web/src/hooks/useSessionListView.ts"
+      ]
+    },
+    "verification": {
+      "kind": "file",
+      "managed": false,
+      "path": "package.json",
+      "watch": [
+        "cli/package.json",
+        "hub/package.json",
+        "web/package.json",
+        "shared/package.json",
+        "relay/package.json",
+        "docs/package.json",
+        "website/package.json"
+      ]
+    }
+  },
+  "worklog": {
+    "archive_dir": "archive/worklog",
+    "max_active_entries": 20,
+    "mode": "compact",
+    "path": "WORKLOG.md"
+  }
+}

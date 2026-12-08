@@ -45,18 +45,17 @@ git push origin refs/tags/client-v1.0.0
 | --- | --- |
 | `main` | 跟踪上游 main，仅允许自动快进。上游尚未发布的提交留在这里。 |
 | `custom` | 默认分支，集成官方稳定版和个人 PR，生成两个平台的整合包草稿。 |
-| `pr` | 成员客户端的集成分支。仅推送正式客户端标签时发布三端安装包。 |
+| `pr` | 本地日常开发和成员客户端的集成分支，跟踪 `origin/pr`。推送正式客户端标签时发布三端安装包。 |
 | `feature/sync` | 预留给指定项目的会话同步。 |
 | `feature/lock` | 预留给手机和桌面切换时的会话占用处理。 |
 
-两个功能分支初始指向同一个 `custom` 提交，尚未实现功能。每次开发前先同步最新的 `custom`。在 GitHub 创建 PR 时确认目标是 **StealHD/hapi 的 custom**，避免默认投到上游。以同步功能为例：
+日常在 `pr` 开发。准备向 `StealHD/hapi` 的 `custom` 提交 PR 时，先核对要合入的范围。下面的命令列出 `pr` 从共同基线以来的文件改动。各模块的验证命令见[开发指南](DEVELOPMENT.md)。
 
 ```bash
 git fetch origin
-git switch feature/sync
-git merge origin/custom
-# 完成修改、提交并推送后
-gh pr create --repo StealHD/hapi --base custom --head feature/sync --draft
+git switch pr
+git status -sb
+git diff --stat origin/custom...pr
 ```
 
 ## 官方更新和构建

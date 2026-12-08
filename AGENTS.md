@@ -15,6 +15,8 @@ CLI wraps agents → hub (Socket.IO) → web/native clients (REST + SSE).
 
 Start with the task's files; read only relevant sections of these references, not a fixed sequence of READMEs.
 
+Use `pr`, tracking `origin/pr`, for local development. Selected changes go into `custom` on `StealHD/hapi`. See the [development guide](DEVELOPMENT.md) and [fork maintenance decisions](FORK.md). The [init-pro topic map](project-controls.json) points to the [architecture guide](docs/guide/how-it-works.md) and the sources listed below.
+
 | Task area | Entry points |
 |-----------|--------------|
 | Product, setup, supported agents | [README.md](README.md), [agent guide](docs/guide/agents.md) |
@@ -38,7 +40,7 @@ Start with the task's files; read only relevant sections of these references, no
 
 - CLI↔hub uses Socket.IO `/cli` with the CLI access token. Web terminals use `/terminal` with a client JWT; ordinary web/native updates use REST + SSE. Preserve namespace isolation (`CLI_API_TOKEN:<namespace>`).
 - Metadata/state updates are versioned; preserve stale-update rejection. Permission controls use per-flavor catalogs in `shared/src/modes.ts`, further constrained by session capabilities.
-- `shared/fixtures/**` is generated from the web chat pipeline, the source of truth for native conformance. Never hand-edit fixtures. For changes to fixture inputs or generation (paths in [.github/workflows/fixtures.yml](.github/workflows/fixtures.yml)), run `bun run gen:fixtures` and include any generated changes in the deliverable. CI checks drift and runs native conformance on fixture changes.
+- `shared/fixtures/**` is generated from the web chat pipeline, the source of truth for native conformance. When inputs or the generator change, run `bun run gen:fixtures`, review `git diff -- shared/fixtures`, and include the generated changes. Run the relevant native protocol checks from the [fixture guide](shared/fixtures/README.md) and the platform READMEs above.
 
 ## Session-attached jobs (outliving work)
 
