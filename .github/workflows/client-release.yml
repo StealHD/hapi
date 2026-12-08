@@ -1,0 +1,96 @@
+name: HAPI member clients
+
+on:
+  push:
+    tags: ['client-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: senmora-stable-clients
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.repository == 'StealHD/hapi'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate version and source
+        id: source
+        run: |
+          set -euo pipefail
+          [[ $GITHUB_REF_NAME =~ ^client-v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]]
+          [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]]
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/pr
+          echo "bun=$(node -p "require('./package.json').packageManager.split('@')[1]")" >> "$GITHUB_OUTPUT"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ steps.source.outputs.bun }}
+      - run: bun install --frozen-lockfile
+      - name: Check client, Runner and auth
+        run: |
+          bash .github/stealhd/client/test-publish.sh
+          bun run typecheck:cli
+          cd cli
+          bun run tools:unpack
+          bun x --no-install vitest run src/member src/commands/runner.test.ts src/runner/controlClient.test.ts src/commands/auth.test.ts
+      - name: Package standalone clients
+        run: |
+          bun run download:tunwg
+          bun .github/stealhd/client/package.ts "$GITHUB_REF_NAME" "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: clients-${{ github.sha }}
+          path: ${{ runner.temp }}/${{ github.ref_name }}/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  smoke:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: clients-${{ github.sha }}
+          path: ${{ runner.temp }}/packages
+      - name: Verify native binary, user installation and credential isolation
+        shell: bash
+        run: |
+          py=python3
+          if [[ $RUNNER_OS == Windows ]]; then py=python; fi
+          "$py" .github/stealhd/client/smoke.py "$RUNNER_TEMP/packages" "$GITHUB_REF_NAME" "$GITHUB_SHA"
+
+  release:
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: clients-${{ github.sha }}
+          path: ${{ runner.temp }}/packages
+      - name: Verify uploaded checksums before publishing the stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/stealhd/client/publish.sh

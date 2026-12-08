@@ -51,6 +51,9 @@ export interface RunnerLocallyPersistedState {
    * same workspace-root / flag configuration instead of starting with defaults.
    */
   startedWithArgv?: string[];
+  // Member upgrades replay the selected Codex path, never a dump of the environment.
+  startedWithCodexBin?: string;
+  startedWithSupervisor?: boolean;
   lastHeartbeat?: string;
   runnerLogPath?: string;
   /**

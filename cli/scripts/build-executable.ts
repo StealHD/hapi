@@ -204,7 +204,7 @@ function ensureEmbeddedAssetsManifest(workspaceRoot: string, includeWebAssets: b
     writeStubEmbeddedAssets(workspaceRoot);
 }
 
-async function buildTarget(projectRoot: string, target: string, outdir: string, name: string): Promise<void> {
+async function buildTarget(projectRoot: string, target: string, outdir: string, name: string, client?: { tag: string; sha: string }): Promise<void> {
     const { platform, arch } = parseTarget(target);
     assertArchivesExist(projectRoot, platform, arch);
     const outputName = platform === 'win32' ? `${name}.exe` : name;
@@ -226,7 +226,12 @@ async function buildTarget(projectRoot: string, target: string, outdir: string, 
         `--feature=${featureFlag}`,
         `--target=${target}`,
         `--outfile=${outfile}`,
-        join(projectRoot, 'src', 'bootstrap.ts')
+        ...(client ? [
+            '--external', 'hapi-hub/startHub',
+            '--define', `HAPI_CLIENT_TAG=${JSON.stringify(client.tag)}`,
+            '--define', `HAPI_CLIENT_SHA=${JSON.stringify(client.sha)}`,
+            join(projectRoot, 'src', 'member', 'bootstrap.ts')
+        ] : [join(projectRoot, 'src', 'bootstrap.ts')])
     ];
 
     console.log(`[build:exe] ${cmd.join(' ')}`);
@@ -252,6 +257,14 @@ async function main(): Promise<void> {
     const name = getArg(args, '--name') ?? 'hapi';
     const buildAll = args.includes('--all');
     const includeWebAssets = args.includes('--with-web-assets');
+    const tag = getArg(args, '--client-tag');
+    const sha = getArg(args, '--client-sha');
+    if (args.includes('--client-tag') || args.includes('--client-sha')) {
+        const { clientTag } = await import('../src/member/release');
+        if (!clientTag.safeParse(tag).success || !sha || !/^[a-f0-9]{40}$/.test(sha)) {
+            throw new Error('Client builds require --client-tag client-vX.Y.Z and --client-sha <full commit>');
+        }
+    }
 
     if (args.includes('--target') && !target) {
         console.error('Usage: bun run scripts/build-executable.ts [--target <bun-platform[-arch[-variant]]>] [--outdir dist-exe] [--name hapi] [--with-web-assets]');
@@ -270,10 +283,10 @@ async function main(): Promise<void> {
     const resolvedTarget = buildAll ? undefined : resolveTarget(target);
     const targets = buildAll ? DEFAULT_TARGETS : [resolvedTarget!];
 
-    ensureEmbeddedAssetsManifest(workspaceRoot, includeWebAssets);
+    if (!tag) ensureEmbeddedAssetsManifest(workspaceRoot, includeWebAssets);
 
     for (const targetName of targets) {
-        await buildTarget(projectRoot, targetName, outdir, name);
+        await buildTarget(projectRoot, targetName, outdir, name, tag && sha ? { tag, sha } : undefined);
     }
 }
 

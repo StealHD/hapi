@@ -16,12 +16,18 @@ export function startRunnerControlServer({
   stopSession,
   spawnSession,
   requestShutdown,
+  clientUpdate,
   onHappySessionWebhook
 }: {
   getChildren: () => TrackedSession[];
   stopSession: (sessionId: string) => Promise<'stopped' | 'already_gone' | 'still_alive' | 'unknown'>;
   spawnSession: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
   requestShutdown: () => void;
+  clientUpdate?: {
+    tag: string;
+    connected: () => boolean;
+    tryDrain: () => boolean;
+  };
   onHappySessionWebhook: (sessionId: string, metadata: Metadata) => void;
 }): Promise<{ port: number; stop: () => Promise<void> }> {
   return new Promise((resolve) => {
@@ -169,6 +175,22 @@ export function startRunnerControlServer({
           };
       }
     });
+
+    // The updater must not infer "idle" from /list, which omits pending spawns.
+    if (clientUpdate) {
+      typed.post('/client-update', {
+        schema: {
+          body: z.object({ pid: z.literal(process.pid), tag: z.literal(clientUpdate.tag), stopIfIdle: z.boolean() })
+        }
+      }, async (request) => {
+        if (request.body.stopIfIdle) {
+          if (!clientUpdate.tryDrain()) return { status: 'busy' };
+          setTimeout(requestShutdown, 50);
+          return { status: 'stopping' };
+        }
+        return { status: clientUpdate.connected() ? 'connected' : 'offline' };
+      });
+    }
 
     // Stop runner
     typed.post('/stop', {

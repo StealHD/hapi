@@ -1200,7 +1200,17 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
       }
     };
 
-    spawnSession = createSpawnDeduplicator(spawnSessionOnce);
+    let updatingClient = false;
+    let pendingSpawns = 0;
+    spawnSession = createSpawnDeduplicator(async options => {
+      if (updatingClient) return { type: 'error', errorMessage: 'Runner is updating. Retry shortly.' };
+      pendingSpawns++;
+      try {
+        return await spawnSessionOnce(options);
+      } finally {
+        pendingSpawns--;
+      }
+    });
     for (const [pid, record] of persistedResumeProcesses) {
       const verified = pidToRequestedSessionId.get(pid) === record.requestedSessionId;
       existingSessionIdByChildPid.set(pid, record.requestedSessionId);
@@ -1823,8 +1833,18 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
     };
 
     // Start control server
+    let connected = () => false;
     const { port: controlPort, stop: stopControlServer } = await startRunnerControlServer({
       getChildren: getCurrentChildren,
+      clientUpdate: process.env.HAPI_SENMORA_CLIENT_TAG ? {
+        tag: process.env.HAPI_SENMORA_CLIENT_TAG,
+        connected: () => connected(),
+        tryDrain: () => {
+          if (updatingClient || pendingSpawns || pidToTrackedSession.size || pidToRequestedSessionId.size || webhookTimeoutOrphanPids.size) return false;
+          updatingClient = true;
+          return true;
+        }
+      } : undefined,
       stopSession,
       spawnSession,
       requestShutdown: () => requestShutdown('hapi-cli'),
@@ -1878,6 +1898,10 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
       startedWithCliApiTokenHash: hashRunnerCliApiToken(configuration.cliApiToken),
       startedWithExtraHeadersHash: hashRunnerExtraHeaders(configuration.extraHeaders),
       startedWithArgv,
+      ...(process.env.HAPI_SENMORA_CLIENT_TAG ? {
+        startedWithCodexBin: process.env.HAPI_CODEX_APP_SERVER_BIN,
+        startedWithSupervisor: process.env.HAPI_RUNNER_SUPERVISED === '1'
+      } : {}),
       startedWithVersionHandoffDisabled,
       runnerLogPath: logger.logFilePath
     };
@@ -1935,6 +1959,7 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
 
     // Connect to server
     apiMachine.connect();
+    connected = () => apiMachine.isConnected();
     // Route unexpected child exits to the hub on the same machine socket.
     reportChildExitToHub = (notice) => apiMachine.reportSessionChildExited(notice);
     scheduleCursorModelsPrewarm();

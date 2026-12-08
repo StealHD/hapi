@@ -811,6 +811,10 @@ export class ApiMachineClient {
         })
     }
 
+    isConnected(): boolean {
+        return this.socket?.connected === true
+    }
+
     connect(): void {
         // Snapshot the rotation ring on connect: primary entry first, fallback
         // entries from env after. Unset/blank env yields a single-entry ring,
