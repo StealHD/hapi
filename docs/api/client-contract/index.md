@@ -46,7 +46,7 @@ Source of truth: `hub/src/web/server.ts` (`/health` route), `shared/src/version.
 
 ## Executable spec: golden fixtures
 
-The prose in [Messages](./messages.md) describes the decoding tree, but the *normative* artifact is `shared/fixtures/` — machine-generated golden files produced from the web implementation's chat pipeline (`web/src/chat/`). A native client's protocol module must reproduce those fixtures exactly; CI regenerates them whenever the web pipeline changes, so drift is caught automatically.
+The [Messages](./messages.md) page describes the decoding tree. The web implementation's chat pipeline (`web/src/chat/`) produces the golden files in `shared/fixtures/`. A native client's protocol module must reproduce those fixtures exactly.
 
 The fixtures and native conformance suites are present in this repository.
 Regenerate fixtures from the repo root with `bun run gen:fixtures`; never
