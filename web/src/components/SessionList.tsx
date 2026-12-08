@@ -1,4 +1,5 @@
 import { accountStorage } from '@/lib/accountStorage'
+import { DeviceProjectList } from './DeviceProjectList'
 import { isLiveLifecycleState } from '@hapi/protocol/sessionLifecycle'
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import * as Popover from '@radix-ui/react-popover'
@@ -125,7 +126,8 @@ import {
 } from '@/lib/sessionInProgress'
 import {
     compareDescWithKeyTiebreak,
-    compareSessionsByOrderKeyDesc
+    compareSessionsByOrderKeyDesc,
+    projectInWorkspace
 } from '@hapi/protocol'
 import { createSessionComparator, getSessionSortKey } from '@/lib/sessionListOrder'
 import { classifySessionAttention, sessionIsUnread } from '@/lib/sessionAttention'
@@ -211,7 +213,7 @@ export type SessionToolbarExtra = {
 
 export { getWorktreeSessionLabel } from '@/lib/sessionWorktreeLabel'
 
-type SessionGroup = {
+export type SessionGroup = {
     key: string
     directory: string
     displayName: string
@@ -2195,7 +2197,8 @@ export function SessionList(props: {
     )
     const { sessionPreviewLimit } = useSessionPreviewLimit()
     const { sessionListStatusMode } = useSessionListStatusMode()
-    const hasDesktop = useMemo(() => props.sessions.some(session => !!session.metadata?.codexDesktop), [props.sessions])
+    const hasDesktop = useMemo(() => props.sessions.some(session => !!session.metadata?.codexDesktop)
+        || Object.values(machinesById).some(machine => Boolean(machine.metadata?.codexProjects?.projects.length)), [props.sessions, machinesById])
     const hasCodexWorktrees = useMemo(() => props.sessions.some(isCodexWorktreeSession), [props.sessions])
     const { view: preferences, setView: setListView } = useSessionListView(hasDesktop)
     const listView = useMemo(() => effectiveSessionListView(preferences, hasDesktop), [preferences, hasDesktop])
@@ -2510,8 +2513,9 @@ export function SessionList(props: {
         () => groupByMachine(allGroups, resolveMachineLabel),
         [allGroups, machineLabelsById] // eslint-disable-line react-hooks/exhaustive-deps
     )
+    const registeredDevices = Object.keys(machinesById).length > 0
     const machineFilterItems = useMemo(
-        () => machineFilters.map((mg) => {
+        () => [...machineFilters, ...Object.values(machinesById).filter(m => !machineFilters.some(g => g.machineId === m.id)).map(m => ({ machineId: m.id, label: resolveMachineLabel(m.id), totalSessions: 0 }))].map((mg) => {
             const machine = mg.machineId ? machinesById[mg.machineId] : undefined
             return {
                 id: mg.machineId ?? UNKNOWN_MACHINE_ID,
@@ -2525,7 +2529,7 @@ export function SessionList(props: {
         }),
         [machineFilters, machinesById]
     )
-    const showMachineFilterBar = machineFilters.length >= 2
+    const showMachineFilterBar = machineFilterItems.length >= 2
     // With a single machine there is nothing to filter, but health and the
     // session count still belong in the sidebar: render a compact summary
     // row instead of the filter bar. The row is derived from session groups,
@@ -2551,7 +2555,7 @@ export function SessionList(props: {
     // A persisted filter whose machine no longer has sessions falls back to
     // "All"; with at most one machine the bar is hidden and never filters.
     const activeMachineFilter = showMachineFilterBar && machineFilter !== null
-        && machineFilters.some(mg => (mg.machineId ?? UNKNOWN_MACHINE_ID) === machineFilter)
+        && machineFilterItems.some(item => item.id === machineFilter)
         ? machineFilter
         : null
 
@@ -3068,11 +3072,13 @@ export function SessionList(props: {
         )
     }
 
-    const getNewSessionInGroup = (group: SessionGroup) => (
-        onNewSessionInDirectory && group.directory !== 'Other'
-            ? () => onNewSessionInDirectory({ machineId: group.machineId, directory: group.directory })
-            : undefined
-    )
+    const getNewSessionInGroup = (group: SessionGroup) => {
+        if (!onNewSessionInDirectory || group.directory === 'Other') return undefined
+        const machine = group.machineId ? machinesById[group.machineId] : undefined
+        const roots = machine?.metadata?.workspaceRoots
+        if (machine?.active === false || (roots?.length && !projectInWorkspace(group.directory, roots))) return undefined
+        return () => onNewSessionInDirectory({ machineId: group.machineId, directory: group.directory })
+    }
 
     const renderNewSessionInGroupButton = (group: SessionGroup) => {
         const onNew = getNewSessionInGroup(group)
@@ -3096,7 +3102,7 @@ export function SessionList(props: {
         const projectTitle = group.codexProject?.name || projectGroupTitles.get(group.key) || group.displayName
         // With multiple machines in the unfiltered view, display a muted
         // machine label beside the project title.
-        const machineLabel = showMachineFilterBar && activeMachineFilter === null
+        const machineLabel = !registeredDevices && showMachineFilterBar && activeMachineFilter === null
             ? resolveMachineLabel(group.machineId)
             : null
         const fullDisplayName = machineLabel ? `${projectTitle} · ${machineLabel}` : projectTitle
@@ -3267,7 +3273,7 @@ export function SessionList(props: {
         const projectTitle = group.codexProject?.name || projectGroupTitles.get(group.key) || group.displayName
         // With multiple machines in the unfiltered view, display a muted
         // machine label beside the project title.
-        const machineLabel = showMachineFilterBar && activeMachineFilter === null
+        const machineLabel = !registeredDevices && showMachineFilterBar && activeMachineFilter === null
             ? resolveMachineLabel(group.machineId)
             : null
         const fullDisplayName = machineLabel ? `${projectTitle} · ${machineLabel}` : projectTitle
@@ -3956,7 +3962,7 @@ export function SessionList(props: {
                     value={activeMachineFilter}
                     onChange={setMachineFilter}
                 />
-            ) : singleMachineItem ? (
+            ) : singleMachineItem && !registeredDevices ? (
                 <MachineSummaryRow machine={singleMachineItem} />
             ) : null}
             </div>
@@ -3994,7 +4000,7 @@ export function SessionList(props: {
                         {t('sessions.view.showCodexWorktrees')}
                     </button>
                 ) : null}
-                {props.sessions.length === 0 && !props.isLoading ? (
+                {props.sessions.length === 0 && !props.isLoading && !registeredDevices ? (
                     <SessionsEmptyState
                         onNewSession={props.onNewSession}
                         onBrowse={props.onBrowse}
@@ -4059,6 +4065,8 @@ export function SessionList(props: {
                     </div>
                 ) : null}
 
+                {registeredDevices && <DeviceProjectList machines={machinesById} labels={machineLabelsById} groups={groups} allGroups={allGroups}
+                    filter={activeMachineFilter} searching={isFiltering} codexOrder={listView.sort === 'codex'} includeEmpty={!isFiltering && listView.status === 'all'} renderGroup={renderDirectoryGroup} />}
                 {globalPinnedSessions.length > 0 ? (
                     <div key="pinned-section">
                         <div
@@ -4129,7 +4137,7 @@ export function SessionList(props: {
                     count: runningSessionTotal,
                     bucketKeys: ['jobs', 'working', 'pending'],
                 })}
-                {groups.map(renderDirectoryGroup)}
+                {!registeredDevices && groups.map(renderDirectoryGroup)}
                 {actionOnlyGroups.map(renderActionOnlyGroupHeader)}
             </SessionListScrollAnchor>
             </QuickUnpinFocusContext.Provider>

@@ -48,6 +48,7 @@ def main():
         launcher = (home / 'Local/Programs/HAPI-Senmora/hapi-senmora.cmd' if windows
                     else home / '.local/bin/hapi-senmora')
         assert run(launcher, '--version') == f'hapi-senmora {tag} {commit}'
+        assert 'Project sync is off' in run(launcher, 'projects', 'status')
         status = run(launcher, 'auth', 'status')
         assert 'https://hub.invalid:3445' in status and 'CLI_API_TOKEN: missing' in status
         assert not (home / 'not-ours').exists()

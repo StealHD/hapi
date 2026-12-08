@@ -167,6 +167,7 @@ export type SessionsResponse = {
     sessions: SessionSummary[]
     serverTime?: number
     codexProjects?: Record<string, CodexProjectCatalog | null>
+    projectIndexHomes?: Record<string, string | null>
 }
 export type ScratchlistSessionIdsResponse = { sessionIds: string[] }
 export type SessionContentMatch = {

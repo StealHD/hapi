@@ -83,7 +83,9 @@ export function createMachinesRoutes(
         }
 
         const namespace = c.get('namespace')
-        const machines = engine.getOnlineMachinesByNamespace(namespace)
+        const machines = c.req.query('includeOffline') === '1'
+            ? engine.getMachinesByNamespace(namespace)
+            : engine.getOnlineMachinesByNamespace(namespace)
         return c.json({ machines })
     })
 

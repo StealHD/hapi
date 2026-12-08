@@ -49,6 +49,7 @@ export const RPC_METHODS = {
     ListPiModelsForMachine: 'listPiModelsForMachine',
     ListCodexSessions: 'listCodexSessions',
     CodexDesktop: 'codexDesktop',
+    CodexProjectIndex: 'codexProjectIndex',
     WatchCodexDesktop: 'watchCodexDesktop',
     ListLocalSessions: 'listLocalSessions',
     /** Cursor-only: ACP verify + legacy→ACP transplant before creating a HAPI row. */

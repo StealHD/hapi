@@ -74,34 +74,39 @@ export async function readDesktopProjects(client: DesktopReader, allowed: (path:
     return projects
 }
 
+export async function readProjectPage(client: DesktopReader, home: string, cursor: string | undefined,
+    allowed: (cwd: string) => Promise<boolean>): Promise<CodexDesktopPage> {
+    const projects = await readDesktopProjects(client, allowed)
+    const projectFor = indexCodexProjects(projects)
+    const page = record(await client.request('thread/list', { cursor, limit: 100, archived: false, useStateDbOnly: true,
+        sortKey: 'updated_at', sortDirection: 'desc', modelProviders: [] }))
+    if (!Array.isArray(page.data)) throw new Error('Invalid Codex thread page')
+    const threads: CodexDesktopPage['threads'] = []
+    const roots = new Map<string, boolean>()
+    const unknown: string[] = []
+    for (const value of page.data) {
+        const t = desktopThread(value)
+        if (!t || !projectFor(t.cwd, t.projectId)) continue
+        if (!roots.has(t.cwd)) roots.set(t.cwd, await allowed(t.cwd))
+        if (!roots.get(t.cwd)) continue
+        threads.push(t)
+        if (record(value).threadSource == null) unknown.push(t.id)
+    }
+    const excluded = await nonUserDesktopIds(home, unknown)
+    const oldest = record(page.data.at(-1)).updatedAt
+    const newest = record(page.data[0]).updatedAt
+    return { home: digest(home), projects, threads: threads.filter(t => !excluded.has(t.id)), nextCursor: string(page.nextCursor),
+        newest: typeof newest === 'number' ? newest * 1000 : undefined,
+        oldest: typeof oldest === 'number' ? oldest * 1000 : undefined }
+}
+
 // Reuse a reader for pagination and deltas. It never resumes or subscribes to a thread.
 let reader: CodexAppServerClient | undefined
 async function readIndex(cursor: string | undefined, allowed: (cwd: string) => Promise<boolean>): Promise<CodexDesktopPage> {
     const client = reader ??= new CodexAppServerClient({ binary: desktopBinary })
     try {
         if (!client.isInitialized()) await initializeSharedClient(client)
-        const projects = await readDesktopProjects(client, allowed)
-        const projectFor = indexCodexProjects(projects)
-        const page = record(await client.request('thread/list', { cursor, limit: 100, archived: false, useStateDbOnly: true,
-            sortKey: 'updated_at', sortDirection: 'desc', modelProviders: [] }))
-        if (!Array.isArray(page.data)) throw new Error('Invalid Codex thread page')
-        const threads: CodexDesktopPage['threads'] = []
-        const roots = new Map<string, boolean>()
-        const unknown: string[] = []
-        for (const value of page.data) {
-            const t = desktopThread(value)
-            if (!t || !projectFor(t.cwd, t.projectId)) continue
-            if (!roots.has(t.cwd)) roots.set(t.cwd, await allowed(t.cwd))
-            if (!roots.get(t.cwd)) continue
-            threads.push(t)
-            if (record(value).threadSource == null) unknown.push(t.id)
-        }
-        const excluded = await nonUserDesktopIds(codexHome(), unknown)
-        const oldest = record(page.data.at(-1)).updatedAt
-        const newest = record(page.data[0]).updatedAt
-        return { home: homeKey(), projects, threads: threads.filter(t => !excluded.has(t.id)), nextCursor: string(page.nextCursor),
-            newest: typeof newest === 'number' ? newest * 1000 : undefined,
-            oldest: typeof oldest === 'number' ? oldest * 1000 : undefined }
+        return await readProjectPage(client, codexHome(), cursor, allowed)
     } catch (error) {
         reader = undefined
         await client.disconnect({ gracefulTimeoutMs: 2000 })

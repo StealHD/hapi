@@ -75,6 +75,7 @@ import {
 } from '../modules/common/codexSessions'
 import { listLocalPiSessionSummaries, listLocalPiSessionsWithMessagesByIds } from '../modules/common/piSessions'
 import { listLocalOpencodeSessionSummaries, listLocalOpencodeSessionsWithMessagesByIds } from '../modules/common/opencodeSessions'
+import { memberClient, projectHomeKey, selectedProjectHome } from '@/member/projectPreferences'
 import { desktopEnabled } from '@/codex/shared/desktopConfig'
 import { registerLocalSessionHandlers } from '../modules/common/localSessions/rpcHandlers'
 import { registerLocalSessionSource } from '../modules/common/localSessions/registry'
@@ -564,6 +565,12 @@ export class ApiMachineClient {
         ]) {
             registerLocalSessionSource(source)
         }
+        if (memberClient()) {
+            this.rpcHandlerManager.registerHandler(RPC_METHODS.CodexProjectIndex, async (raw: unknown) => {
+                const { projectRequest } = await import('@/member/projectReader')
+                return projectRequest(raw, this.token)
+            })
+        }
         if (desktopEnabled()) {
             this.rpcHandlerManager.registerHandler(RPC_METHODS.CodexDesktop, async (raw: unknown) => {
                 const { desktopRequest } = await import('@/codex/shared/desktopCooperation')
@@ -961,6 +968,15 @@ export class ApiMachineClient {
     private startKeepAlive(): void {
         this.stopKeepAlive()
         const emitAlive = () => {
+            if (memberClient() && this.machine.metadata) {
+                const dir = selectedProjectHome(this.token)
+                const projectIndexHome = dir ? projectHomeKey(dir) : null
+                if (this.machine.metadata.projectIndexHome !== projectIndexHome) {
+                    void import('@/member/projectReader').then(m => m.closeProjectReader())
+                    void this.updateMachineMetadata(current => ({ ...(current ?? this.machine.metadata!), projectIndexHome }))
+                        .catch(error => logger.debug('[API MACHINE] Project preference refresh failed', error))
+                }
+            }
             this.socket.emit('machine-alive', {
                 machineId: this.machine.id,
                 time: Date.now(),

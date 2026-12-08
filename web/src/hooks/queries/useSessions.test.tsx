@@ -51,6 +51,19 @@ it('limits desktop and imported chats to the official projects for their own Mac
     expect(selectProjectSessions({ sessions })).toBe(sessions)
 })
 
+it('keeps native HAPI sessions outside the indexed source and drops passive history on opt-out', () => {
+    const home = 'a'.repeat(64)
+    const native = { ...row('native', 1), metadata: { machineId: 'pc', flavor: 'codex', path: 'C:\\Work\\HAPI-Test' } }
+    const passive = { ...row('passive', 2), metadata: { machineId: 'pc', flavor: 'codex', path: 'c:\\work\\repo',
+        codexDesktop: { home, createdAt: 1, updatedAt: 2, projectIndex: true as const } } }
+    const sessions = [native, passive]
+    const catalog = { home, projects: [{ id: 'official', name: 'Official', roots: ['C:\\Work\\Repo'] }] }
+    const visible = selectProjectSessions({ sessions, codexProjects: { pc: catalog }, projectIndexHomes: { pc: home } })
+    expect(visible.map(s => s.id)).toEqual(['native', 'passive'])
+    expect(visible[1]?.metadata?.codexProject?.id).toBe('official')
+    expect(selectProjectSessions({ sessions, projectIndexHomes: { pc: null } })).toEqual([native])
+})
+
 it('does not let a delayed REST snapshot undo newer user input from SSE', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const initial = { sessions: [row('b', 200), row('a', 100), row('removed', 50)] }

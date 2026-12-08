@@ -13,18 +13,22 @@ const FULL_SCAN_MS = 5 * 60_000
 export class DesktopIndex {
     private readonly marks = new Map<string, Watermark>()
     private readonly busy = new Set<string>()
+    private readonly retryAt = new Map<string, number>()
     private stopped = false
 
     constructor(private readonly store: Store, private readonly sessions: SessionCache,
-        private readonly rpc: Pick<RpcGateway, 'codexDesktop'>,
-        private readonly machines: Pick<MachineCache, 'saveCodexProjects'>) {}
+        private readonly rpc: Pick<RpcGateway, 'codexDesktop'> & Partial<Pick<RpcGateway, 'codexProjectIndex'>>,
+        private readonly machines: Pick<MachineCache, 'saveCodexProjects'> & Partial<Pick<MachineCache, 'getMachineByNamespace' | 'saveProjectIndexStatus'>>) {}
 
     stop(): void { this.stopped = true }
 
     async sync(machine: Machine): Promise<void> {
         const key = JSON.stringify([machine.namespace, machine.id])
-        if (this.stopped || !machine.active || !machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)
-            || this.busy.has(key)) return
+        const meta = machine.metadata
+        if (!meta || this.stopped || !machine.active || this.busy.has(key)) return
+        const home = meta.capabilities?.includes(MACHINE_CAPABILITIES.CodexProjectIndex) ? meta.projectIndexHome : null
+        if (!home && !meta.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)) { this.marks.delete(key); return }
+        if ((this.retryAt.get(key) ?? 0) > Date.now()) return
         this.busy.add(key)
         try {
             const previous = this.marks.get(key)
@@ -37,8 +41,10 @@ export class DesktopIndex {
             let full = !previous || started - previous.fullAt >= FULL_SCAN_MS
             let latest = 0
             do {
-                const page = CodexDesktopPageSchema.parse(await this.rpc.codexDesktop(machine.id, { action: 'index', cursor }))
+                const request = { action: 'index' as const, cursor }
+                const page = CodexDesktopPageSchema.parse(home ? await this.rpc.codexProjectIndex!(machine.id, request) : await this.rpc.codexDesktop(machine.id, request))
                 if (this.stopped) return
+                if (home && (home !== page.home || this.machines.getMachineByNamespace?.(machine.id, machine.namespace)?.metadata?.projectIndexHome !== home)) return
                 catalog = { home: page.home, projects: page.projects }
                 const current = JSON.stringify(catalog)
                 if (snapshot && snapshot !== current) throw new Error('Codex projects changed during scan')
@@ -56,17 +62,25 @@ export class DesktopIndex {
                 if (cursor && seen.has(cursor)) throw new Error('Repeated Codex cursor')
                 if (cursor) seen.add(cursor)
             } while (cursor)
-            if (JSON.stringify(machine.metadata.codexProjects) !== snapshot) {
+            this.merge(machine, catalog, threads, full, Boolean(home))
+            if (JSON.stringify(meta.codexProjects) !== snapshot) {
                 this.machines.saveCodexProjects(machine, catalog)
             }
-            this.merge(machine, catalog, threads, full)
+            if (full || meta.projectIndexStatus?.state !== 'ready') this.machines.saveProjectIndexStatus?.(machine, catalog.home, 'ready', started)
+            this.retryAt.delete(key)
             this.marks.set(key, { catalog: snapshot, latest: full ? latest : Math.max(previous!.latest, latest),
                 fullAt: full ? started : previous!.fullAt })
+        } catch (error) {
+            if (home) {
+                this.retryAt.set(key, Date.now() + 30_000)
+                this.machines.saveProjectIndexStatus?.(machine, home, 'unavailable')
+            }
+            throw error
         } finally { this.busy.delete(key) }
     }
 
     private merge(machine: Machine, { home, projects }: Pick<CodexDesktopPage, 'home' | 'projects'>,
-        threads: Map<string, CodexDesktopPage['threads'][number]>, full: boolean): void {
+        threads: Map<string, CodexDesktopPage['threads'][number]>, full: boolean, portable: boolean): void {
         const projectFor = indexCodexProjects(projects)
         const existing = new Map<string, Session>()
         for (const row of this.sessions.getSessionsByNamespace(machine.namespace)) {
@@ -79,7 +93,9 @@ export class DesktopIndex {
             if (!projectFor(cwd, fields.projectId)) continue
             const row = existing.get(id)
             const meta = row?.metadata
-            const codexDesktop = { home, ...fields, ...(row?.active && meta?.codexDesktop?.mode ? { mode: meta.codexDesktop.mode } : {}) }
+            // Keep existing HAPI sessions and legacy desktop transcripts on their original lifecycle.
+            if (portable && row && !meta?.codexDesktop?.projectIndex) continue
+            const codexDesktop = { home, ...fields, ...(portable || meta?.codexDesktop?.projectIndex ? { projectIndex: true as const } : {}), ...(row?.active && meta?.codexDesktop?.mode ? { mode: meta.codexDesktop.mode } : {}) }
             if (!row) {
                 this.sessions.getOrCreateSession('codex-desktop:' + JSON.stringify([machine.id, home, id]), {
                     flavor: 'codex', path: cwd, host: machine.metadata!.host, name: fields.title,

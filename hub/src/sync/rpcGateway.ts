@@ -670,6 +670,10 @@ export class RpcGateway {
         await this.sessionRpc(sessionId, RPC_METHODS.WatchCodexDesktop, {})
     }
 
+    async codexProjectIndex(machineId: string, request: import('@hapi/protocol/schemas').CodexProjectRequest): Promise<unknown> {
+        return this.machineRpc(machineId, RPC_METHODS.CodexProjectIndex, request, 60_000)
+    }
+
     async codexDesktop(machineId: string, request: import('@hapi/protocol/schemas').CodexDesktopRequest): Promise<unknown> {
         return this.machineRpc(machineId, RPC_METHODS.CodexDesktop, request, 60_000)
     }

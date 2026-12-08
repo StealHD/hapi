@@ -30,6 +30,7 @@ export type RunnerCapabilities = typeof RUNNER_CAPABILITIES
  */
 export const MACHINE_CAPABILITIES = {
     CodexDesktop: RPC_METHODS.CodexDesktop,
+    CodexProjectIndex: RPC_METHODS.CodexProjectIndex,
     ForkArchivedCodex: 'fork-archived-codex',
     AgentAvailability: RPC_METHODS.AgentAvailability,
     AgentQuotas: RPC_METHODS.AgentQuotas,

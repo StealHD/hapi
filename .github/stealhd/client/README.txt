@@ -19,11 +19,26 @@ Windows PowerShell
   & $Hapi runner start --workspace-root "D:\Projects\MyProject"
   & $Hapi runner status
 
+Windows 命令提示符（CMD）
+  hapi.exe install https://hub.example.org
+  set "HAPI_CMD=%LOCALAPPDATA%\Programs\HAPI-Senmora\hapi-senmora.cmd"
+  "%HAPI_CMD%" auth login
+  "%HAPI_CMD%" runner start --workspace-root "D:\Projects\MyProject"
+  "%HAPI_CMD%" runner status
+
 只在自己的交互终端按提示输入 Key。关闭录屏和屏幕共享。每步确认成功再继续。手机打开同一 Hub，用自己的 Key 登录，确认电脑在线且可选择指定项目。多个目录可重复指定 --workspace-root。重启电脑后重新执行启动命令。停止时使用同一启动器执行 runner stop。
+
+同步这台设备的正式 Codex 项目
+在本机交互终端执行 projects enable，核对显示的 Hub 和 Codex 数据目录后输入 y。程序探测 CODEX_HOME、CC Switch 配置及系统默认目录，也可用 projects enable --home "绝对路径" 选择。WSL 内的 Codex 请在对应发行版安装 Linux 客户端。
+  macOS / Linux：~/.local/bin/hapi-senmora projects enable
+  Windows CMD："%HAPI_CMD%" projects enable
+  Windows PowerShell：& $Hapi projects enable
+启用后每次上线都会同步项目名称和会话标题。手机点开会话时才从原设备读取聊天正文。文件操作和执行任务仍由 --workspace-root 授权。使用相同启动器执行 projects status 查看本机选择，projects disable 关闭同步。升级旧客户端后也需要首次确认。
 
 检查和安装更新
   ~/.local/bin/hapi-senmora update --check
   ~/.local/bin/hapi-senmora update
+Windows CMD 中执行 "%HAPI_CMD%" update --check 或 "%HAPI_CMD%" update。
 Windows 在 PowerShell 中先设置上面的 $Hapi，然后执行
   & $Hapi update --check
   & $Hapi update

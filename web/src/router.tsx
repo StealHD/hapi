@@ -84,6 +84,8 @@ import SettingsShortcutsPage from '@/routes/settings/shortcuts'
 import SettingsVoicePage from '@/routes/settings/voice'
 import SettingsVoiceVoicesPage from '@/routes/settings/voice-voices'
 import SettingsVoiceAdvancedPage from '@/routes/settings/voice-advanced'
+import { projectInWorkspace } from '@hapi/protocol'
+import { CodexProjectHistory } from '@/components/CodexProjectHistory'
 import SettingsMachinesPage from '@/routes/settings/machines'
 import SettingsAboutPage from '@/routes/settings/about'
 import SettingsMembersPage from '@/routes/settings/members'
@@ -162,11 +164,11 @@ function SessionsPage() {
     const addToast = useAddToast()
     const { sessions, isLoading, error, refetch } = useSessions(api)
     const [initializedHub, setInitializedHub] = useState<string | null>(null)
-    const { machines } = useMachines(api, true)
+    const { machines, refetch: refetchMachines } = useMachines(api, true, true)
     const handleRefresh = useCallback(() => {
         return (async () => {
             try {
-                await refetch()
+                await Promise.all([refetch(), refetchMachines()])
             } catch (error) {
                 addToast({
                     title: t('sessions.refresh.failed.title'),
@@ -176,7 +178,7 @@ function SessionsPage() {
                 })
             }
         })()
-    }, [addToast, refetch, t])
+    }, [addToast, refetch, refetchMachines, t])
 
     const machineLabelsById = useMachineLabels(machines)
     const machinesById = useMemo(() => {
@@ -489,7 +491,7 @@ function SessionPage() {
     // Only the selected chat requests its transcript. List renders and prefetches
     // must never start a native writer or hydrate every chat in a project.
     const desktop = session?.metadata?.codexDesktop
-    const desktopOpenKey = desktop && !desktop.missing && !session?.metadata?.conversationHistoryDiverged
+    const desktopOpenKey = desktop && !desktop.projectIndex && !desktop.missing && !session?.metadata?.conversationHistoryDiverged
         && session?.metadata?.lifecycleState !== 'archived' ? sessionId + '/' + desktop.home + '/' + desktop.updatedAt + '/' + session?.active : null
     const [desktopError, setDesktopError] = useState<string | null>(null)
     useEffect(() => {
@@ -999,6 +1001,14 @@ function SessionPage() {
                 <LoadingState label="Loading session…" className="text-sm" />
             </div>
         )
+    }
+
+    if (desktop?.projectIndex && !session.active && !session.metadata?.conversationHistoryDiverged && session.metadata?.lifecycleState !== 'archived') {
+        const machine = mentionMachines.find(m => m.id === session.metadata?.machineId)
+        const path = session.metadata?.path
+        const canCreate = machine?.active && path && projectInWorkspace(path, machine.metadata?.workspaceRoots ?? [])
+        return <CodexProjectHistory api={api} session={session} online={Boolean(machine?.active && machine.metadata?.projectIndexHome === desktop.home && !desktop.missing)} onBack={goBack}
+            onNew={canCreate && machine ? () => void navigate({ to: '/sessions/new', search: { machineId: machine.id, directory: path } }) : undefined} />
     }
 
     return (

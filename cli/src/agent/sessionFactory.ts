@@ -14,6 +14,7 @@ import { runtimePath } from '@/projectPath'
 import { getInvokedCwd } from '@/utils/invokedCwd'
 import { getProcessStartMarker } from '@/utils/process'
 import { readWorktreeEnv } from '@/utils/worktreeEnv'
+import { memberClient, projectHomeKey, selectedProjectHome } from '@/member/projectPreferences'
 import { desktopEnabled } from '@/codex/shared/desktopConfig'
 import { CURRENT_MACHINE_CAPABILITIES, MACHINE_CAPABILITIES } from '@hapi/protocol/runnerCapabilities'
 import { exportHapiSessionEnv } from '@/agent/hapiSessionEnv'
@@ -99,9 +100,12 @@ export function buildMachineMetadata(options?: {
     if (!options?.asRunner) {
         return base
     }
+    const projectHome = selectedProjectHome(configuration.cliApiToken)
     return {
         ...base,
-        capabilities: [...CURRENT_MACHINE_CAPABILITIES, ...(desktopEnabled() ? [MACHINE_CAPABILITIES.CodexDesktop] : [])],
+        ...(memberClient() ? { projectIndexHome: projectHome ? projectHomeKey(projectHome) : null } : {}),
+        capabilities: [...CURRENT_MACHINE_CAPABILITIES, ...(desktopEnabled() ? [MACHINE_CAPABILITIES.CodexDesktop] : []),
+            ...(memberClient() ? [MACHINE_CAPABILITIES.CodexProjectIndex] : [])],
         ...(typeof startedCliMtimeMs === 'number' ? { startedCliMtimeMs } : {}),
         ...(typeof installedCliMtimeMs === 'number' ? { installedCliMtimeMs } : {}),
         // Always boolean so hub merge can clear a prior true on unsupervised restart.

@@ -1,0 +1,89 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { isAbsolute, join, resolve } from 'node:path'
+import { createInterface } from 'node:readline/promises'
+import { z } from 'zod'
+import { projectPathKey } from '@hapi/protocol'
+
+const preference = z.object({ account: z.string(), directory: z.string() })
+const file = () => join(process.env.HAPI_HOME!, 'project-sync.json')
+const identity = (token: string) => createHash('sha256').update(JSON.stringify([process.env.HAPI_API_URL, token])).digest('hex')
+export const projectHomeKey = (dir: string) => createHash('sha256').update(dir).digest('hex')
+export const memberClient = () => Boolean(process.env.HAPI_SENMORA_CLIENT_TAG && process.env.HAPI_HOME)
+
+export function selectedProjectHome(token: string | undefined): string | null {
+    if (!memberClient() || !token) return null
+    try {
+        const config = preference.parse(JSON.parse(readFileSync(file(), 'utf8')))
+        return config.account === identity(token) && isAbsolute(config.directory) ? config.directory : null
+    } catch { return null }
+}
+
+export function projectHomeCandidates(user = homedir(), env = process.env): string[] {
+    const dirs: string[] = []
+    if (env.CODEX_HOME) dirs.push(env.CODEX_HOME)
+    try {
+        const settings = JSON.parse(readFileSync(join(user, '.cc-switch', 'settings.json'), 'utf8'))
+        if (typeof settings.codexConfigDir === 'string' && settings.codexConfigDir.trim()) dirs.push(settings.codexConfigDir.trim())
+    } catch { /* CC Switch is optional. */ }
+    const fallback = join(user, '.codex')
+    if (!dirs.length || existsSync(fallback)) dirs.push(fallback)
+    const candidates = new Map<string, string>()
+    for (const value of dirs) {
+        const dir = value.startsWith('~/') ? join(user, value.slice(2)) : value
+        const key = projectPathKey(dir)
+        if (!candidates.has(key)) candidates.set(key, dir)
+    }
+    return [...candidates.values()]
+}
+
+export async function configureProjects(args: string[], profileDir: string) {
+    const [action = 'status', option, override] = args
+    if (!['status', 'enable', 'disable'].includes(action) || args.length > 3
+        || (option !== undefined && (action !== 'enable' || option !== '--home' || !override))) {
+        throw new Error('Usage: projects status | enable [--home <Codex directory>] | disable')
+    }
+    let token = ''
+    try { token = JSON.parse(readFileSync(join(profileDir, 'settings.json'), 'utf8')).cliApiToken || '' } catch { /* Not logged in */ }
+    const current = selectedProjectHome(token)
+    if (action === 'status') {
+        console.log(current ? `Project sync enabled: ${current}` : 'Project sync is off. Run projects enable to choose this device’s Codex projects.')
+        return
+    }
+    if (action === 'disable') {
+        if (existsSync(file())) {
+            const { unlinkSync } = await import('node:fs')
+            unlinkSync(file())
+        }
+        console.log('Project sync disabled.')
+        return
+    }
+    if (!token) throw new Error('Sign in to this Hub with auth login before enabling project sync.')
+    if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('Run projects enable in your own interactive terminal.')
+    const dirs = override ? [override] : projectHomeCandidates()
+    const input = createInterface({ input: process.stdin, output: process.stdout })
+    try {
+        let dir = dirs[0]
+        if (dirs.length > 1) {
+            dirs.forEach((value, index) => console.log(`${index + 1}. ${value}`))
+            const choice = Number(await input.question('Choose the directory used by your Codex (number): '))
+            if (!Number.isInteger(choice) || !dirs[choice - 1]) throw new Error('Choose a listed directory, or pass --home.')
+            dir = dirs[choice - 1]
+        }
+        if (process.platform === 'win32' && (/^\\\\(?:wsl\$|wsl\.localhost)\\/i.test(dir) || /^\/(?:home|mnt)\//.test(dir))) {
+            throw new Error('This directory belongs to WSL. Use the Linux client inside that distribution with its Linux Codex directory.')
+        }
+        if (!isAbsolute(dir)) throw new Error('Choose an absolute Codex data directory.')
+        if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error('Codex data directory not found. Open Codex or use projects enable --home with its data directory.')
+        dir = realpathSync(resolve(dir))
+        console.log(`Hub: ${process.env.HAPI_API_URL}\nCodex: ${dir}\n将同步本机全部正式项目与会话标题。此 HAPI 账号可按需读取聊天正文。文件操作仍限于 Runner 已开放目录。`)
+        const answer = (await input.question('Enable project sync on this device? [y/N] ')).trim().toLowerCase()
+        if (!['y', 'yes'].includes(answer)) { console.log('Cancelled.'); return }
+        mkdirSync(profileDir, { recursive: true, mode: 0o700 })
+        const temp = file() + '.' + randomUUID()
+        writeFileSync(temp, JSON.stringify({ account: identity(token), directory: dir }), { mode: 0o600, flag: 'wx' })
+        renameSync(temp, file())
+        console.log('Project sync enabled. The online Runner will pick up this choice on its next heartbeat.')
+    } finally { input.close() }
+}

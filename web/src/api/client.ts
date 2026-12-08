@@ -870,6 +870,11 @@ export class ApiClient {
         })
     }
 
+    async getProjectHistory(sessionId: string, cursor?: string) {
+        return this.request<import('@hapi/protocol/schemas').CodexProjectHistory>(
+            `/api/sessions/${encodeURIComponent(sessionId)}/project-history${cursor ? '?cursor=' + encodeURIComponent(cursor) : ''}`)
+    }
+
     async watchCodexDesktop(sessionId: string): Promise<void> {
         await this.request('/api/sessions/' + encodeURIComponent(sessionId) + '/desktop/open', { method: 'POST' })
     }
@@ -1234,8 +1239,8 @@ export class ApiClient {
         })
     }
 
-    async getMachines(): Promise<MachinesResponse> {
-        return await this.request<MachinesResponse>('/api/machines')
+    async getMachines(includeOffline = false): Promise<MachinesResponse> {
+        return await this.request<MachinesResponse>(includeOffline ? '/api/machines?includeOffline=1' : '/api/machines')
     }
 
     /** Pass an empty string to clear the custom name and fall back to the hostname. */

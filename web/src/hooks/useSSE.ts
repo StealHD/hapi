@@ -819,15 +819,28 @@ export function useSSE(options: {
             }
 
             if (event.type === 'machine-updated') {
+                const data = event.data
+                queryClient.setQueryData<MachinesResponse>(queryKeys.machineDirectory, current => {
+                    if (!current) return current
+                    if (isMachineRecord(data)) return { machines: [...current.machines.filter(m => m.id !== data.id), data] }
+                    if (data === null) return { machines: current.machines.filter(m => m.id !== event.machineId) }
+                    if (getMachinePatch(data)?.active === false) {
+                        return { machines: current.machines.map(m => m.id === event.machineId ? { ...m, active: false } : m) }
+                    }
+                    return current
+                })
                 if (isMachineRecord(event.data)) {
                     upsertMachine(event.data)
                     // A catalog edit can move many existing rows without any
                     // session mutation. Reconcile once, never on health pings.
                     const meta = event.data.metadata
-                    const next = meta?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)
-                        ? meta.codexProjects ?? null : undefined
-                    const current = queryClient.getQueryData<SessionsResponse>(queryKeys.sessions)?.codexProjects?.[event.machineId]
-                    if (JSON.stringify(next) !== JSON.stringify(current)) queueSessionListInvalidation()
+                    const next = meta?.projectIndexHome
+                        ? (meta.codexProjects?.home === meta.projectIndexHome ? meta.codexProjects : null)
+                        : meta?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop) ? meta.codexProjects ?? null : undefined
+                    const snapshot = queryClient.getQueryData<SessionsResponse>(queryKeys.sessions)
+                    const source = meta?.capabilities?.includes(MACHINE_CAPABILITIES.CodexProjectIndex) ? meta.projectIndexHome ?? null : undefined
+                    if (JSON.stringify(next) !== JSON.stringify(snapshot?.codexProjects?.[event.machineId])
+                        || source !== snapshot?.projectIndexHomes?.[event.machineId]) queueSessionListInvalidation()
                 } else if (event.data === null) {
                     removeMachine(event.machineId)
                 } else {

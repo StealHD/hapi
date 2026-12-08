@@ -6,10 +6,20 @@ export function isCodexWorktreePath(path: string): boolean {
     return /(?:^|[\\/])\.codex[\\/]worktrees[\\/][^\\/]+[\\/][^\\/]+/.test(path)
 }
 
-// Codex's app-server normalizes absolute roots. Keep paths case-sensitive and
-// never infer membership from a parent, a basename or the mere presence of Git.
-function rootKey(path: string): string {
+// A project ID is authoritative. Older threads use the exact native root.
+export function projectPathKey(path: string): string {
+    if (/^(?:[a-z]:[\\/]|\\\\)/i.test(path)) {
+        return path.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\/, '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+    }
     return path.replace(/\/+$/, '') || '/'
+}
+
+export function projectInWorkspace(path: string, roots: readonly string[]): boolean {
+    const dir = projectPathKey(path)
+    return roots.some(value => {
+        const root = projectPathKey(value)
+        return dir === root || dir.startsWith(root.endsWith('/') ? root : root + '/')
+    })
 }
 
 export function indexCodexProjects(projects: CodexProjectCatalog['projects']) {
@@ -21,7 +31,7 @@ export function indexCodexProjects(projects: CodexProjectCatalog['projects']) {
         const project = { id: entry.id, name: entry.name, root: roots[0]!, position }
         byId.set(entry.id, project)
         for (const root of roots) {
-            const key = rootKey(root)
+            const key = projectPathKey(root)
             if (!byPath.has(key)) byPath.set(key, project)
         }
     }
@@ -29,6 +39,6 @@ export function indexCodexProjects(projects: CodexProjectCatalog['projects']) {
         if (isCodexWorktreePath(cwd)) return undefined
         // Older chats have no project ID. An explicit, removed ID must not
         // accidentally bind a chat to a new project reusing the same path.
-        return projectId ? byId.get(projectId) : byPath.get(rootKey(cwd))
+        return projectId ? byId.get(projectId) : byPath.get(projectPathKey(cwd))
     }
 }

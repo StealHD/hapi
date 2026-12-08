@@ -99,6 +99,16 @@ export class MachineCache {
         })
     }
 
+    saveProjectIndexStatus(machine: Machine, home: string, state: 'ready' | 'unavailable', syncedAt?: number): void {
+        const current = this.getMachineByNamespace(machine.id, machine.namespace)?.metadata
+        if (!current || (current.projectIndexHome && current.projectIndexHome !== home)) return
+        const prior = current.projectIndexStatus
+        if (state === 'unavailable' && (!current.projectIndexHome || (prior?.state === state && prior.home === home))) return
+        this.updateMetadata(machine.id, meta => ({ ...meta, projectIndexStatus: {
+            home, state, syncedAt: syncedAt ?? (prior?.home === home ? prior.syncedAt : undefined)
+        } }), machine.namespace)
+    }
+
     saveCodexProjects(machine: Machine, catalog: CodexProjectCatalog): void {
         if (!this.getMachineByNamespace(machine.id, machine.namespace)) throw new Error('Machine not found')
         this.updateMetadata(machine.id, current => ({ ...current, codexProjects: catalog }), machine.namespace)

@@ -27,6 +27,62 @@ function fixture() {
 }
 
 describe('Codex desktop index', () => {
+    it('indexes a confirmed member’s official directory outside its execution root without reading chat bodies', async () => {
+        const { store, engine, sessions, close } = fixture()
+        try {
+            const pc = { ...machine, id: 'pc', metadata: { ...machine.metadata!, platform: 'win32',
+                capabilities: [MACHINE_CAPABILITIES.CodexProjectIndex], projectIndexHome: home,
+                workspaceRoots: ['/permitted-to-execute'] } }
+            const sample = thread(10)
+            let source: string | null = home
+            let calls = 0
+            const index = new DesktopIndex(store, sessions, {
+                async codexDesktop() { throw new Error('legacy RPC should not run') },
+                async codexProjectIndex(_, request) {
+                    expect(request.action).toBe('index')
+                    calls++
+                    return { home, projects, threads: [sample] }
+                }
+            }, { ...noopMachines, getMachineByNamespace: (id, namespace) => id === pc.id && namespace === pc.namespace
+                ? { ...pc, metadata: { ...pc.metadata, projectIndexHome: source } } : undefined })
+            await index.sync(pc)
+            await index.sync(pc)
+            const rows = engine.getSessionsByNamespace(pc.namespace)
+            expect(rows).toHaveLength(1)
+            expect(rows[0]?.metadata?.codexDesktop?.projectIndex).toBe(true)
+            expect(store.messages.getAllMessages(rows[0]!.id)).toHaveLength(0)
+            expect(engine.getSessionsByNamespace('different-member')).toHaveLength(0)
+            source = null
+            await index.sync({ ...pc, metadata: { ...pc.metadata, projectIndexHome: null } })
+            expect(calls).toBe(2)
+        } finally { close() }
+    })
+
+    it('serves history through the original member and device only while its source is selected', async () => {
+        const { engine, close } = fixture()
+        try {
+            const metadata = { ...machine.metadata!, capabilities: [MACHINE_CAPABILITIES.CodexProjectIndex], projectIndexHome: home }
+            engine.getOrCreateMachine('pc', metadata, null, 'member')
+            engine.handleMachineAlive({ machineId: 'pc', time: Date.now() })
+            const id = randomUUID()
+            const session = engine.getOrCreateSession('history-fixture', { machineId: 'pc', host: 'pc', flavor: 'codex', path: '/official',
+                codexSessionId: id, codexDesktop: { home, projectIndex: true, updatedAt: 1, createdAt: 1 } }, null, 'member')
+            let calls = 0
+            const rpc = (engine as unknown as { rpcGateway: { codexProjectIndex: (machineId: string, request: unknown) => Promise<unknown> } }).rpcGateway
+            rpc.codexProjectIndex = async (machineId, request) => {
+                expect(machineId).toBe('pc')
+                expect(request).toEqual({ action: 'history', sessionId: session.id, threadId: id, home, cursor: 'p2' })
+                calls++
+                return { messages: [{ role: 'user', text: 'fixture' }], nextCursor: null }
+            }
+            await expect(engine.readProjectHistory(session.id, 'another-member')).rejects.toThrow('unavailable')
+            expect(await engine.readProjectHistory(session.id, 'member', 'p2')).toMatchObject({ messages: [{ text: 'fixture' }] })
+            engine.getOrCreateMachine('pc', { ...metadata, projectIndexHome: null }, null, 'member')
+            await expect(engine.readProjectHistory(session.id, 'member')).rejects.toThrow('unavailable')
+            expect(calls).toBe(1)
+        } finally { close() }
+    })
+
     it('pages past 200, adopts imports, refreshes ties, and never loads message bodies', async () => {
         const { store, engine, sessions, close } = fixture()
         try {

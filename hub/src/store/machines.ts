@@ -51,6 +51,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 // supervisedRestart:true (#1108 bot Major).
 export const RUNNER_ADVERTISED_METADATA_KEYS = [
     'capabilities',
+    'projectIndexHome',
     'supervisedRestart',
     'startedCliMtimeMs',
     'installedCliMtimeMs',

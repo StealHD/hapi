@@ -126,6 +126,26 @@ describe('SessionList machine filter', () => {
         window.localStorage.clear()
     })
 
+    it('lists a second device before its first session, retains empty projects and keeps their names device-scoped', () => {
+        const home = 'a'.repeat(64)
+        const machines = Object.fromEntries(['first', 'second'].map(id => [id, makeMachine({
+            id, active: id === 'first', metadata: {
+                host: id, platform: id === 'first' ? 'darwin' : 'win32', happyCliVersion: 'test',
+                capabilities: ['codexProjectIndex'], projectIndexHome: home,
+                codexProjects: { home, projects: [{ id: 'repo', name: 'Shared display name', roots: [id === 'first' ? '/Projects/app' : 'C:\\Projects\\app'] }] }
+            }
+        })]))
+        const { container } = renderSessionList([], machines)
+        expect(container.querySelectorAll('[data-device-id]')).toHaveLength(2)
+        for (const id of ['first', 'second']) {
+            const section = within(container.querySelector<HTMLElement>('[data-device-id="' + id + '"]')!)
+            const button = section.getByRole('button', { expanded: false })
+            fireEvent.click(button)
+            expect(section.getByRole('button', { expanded: true })).toBeTruthy()
+            expect(section.getByText('Shared display name')).toBeTruthy()
+        }
+    })
+
     it('shows a compact summary row instead of filter chips on a single machine', () => {
         renderSessionList([
             makeSession({

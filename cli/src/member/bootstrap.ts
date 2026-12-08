@@ -19,17 +19,24 @@ async function main() {
     delete process.env.HAPI_CLI_EXECUTABLE
     if (args[0] === 'install') {
         if (args.length !== 2) throw new Error('Usage: hapi install <https://hub>')
-        return install(paths, HAPI_CLIENT_TAG, args[1])
+        await install(paths, HAPI_CLIENT_TAG, args[1])
+        console.log('After auth login, run projects enable to sync Codex projects and read conversations from this device.')
+        return
     }
     if (['help', '-h', '--help'].includes(args[0])) {
         console.log('hapi install <https://hub>    Install this client for the current user')
         console.log('hapi-senmora update [--check] Check or install the latest stable client')
+        console.log('hapi-senmora projects status | enable [--home <directory>] | disable')
         console.log('hapi-senmora auth login      Enter your personal Key in this terminal')
         console.log('hapi-senmora runner start --workspace-root <directory>')
         console.log('hapi-senmora runner status | stop | list')
         return
     }
     process.env.HAPI_API_URL = readHub(paths)
+    if (args[0] === 'projects') {
+        const { configureProjects } = await import('./projectPreferences')
+        return configureProjects(args.slice(1), paths.home)
+    }
     if (args[0] === 'update') {
         if (args.length > 2 || (args.length === 2 && args[1] !== '--check')) {
             throw new Error('Usage: hapi-senmora update [--check]')

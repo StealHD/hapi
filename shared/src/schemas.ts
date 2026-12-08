@@ -202,6 +202,7 @@ export const CodexDesktopSchema = z.object({
     title: z.string().optional(),
     pin: z.number().optional(),
     missing: z.boolean().optional(),
+    projectIndex: z.literal(true).optional(),
     mode: z.enum(['view', 'desktop', 'background', 'queue']).optional()
 })
 export const CodexDesktopRequestSchema = z.discriminatedUnion('action', [
@@ -210,6 +211,13 @@ export const CodexDesktopRequestSchema = z.discriminatedUnion('action', [
         home: CodexDesktopSchema.shape.home })
 ])
 export type CodexDesktopRequest = z.infer<typeof CodexDesktopRequestSchema>
+export const CodexProjectRequestSchema = z.discriminatedUnion('action', [
+    z.object({ action: z.literal('index'), cursor: z.string().optional() }),
+    z.object({ action: z.literal('history'), sessionId: z.string().uuid(), threadId: z.string().uuid(), home: CodexHomeKeySchema, cursor: z.string().min(1).max(4096).optional() })
+])
+export type CodexProjectRequest = z.infer<typeof CodexProjectRequestSchema>
+export const CodexProjectHistorySchema = z.object({ messages: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string() })), nextCursor: z.string().nullable() })
+export type CodexProjectHistory = z.infer<typeof CodexProjectHistorySchema>
 export const CodexDesktopPageSchema = CodexProjectCatalogSchema.extend({
     threads: z.array(CodexDesktopSchema.omit({ home: true, missing: true, mode: true }).extend({
         id: z.string().uuid(), cwd: z.string().min(1)
@@ -926,6 +934,8 @@ export const MachineMetadataSchema = z.object({
     workspaceRoots: z.array(z.string()).optional(),
     /** Last complete desktop project list, independent of runner authorization roots. */
     codexProjects: CodexProjectCatalogSchema.optional(),
+    projectIndexHome: CodexHomeKeySchema.nullable().optional(),
+    projectIndexStatus: z.object({ home: CodexHomeKeySchema, state: z.enum(['ready', 'unavailable']), syncedAt: z.number().optional() }).optional(),
     /** Machine-scoped RPC capability ids this runner registers (see runnerCapabilities). */
     capabilities: z.array(z.string()).optional(),
     /** CLI binary/package mtime when this runner process started. */

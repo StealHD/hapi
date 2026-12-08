@@ -11,8 +11,9 @@ export type UseSessionsOptions = {
 
 // Project the raw cache on every GET or SSE update. A project removal should
 // hide old imports without deleting history or changing the worker's cwd.
-export function selectProjectSessions({ sessions, codexProjects }: SessionsResponse): SessionSummary[] {
-    if (!codexProjects) return sessions
+export function selectProjectSessions({ sessions, codexProjects, projectIndexHomes }: SessionsResponse): SessionSummary[] {
+    if (!codexProjects) return sessions.some(s => s.metadata?.codexDesktop?.projectIndex)
+        ? sessions.filter(s => !s.metadata?.codexDesktop?.projectIndex) : sessions
     const machines = new Map(Object.entries(codexProjects).map(([id, catalog]) => [
         id, catalog && { home: catalog.home, projectFor: indexCodexProjects(catalog.projects) }
     ]))
@@ -20,6 +21,13 @@ export function selectProjectSessions({ sessions, codexProjects }: SessionsRespo
     for (const session of sessions) {
         const meta = session.metadata
         const catalog = meta?.machineId ? machines.get(meta.machineId) : undefined
+        const portable = meta?.machineId && projectIndexHomes?.[meta.machineId]
+        if (meta?.codexDesktop?.projectIndex && (!portable || portable !== meta.codexDesktop.home || catalog?.home !== portable)) continue
+        if (portable && meta && !meta.codexDesktop?.projectIndex) {
+            const project = catalog?.projectFor(meta.worktree?.basePath ?? meta.path, meta.codexDesktop?.projectId)
+            visible.push(project ? { ...session, metadata: { ...meta, codexProject: project } } : session)
+            continue
+        }
         if (!meta || (meta.flavor !== 'codex' && !meta.codexDesktop) || catalog === undefined) {
             visible.push(session)
             continue

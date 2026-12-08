@@ -5633,11 +5633,23 @@ export class SyncEngine {
         }
     }
 
+    async readProjectHistory(sessionId: string, namespace: string, cursor?: string) {
+        const meta = this.getSessionByNamespace(sessionId, namespace)?.metadata
+        const machine = meta?.machineId && this.getMachineByNamespace(meta.machineId, namespace)
+        const desktop = meta?.codexDesktop
+        if (!desktop?.projectIndex || desktop.missing || !meta?.codexSessionId || !machine || !machine.active || meta.conversationHistoryDiverged
+            || meta.lifecycleState === 'archived' || desktop.home !== machine.metadata?.projectIndexHome
+            || !machine.metadata.capabilities?.includes(MACHINE_CAPABILITIES.CodexProjectIndex)) throw new Error('Project source unavailable')
+        const { CodexProjectHistorySchema, CodexProjectRequestSchema } = await import('@hapi/protocol/schemas')
+        const request = CodexProjectRequestSchema.parse({ action: 'history', sessionId, threadId: meta.codexSessionId, home: desktop.home, cursor })
+        return CodexProjectHistorySchema.parse(await this.rpcGateway.codexProjectIndex(machine.id, request))
+    }
+
     async watchCodexDesktop(sessionId: string, namespace: string): Promise<void> {
         const session = this.getSessionByNamespace(sessionId, namespace)
         const metadata = session?.metadata
         const machine = metadata?.machineId && this.getMachineByNamespace(metadata.machineId, namespace)
-        if (!session || !metadata?.codexDesktop || metadata.codexDesktop.missing || metadata.conversationHistoryDiverged
+        if (!session || !metadata?.codexDesktop || metadata.codexDesktop.projectIndex || metadata.codexDesktop.missing || metadata.conversationHistoryDiverged
             || metadata.lifecycleState === 'archived' || !machine || !machine.active
             || !machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)) {
             throw new Error('Codex desktop cooperation unavailable')
@@ -5735,6 +5747,9 @@ export class SyncEngine {
         }
 
         const desktop = initialSession.metadata?.codexDesktop
+        if (desktop?.projectIndex) {
+            return { type: 'error', code: 'resume_unavailable', message: 'This project history is read-only. Start a session in an authorized workspace to run a task.' }
+        }
         if (desktop) {
             const { machineId, codexSessionId, conversationHistoryDiverged, lifecycleState } = initialSession.metadata!
             const machine = machineId && this.getMachineByNamespace(machineId, namespace)

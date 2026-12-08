@@ -29,6 +29,19 @@ function createMachine(overrides?: Partial<Machine>): Machine {
 }
 
 describe('machines routes', () => {
+    it('returns registered offline devices only when requested and uses the signed-in namespace', async () => {
+        const own = createMachine({ id: 'new', namespace: 'member', active: false })
+        const app = new Hono<WebAppEnv>()
+        app.use('*', async (c, next) => { c.set('namespace', 'member'); await next() })
+        const engine = {
+            getOnlineMachinesByNamespace: (namespace: string) => { expect(namespace).toBe('member'); return [] },
+            getMachinesByNamespace: (namespace: string) => { expect(namespace).toBe('member'); return [own] }
+        }
+        app.route('/api', createMachinesRoutes(() => engine as unknown as SyncEngine))
+        expect(await (await app.request('/api/machines')).json()).toEqual({ machines: [] })
+        expect(await (await app.request('/api/machines?includeOffline=1')).json()).toEqual({ machines: [own] })
+    })
+
     describe('usage query routes', () => {
         function createUsageApp(engine: Partial<SyncEngine>, namespace = 'default', machineNamespace = namespace) {
             const usageMachine = createMachine({

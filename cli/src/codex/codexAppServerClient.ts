@@ -87,6 +87,7 @@ export function isIndeterminateError(error: unknown): boolean {
 
 type CodexAppServerClientOptions = {
     binary?: string;
+    codexHome?: string;
     cwd?: string;
     /** An independently owned shared server. Disconnect only detaches this client. */
     endpoint?: string;
@@ -267,9 +268,9 @@ export class CodexAppServerClient extends JsonLineParser {
             cwd: this.options.cwd,
             env: Object.keys(process.env).reduce((acc, key) => {
                 const value = process.env[key];
-                if (typeof value === 'string') acc[key] = value;
+                if (typeof value === 'string' && !(this.options.codexHome && key.toUpperCase() === 'CODEX_HOME')) acc[key] = value;
                 return acc;
-            }, {} as Record<string, string>),
+            }, this.options.codexHome ? { CODEX_HOME: this.options.codexHome } as Record<string, string> : {} as Record<string, string>),
             stdio: ['pipe', 'pipe', 'pipe'],
             shell: false,
             windowsHide: process.platform === 'win32'

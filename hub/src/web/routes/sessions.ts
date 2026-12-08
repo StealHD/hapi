@@ -277,10 +277,15 @@ export function createSessionsRoutes(
 
         // Keep the last complete per-machine catalog available while a Mac is
         // asleep. The client also applies it to cached imports and SSE updates.
-        const catalogs = (engine.getMachinesByNamespace?.(namespace) ?? [])
-            .filter(machine => machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop))
-            .map(machine => [machine.id, machine.metadata?.codexProjects ?? null] as const)
+        const machines = engine.getMachinesByNamespace?.(namespace) ?? []
+        const homes = machines.filter(machine => machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexProjectIndex))
+            .map(machine => [machine.id, machine.metadata?.projectIndexHome ?? null] as const)
+        const catalogs = machines
+            .filter(machine => machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop) || machine.metadata?.projectIndexHome)
+            .map(machine => [machine.id, machine.metadata?.projectIndexHome && machine.metadata.codexProjects?.home !== machine.metadata.projectIndexHome
+                ? null : machine.metadata?.codexProjects ?? null] as const)
         return c.json({ sessions, serverTime: Date.now(),
+            ...(homes.length ? { projectIndexHomes: Object.fromEntries(homes) } : {}),
             ...(catalogs.length ? { codexProjects: Object.fromEntries(catalogs) } : {}) })
     })
 
@@ -690,6 +695,16 @@ export function createSessionsRoutes(
         } catch (error) {
             return c.json({ error: error instanceof Error ? error.message : 'Cannot open Codex history' }, 409)
         }
+    })
+
+    app.get('/sessions/:id/project-history', async (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) return engine
+        const result = requireSessionFromParam(c, engine)
+        if (result instanceof Response) return result
+        c.header('Cache-Control', 'no-store')
+        try { return c.json(await engine.readProjectHistory(result.sessionId, c.get('namespace'), c.req.query('cursor'))) }
+        catch { return c.json({ error: 'Project history is unavailable. Check the original device and its project sync settings.' }, 409) }
     })
 
     app.post('/sessions/:id/resume', async (c) => {
