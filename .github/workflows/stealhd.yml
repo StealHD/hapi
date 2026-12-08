@@ -1,0 +1,181 @@
+name: HAPI custom
+
+on:
+  push:
+    branches: [custom]
+  pull_request:
+    branches: [custom]
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stealhd-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    if: >-
+      github.repository == 'StealHD/hapi' && github.ref == 'refs/heads/custom' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Fast-forward main from tiann/hapi
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          local_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          upstream_sha=$(gh api repos/tiann/hapi/commits/main --jq .sha)
+          if [[ "$local_sha" != "$upstream_sha" ]]; then
+            status=$(gh api "repos/tiann/hapi/compare/$local_sha...$upstream_sha" --jq .status)
+            [[ "$status" == ahead ]] || { echo "::error::main diverged. Refusing to overwrite it."; exit 1; }
+            gh api --method POST "repos/$GITHUB_REPOSITORY/merge-upstream" -f branch=main
+          fi
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          [[ "$current" == "$upstream_sha" ]]
+          echo "main synced to tiann/hapi $current" >> "$GITHUB_STEP_SUMMARY"
+
+  plan:
+    if: >-
+      github.repository == 'StealHD/hapi' &&
+      (github.event_name == 'pull_request' || github.ref == 'refs/heads/custom')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.prepare.outputs.build }}
+      merged: ${{ steps.prepare.outputs.merged }}
+      sha: ${{ steps.prepare.outputs.sha }}
+      tag: ${{ steps.prepare.outputs.tag }}
+      bun: ${{ steps.prepare.outputs.bun }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check stable release and prepare candidate
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/stealhd/prepare.sh
+      - name: Save merge conflict details
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: codex-handoff
+          path: ${{ runner.temp }}/codex-handoff.md
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Preserve the exact merge commit for all jobs
+        if: steps.prepare.outputs.merged == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: candidate-${{ steps.prepare.outputs.sha }}
+          path: ${{ runner.temp }}/candidate.bundle
+          retention-days: 7
+          if-no-files-found: error
+
+  verify:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [core, cli, web, integration, package]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - if: needs.plan.outputs.merged == 'true'
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: candidate-${{ needs.plan.outputs.sha }}
+          path: ${{ runner.temp }}/source
+      - name: Verify source commit
+        env:
+          CANDIDATE: ${{ needs.plan.outputs.sha }}
+          MERGED: ${{ needs.plan.outputs.merged }}
+        run: |
+          set -euo pipefail
+          if [[ "$MERGED" == true ]]; then
+            git fetch --no-tags "$RUNNER_TEMP/source/candidate.bundle" refs/heads/stealhd-candidate
+            git checkout --detach FETCH_HEAD
+          fi
+          [[ "$(git rev-parse HEAD)" == "$CANDIDATE" ]]
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ needs.plan.outputs.bun }}
+      - run: bun install --frozen-lockfile
+      - name: Typecheck and test Hub, Shared and Relay
+        if: matrix.target == 'core'
+        run: |
+          bun typecheck
+          bun run test:hub
+          bun run test:shared
+          bun run test:relay
+      - name: Test CLI and wrapper parity
+        if: matrix.target == 'cli'
+        run: |
+          docker pull mcr.microsoft.com/powershell:latest
+          bun run test:cli
+          bun run test:parity
+      - name: Test Web
+        if: matrix.target == 'web'
+        run: bun run test:web
+      - name: Test Runner integration
+        if: matrix.target == 'integration'
+        run: bun run test:cli:integration
+      - name: Build and check both standalone executables
+        if: matrix.target == 'package'
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: bash .github/stealhd/package.sh
+      - name: Save binaries and checksums
+        if: matrix.target == 'package' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: packages-${{ needs.plan.outputs.sha }}
+          path: ${{ runner.temp }}/packages/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  promote:
+    needs: [plan, verify]
+    if: >-
+      github.repository == 'StealHD/hapi' && github.ref == 'refs/heads/custom' &&
+      github.event_name != 'pull_request' && needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+      - if: needs.plan.outputs.merged == 'true'
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: candidate-${{ needs.plan.outputs.sha }}
+          path: ${{ runner.temp }}/source
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: packages-${{ needs.plan.outputs.sha }}
+          path: ${{ runner.temp }}/packages
+      - name: Advance custom safely and prepare a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ needs.plan.outputs.sha }}
+          MERGED: ${{ needs.plan.outputs.merged }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: bash .github/stealhd/promote.sh
