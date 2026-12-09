@@ -2348,11 +2348,6 @@ function SessionChatInner(props: SessionChatProps) {
 
     return (
         <div className="flex h-full min-h-0 flex-col">
-            {props.session.metadata?.codexDesktop && <div role="status" className="px-3 py-1 text-center text-xs text-[var(--app-hint)]">
-                {props.session.active
-                    ? t(('sessions.desktop.' + (props.session.metadata.codexDesktop.mode ?? 'view')) as 'sessions.desktop.view')
-                    : t('sessions.desktop.idle')}
-            </div>}
             <SessionHeader
                 session={props.session}
                 serviceTier={effectiveCodexServiceTier}
@@ -2391,6 +2386,12 @@ function SessionChatInner(props: SessionChatProps) {
                     )
                 }}
             />
+
+            {props.session.metadata?.codexDesktop && <div role="status" className="px-3 py-1 text-center text-xs text-[var(--app-hint)]">
+                {props.session.active
+                    ? t(('sessions.desktop.' + (props.session.metadata.codexDesktop.mode ?? 'view')) as 'sessions.desktop.view')
+                    : t('sessions.desktop.idle')}
+            </div>}
 
             <CursorMigrationBanner metadata={props.session.metadata} />
 
