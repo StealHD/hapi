@@ -1,5 +1,6 @@
 import { accountStorage } from '@/lib/accountStorage'
 import { DeviceProjectList } from './DeviceProjectList'
+import { getQuickProjectKey, type QuickProjectAttempt, type QuickProjectTarget } from '@/hooks/useQuickProjectSession'
 import { isLiveLifecycleState } from '@hapi/protocol/sessionLifecycle'
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import * as Popover from '@radix-ui/react-popover'
@@ -2161,6 +2162,9 @@ export function SessionList(props: {
     onSelect: (sessionId: string, targetMessageId?: string, targetMessageQuery?: string, pendingRequestId?: string) => void
     onNewSession: () => void
     onNewSessionInDirectory?: (args: { machineId: string | null; directory: string }) => void
+    onQuickProjectSession?: (target: QuickProjectTarget) => void
+    quickProjectAttempts?: Record<string, QuickProjectAttempt>
+    quickProjectPending?: boolean
     onBrowse?: () => void
     onRefresh: () => Promise<unknown> | void
     isLoading: boolean
@@ -3081,21 +3085,38 @@ export function SessionList(props: {
     }
 
     const renderNewSessionInGroupButton = (group: SessionGroup) => {
-        const onNew = getNewSessionInGroup(group)
-        return onNew ? (
+        const advanced = getNewSessionInGroup(group)
+        const location = group.machineId ? { machineId: group.machineId, directory: group.directory } : null
+        const quick = advanced && location && machinesById[location.machineId]?.active && props.onQuickProjectSession
+        const attempt = location ? props.quickProjectAttempts?.[getQuickProjectKey(location)] : undefined
+        const title = t(attempt?.state === 'creating' ? 'newSession.creating' : 'sessions.group.new')
+        return advanced ? (
             <button
                 type="button"
                 onClick={(event) => {
                     event.stopPropagation()
-                    onNew()
+                    if (quick && location) quick(location)
+                    else advanced()
                 }}
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[var(--app-hint)] opacity-0 transition-opacity duration-150 group-hover/project:opacity-100 focus-visible:opacity-100 hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-link)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
-                title={t('sessions.group.new')}
-                aria-label={t('sessions.group.new')}
+                disabled={props.quickProjectPending || attempt?.state === 'unconfirmed'}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-link)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)] disabled:opacity-50"
+                title={title}
+                aria-label={title}
+                aria-busy={attempt?.state === 'creating' || undefined}
             >
-                <PlusIcon className="h-3.5 w-3.5" />
+                {attempt?.state === 'creating' ? <span aria-hidden="true">…</span> : <PlusIcon className="h-4 w-4" />}
             </button>
         ) : null
+    }
+
+    const renderQuickProjectStatus = ({ machineId, directory }: SessionGroup) => {
+        const attempt = machineId ? props.quickProjectAttempts?.[getQuickProjectKey({ machineId, directory })] : undefined
+        if (!attempt) return null
+        return (
+            <p role={attempt.state === 'creating' ? 'status' : 'alert'} className="break-words px-2 pb-2 text-xs text-[var(--app-hint)]">
+                {attempt.state === 'creating' ? t('newSession.creating') : attempt.message}
+            </p>
+        )
     }
 
     const renderActionOnlyGroupHeader = (group: SessionGroup) => {
@@ -3133,6 +3154,7 @@ export function SessionList(props: {
                     <CopyPathButton path={group.directory} className="opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100 transition-opacity duration-150" />
                     {renderNewSessionInGroupButton(group)}
                 </ProjectGroupRow>
+                {renderQuickProjectStatus(group)}
             </div>
         )
     }
@@ -3341,6 +3363,7 @@ export function SessionList(props: {
                         {totalSessionCount}
                     </span>
                 </ProjectGroupRow>
+                {renderQuickProjectStatus(group)}
 
                 {/* Sessions. Spacing lives inside the panels so folded rows take no room. */}
                 <div className="flex flex-col" data-open={!isCollapsed || undefined}>

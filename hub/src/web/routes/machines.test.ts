@@ -810,7 +810,7 @@ describe('machines routes', () => {
         })
     })
 
-    it('forwards startingMode "pty" to SyncEngine.spawnSession in the startingMode slot', async () => {
+    it('forwards startingMode and keeps an existing-directory-only spawn explicit', async () => {
         const machine = createMachine()
         let captured: unknown[] | null = null
         const engine = {
@@ -832,15 +832,14 @@ describe('machines routes', () => {
         const response = await app.request('/api/machines/machine-1/spawn', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ directory: '/tmp/x', startingMode: 'pty' })
+            body: JSON.stringify({ directory: '/tmp/x', startingMode: 'pty', approvedNewDirectoryCreation: false })
         })
 
         expect(response.status).toBe(200)
         expect(captured).not.toBeNull()
-        // startingMode is the last positional argument, after collaborationMode
-        // and copilotAgentMode.
         expect(captured![15]).toBe('pty')
         expect(captured![12]).toBeUndefined()
+        expect(captured![19]).toBe(false)
     })
 
     describe('spawn group leader', () => {

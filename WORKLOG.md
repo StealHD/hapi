@@ -74,3 +74,26 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   ]
 }
 ```
+
+```json
+{
+  "control_topics": [
+    "architecture",
+    "capabilities",
+    "interface",
+    "verification"
+  ],
+  "recorded_on": "2026-12-09",
+  "result": "手机 Web/PWA 在 Mac 持有 Codex 会话写锁时将待回复和审批设为只读，重新检查原请求后再启用操作。项目行和全局新建入口可直接创建 Codex 会话，历史启动错误收起到诊断详情。",
+  "status": "completed",
+  "task_id": "2026-12-09-hapi-mobile-approval-quick-project",
+  "unresolved": [
+    "CLI 全量在基线复现 Cursor 通知规则和 OpenCode Linux 监听器用例失败。Web 全量在基线复现存储键登记用例失败。"
+  ],
+  "validation": [
+    "仓库类型检查、Hub 全量 2506 项、Shared 和 Relay 全量通过。",
+    "Codex Runner 定向与本机 app-server 集成共 147 项通过，覆盖独占冲突、共享后台回复和释放后重新检查。",
+    "最终 Web 定向 182 项通过。手机尺寸触屏 WebKit 使用模拟 Hub 验证只读审批、重新检查及两个项目会话快捷入口。"
+  ]
+}
+```

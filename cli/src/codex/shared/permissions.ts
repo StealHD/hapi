@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ApiSessionClient } from '@/api/apiSession';
-import { RPC_METHODS } from '@hapi/protocol/rpcMethods';
-import type { CodexAppServerClient } from '../codexAppServerClient';
+import { RPC_METHODS, SessionControlError } from '@hapi/protocol/rpcMethods';
+import { isIndeterminateError, type CodexAppServerClient } from '../codexAppServerClient';
 import { registerAppServerPermissionHandlers, IGNORE_SHARED_REQUEST } from '../utils/appServerPermissionAdapter';
 import { record, string } from './gateway';
 
@@ -14,6 +14,12 @@ const ReplySchema = z.object({
 export type PermissionReply = z.infer<typeof ReplySchema>;
 type Reply = PermissionReply;
 type Pending = { nativeId: string | number; threadId: string; turnId?: string; toolCallId: string; userInput: boolean; input: unknown; submitted: boolean; answer(reply: Reply): void; cancel(error: Error): void };
+type PermissionControl = {
+    pendingAsyncThread(id: string): string | undefined;
+    verify(threadId: string, allowAcquire: boolean, asyncQuestion: boolean): Promise<void>;
+    reportError(threadId: string, error: unknown): never;
+};
+const RequestIdSchema = ReplySchema.pick({ id: true });
 
 /** No winner is inferred from submitting a Web candidate: only native resolution closes it. */
 export class SharedCodexPermissions {
@@ -33,30 +39,68 @@ export class SharedCodexPermissions {
         } : message, id);
     }
     constructor(private readonly session: ApiSessionClient, private readonly client: CodexAppServerClient, private readonly generation: string,
-        answerAsyncQuestion?: (reply: Reply) => Promise<boolean>,
-        private readonly onUserWait?: (threadId: string) => ((endedAt: number) => void) | undefined) {
+        private readonly answerAsyncQuestion?: (reply: Reply) => Promise<boolean>,
+        private readonly onUserWait?: (threadId: string) => ((endedAt: number) => void) | undefined,
+        private readonly control?: PermissionControl) {
+        session.rpcHandlerManager.registerHandler(RPC_METHODS.CheckPermissionControl, async (raw: unknown) => {
+            await this.verifyControl(RequestIdSchema.parse(raw).id, true);
+            return { ok: true };
+        });
         session.rpcHandlerManager.registerHandler(RPC_METHODS.Permission, async (raw: unknown) => {
             const reply = ReplySchema.parse(raw);
-            if (await answerAsyncQuestion?.(reply)) return;
-            const request = this.pending.get(reply.id);
-            if (!request || request.submitted) throw new Error('Request already resolved or submitted');
-            const questions = record(request.input).questions;
-            if (Array.isArray(questions) && reply.approved) {
-                if (!reply.answers) throw new Error('Answers are required');
-                for (const question of questions) {
-                    const id = string(record(question).id);
-                    if (id && !reply.answers[id]) throw new Error(`Missing answer: ${id}`);
-                }
+            const threadId = this.control ? await this.verifyControl(reply.id, false) : undefined;
+            try {
+                await this.applyReply(reply);
+            } catch (error) {
+                if (threadId) this.control?.reportError(threadId, error);
+                throw error;
             }
-            request.submitted = true;
-            if (request.userInput && !reply.approved) {
-                if (!request.turnId) { request.submitted = false; throw new Error('Cannot cancel a question without its native turn ID'); }
-                try { await this.client.request('turn/interrupt', { threadId: request.threadId, turnId: request.turnId }); }
-                catch (error) { request.submitted = false; throw error; }
-                return;
-            }
-            request.answer(reply);
         });
+    }
+
+    private requirePending(id: string): Pending {
+        const request = this.pending.get(id);
+        if (!request || this.closed) {
+            throw new SessionControlError('permission_request_inactive', 'This request is no longer active.');
+        }
+        if (request.submitted) {
+            throw new SessionControlError('operation_unconfirmed', 'Wait for Codex to confirm the previous response before retrying.');
+        }
+        return request;
+    }
+
+    private async verifyControl(id: string, allowAcquire: boolean): Promise<string> {
+        const asyncThread = this.control?.pendingAsyncThread(id);
+        const threadId = asyncThread ?? this.requirePending(id).threadId;
+        await this.control?.verify(threadId, allowAcquire, asyncThread !== undefined);
+        // A desktop answer or reconnect can retire a request while we check its thread.
+        if (!this.control?.pendingAsyncThread(id)) this.requirePending(id);
+        return threadId;
+    }
+
+    private async applyReply(reply: Reply): Promise<void> {
+        if (await this.answerAsyncQuestion?.(reply)) return;
+        const request = this.requirePending(reply.id);
+        const questions = record(request.input).questions;
+        if (Array.isArray(questions) && reply.approved) {
+            if (!reply.answers) throw new Error('Answers are required');
+            for (const question of questions) {
+                const id = string(record(question).id);
+                if (id && !reply.answers[id]) throw new Error(`Missing answer: ${id}`);
+            }
+        }
+        request.submitted = true;
+        if (request.userInput && !reply.approved) {
+            if (!request.turnId) { request.submitted = false; throw new Error('Cannot cancel a question without its native turn ID'); }
+            try {
+                await this.client.request('turn/interrupt', { threadId: request.threadId, turnId: request.turnId });
+            } catch (error) {
+                if (!isIndeterminateError(error)) request.submitted = false;
+                throw error;
+            }
+            return;
+        }
+        request.answer(reply);
     }
 
     receive(request: { id: string | number; method: string; params: unknown }): void {

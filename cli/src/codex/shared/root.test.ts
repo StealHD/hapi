@@ -56,7 +56,8 @@ vi.mock('../codexAppServerClient', () => ({
             throw new Error(`Unexpected request: ${method}`);
         }
     },
-    isIndeterminateError: () => false
+    isIndeterminateError: (error: unknown) => Boolean(error && typeof error === 'object'
+        && 'indeterminate' in error && error.indeterminate === true)
 }));
 vi.mock('../utils/buildHapiMcpBridge', () => ({ buildHapiMcpBridge: vi.fn(async () => ({
     mcpServers: {}, server: { stop() {} }
@@ -268,6 +269,84 @@ describe('native readiness after Hub reconnect', () => {
 describe('async question delivery', () => {
     const item = { type: 'agentMessage', id: 'async_call', delivery: 'async', text: 'Which client?',
         questions: [{ title: 'Which client?', options: ['Web', 'Terminal'] }] };
+
+    it('keeps Mac-owned requests read-only until explicit control check succeeds', async () => {
+        const f = await fixture({ attached: true, desktop: 'view', turns: [{ id: 'turn', status: 'completed', items: [item] }] });
+        await f.root.activate();
+        const q = asyncQuestionsForItem('thread', item)[0];
+        const answer = { id: q.id, approved: true, answers: { [q.questionItemId]: ['Web'] } };
+        const reply = f.rpc.get(RPC_METHODS.Permission)!;
+        const check = f.rpc.get(RPC_METHODS.CheckPermissionControl)!;
+        const native = f.root.client.request.bind(f.root.client);
+        let busy = true;
+        const request = vi.spyOn(f.root.client, 'request').mockImplementation(async (method, params) => {
+            if (method === 'thread/resume' && busy) throw new Error('thread already has an active writer');
+            if (method === 'turn/start') return {} as never;
+            return native(method, params);
+        });
+
+        await expect(reply(answer)).rejects.toMatchObject({ code: 'permission_control_check_required' });
+        expect(request).not.toHaveBeenCalledWith('thread/resume', expect.anything());
+        await expect(check({ id: q.id })).rejects.toMatchObject({ code: 'desktop_control_unavailable' });
+        expect(f.root.desktopMode).toBe('queue');
+        await expect(reply({ id: q.id, approved: false })).rejects.toMatchObject({ code: 'desktop_control_unavailable' });
+        expect(f.state().requests?.[q.id]).toBeDefined();
+        expect(request).not.toHaveBeenCalledWith('turn/start', expect.anything());
+
+        busy = false;
+        await expect(check({ id: q.id })).resolves.toEqual({ ok: true });
+        expect(f.root.desktopMode).toBe('background');
+        await reply(answer);
+        expect(request).toHaveBeenCalledWith('turn/start', expect.objectContaining({ threadId: 'thread' }));
+    });
+
+    it('retires the question if the Mac answer arrives after check and before submit', async () => {
+        const f = await fixture({ attached: true, desktop: 'desktop', turns: [{ id: 'turn', status: 'completed', items: [item] }] });
+        await f.root.activate();
+        const q = asyncQuestionsForItem('thread', item)[0];
+        const request = vi.spyOn(f.root.client, 'request');
+        await expect(f.rpc.get(RPC_METHODS.CheckPermissionControl)!({ id: q.id })).resolves.toEqual({ ok: true });
+        f.native.thread.turns[0].items.push({ type: 'userMessage', id: 'mac-answer', content: [{
+            type: 'text', text: '<send_user_message_question_reply>' + JSON.stringify([{
+                questionItemId: q.questionItemId, answer: 'Terminal'
+            }]) + '</send_user_message_question_reply>'
+        }] });
+        await expect(f.rpc.get(RPC_METHODS.Permission)!({ id: q.id, approved: true, answers: { [q.questionItemId]: ['Web'] } }))
+            .rejects.toMatchObject({ code: 'permission_request_inactive' });
+        expect(request).not.toHaveBeenCalledWith('turn/start', expect.anything());
+        expect(f.state().completedRequests?.[q.id]?.status).toBe('resolved');
+    });
+
+    it.each([
+        ['thread not found: thread', false, 'permission_thread_unavailable'],
+        ['connection lost after dispatch', true, 'operation_unconfirmed']
+    ] as const)('distinguishes %s from a writer conflict', async (message, indeterminate, code) => {
+        const f = await fixture({ attached: true, desktop: indeterminate ? 'desktop' : 'view',
+            turns: [{ id: 'turn', status: 'completed', items: [item] }] });
+        await f.root.activate();
+        const q = asyncQuestionsForItem('thread', item)[0];
+        const native = f.root.client.request.bind(f.root.client);
+        const request = vi.spyOn(f.root.client, 'request').mockImplementation(async (method, params) => {
+            if (method === 'turn/start') throw Object.assign(new Error(message), { indeterminate });
+            return native(method, params);
+        });
+        const check = f.rpc.get(RPC_METHODS.CheckPermissionControl)!;
+        const reply = f.rpc.get(RPC_METHODS.Permission)!;
+        const answer = { id: q.id, approved: true, answers: { [q.questionItemId]: ['Web'] } };
+        await expect(check({ id: q.id })).resolves.toEqual({ ok: true });
+        if (!indeterminate) expect(f.root.desktopMode).toBe('background');
+        await expect(reply(answer)).rejects.toMatchObject({ code });
+        expect(f.root.desktopMode).toBe(indeterminate ? 'desktop' : 'view');
+        expect(f.state().requests?.[q.id]).toBeDefined();
+        if (indeterminate) {
+            await expect(check({ id: q.id })).rejects.toMatchObject({ code: 'operation_unconfirmed' });
+            await expect(reply(answer)).rejects.toMatchObject({ code: 'operation_unconfirmed' });
+        } else {
+            await expect(check({ id: q.id })).resolves.toEqual({ ok: true });
+            expect(f.root.desktopMode).toBe('background');
+        }
+        expect(request.mock.calls.filter(([method]) => method === 'turn/start')).toHaveLength(1);
+    });
 
     it.each([false, true])('routes question answers through native user input (active: %s)', async active => {
         const f = await fixture(); await f.root.activate();

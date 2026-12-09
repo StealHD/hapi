@@ -51,6 +51,11 @@ function nativePermissionSettings(mode: NonNullable<z.infer<typeof SettingsSchem
     return { approvalPolicy, sandboxPolicy, approvalsReviewer: mode === 'autoReview' ? 'auto_review' : 'user' };
 }
 
+function inProgressTurnId(thread: Record<string, unknown>): string | undefined {
+    const turns = Array.isArray(thread.turns) ? thread.turns.map(record) : [];
+    return string(turns.find(turn => turn.status === 'inProgress')?.id);
+}
+
 /** One immutable HAPI identity + independent subscription for one root. */
 export class SharedCodexRoot {
     readonly client: CodexAppServerClient;
@@ -221,13 +226,17 @@ export class SharedCodexRoot {
             ? { ...meta, codexDesktop: { ...meta.codexDesktop, mode } } : meta);
     }
 
+    private async resumeDesktopThread(): Promise<void> {
+        const revision = this.settingsRevision;
+        const response = record(await this.client.request('thread/resume', { threadId: this.threadId, excludeTurns: true }));
+        // A newer notification is a fuller snapshot than the resume response.
+        if (this.settingsRevision === revision) this.acceptSettings(response);
+        this.desktopState = 'background';
+    }
+
     private async acquireForInput(queueWhenOwned = true): Promise<void> {
         try {
-            const revision = this.settingsRevision;
-            const response = record(await this.client.request('thread/resume', { threadId: this.threadId, excludeTurns: true }));
-            // A newer notification is a fuller snapshot than the resume response.
-            if (this.settingsRevision === revision) this.acceptSettings(response);
-            this.desktopState = 'background';
+            await this.resumeDesktopThread();
         } catch (error) {
             // Only this explicit native rejection proves another writer owns the thread.
             // Never repeat an uncertain resume or enqueue to a different thread.
@@ -319,20 +328,88 @@ export class SharedCodexRoot {
         await initializeSharedClient(this.client);
         this.asyncQuestions = new SharedCodexAsyncQuestions(this.session, (threadId, text, id) => this.submitQuestionAnswer(threadId, text, id),
             this.bootstrap.sessionInfo.agentState?.completedRequests);
-        this.permissions = new SharedCodexPermissions(this.session, this.client, this.host.generation, reply => this.asyncQuestions.answer(reply), this.userWaitFor);
+        this.registerPermissionHandlers(this.host.generation);
+    }
+    private registerPermissionHandlers(generation: string): void {
+        this.permissions = new SharedCodexPermissions(this.session, this.client, generation,
+            reply => this.asyncQuestions.answer(reply), this.userWaitFor, {
+                pendingAsyncThread: id => this.asyncQuestions.pendingThread(id),
+                verify: (threadId, allowAcquire, asyncQuestion) => this.host.attached
+                    ? this.serializeSettings(() => this.preparePermissionControl(threadId, allowAcquire, asyncQuestion))
+                    : this.preparePermissionControl(threadId, allowAcquire, asyncQuestion),
+                reportError: (threadId, error) => this.permissionFailure(threadId, error)
+            });
         this.client.setServerRequestHandler(request => { void this.receiveRequest(request); });
     }
-    private async submitQuestionAnswer(threadId: string, text: string, clientUserMessageId: string): Promise<void> {
-        if (this.closed || this.stopping) throw new Error('Codex execution is stopping');
-        const operation = (async () => {
-            const thread = threadId === this.threadId ? undefined : await this.readThread(threadId);
-            if (this.host.attached) {
-                if (thread) await this.host.validateHistory?.(threadId, thread);
-                else await this.refresh();
-                if (this.closed || this.stopping) throw new Error('Codex execution is stopping');
+    private assertPermissionConnection(): void {
+        if (this.closed || this.stopping || this.reconnecting || !this.client.isInitialized()) {
+            throw new SessionControlError('operation_unconfirmed', 'Reconnect to Codex and check the request before retrying.');
+        }
+    }
+    private permissionThreadUnavailable(threadId: string): never {
+        if (threadId === this.threadId && this.desktopState === 'background') {
+            this.desktopState = 'view';
+            this.publishDesktopMode();
+        }
+        throw new SessionControlError('permission_thread_unavailable', 'The thread is not loaded in this Codex connection. Reconnect and check the request.');
+    }
+    private permissionFailure(threadId: string, error: unknown): never {
+        if (isIndeterminateError(error)) {
+            throw new SessionControlError('operation_unconfirmed', 'Codex did not confirm this operation. Check the request before retrying.');
+        }
+        if (error instanceof Error && error.message.includes('already has an active writer')) {
+            if (threadId === this.threadId && (this.desktopState === 'view' || this.desktopState === 'background' || this.desktopState === 'queue')) {
+                this.desktopState = 'queue';
+                this.publishDesktopMode();
             }
-            const turnId = threadId === this.threadId ? this.currentTurn
-                : string((Array.isArray(thread?.turns) ? thread.turns.map(record) : []).find(turn => turn.status === 'inProgress')?.id);
+            throw new SessionControlError('desktop_control_unavailable', 'Answer this request on the Mac that controls the conversation.');
+        }
+        if (error instanceof Error && /^thread (?:not found\b|.*\bnot loaded\b)/i.test(error.message)) {
+            this.permissionThreadUnavailable(threadId);
+        }
+        throw error;
+    }
+    private async preparePermissionControl(threadId: string, allowAcquire: boolean, asyncQuestion: boolean): Promise<void> {
+        this.assertPermissionConnection();
+        if (this.desktopState === 'view' || this.desktopState === 'queue') {
+            if (!allowAcquire) {
+                if (this.desktopState === 'queue') {
+                    throw new SessionControlError('desktop_control_unavailable', 'Answer this request on the Mac that controls the conversation.');
+                }
+                throw new SessionControlError('permission_control_check_required', 'Check whether HAPI can control this conversation before answering.');
+            }
+            try {
+                await this.resumeDesktopThread();
+            } catch (error) {
+                this.permissionFailure(this.threadId, error);
+            }
+            this.publishDesktopMode();
+        }
+        // A native approval belongs to this connection's pending callback. An
+        // async question is transcript data and can have been answered elsewhere.
+        if (this.host.attached && asyncQuestion) {
+            const revision = this.turnRevision;
+            try {
+                const thread = await this.readThread(threadId);
+                if (thread.id !== threadId || record(thread.status).type === 'notLoaded') {
+                    this.permissionThreadUnavailable(threadId);
+                }
+                await this.host.validateHistory?.(threadId, thread);
+                this.asyncQuestions.history(threadId, thread);
+                if (threadId === this.threadId && revision === this.turnRevision) {
+                    this.currentTurn = inProgressTurnId(thread);
+                }
+            } catch (error) {
+                this.permissionFailure(threadId, error);
+            }
+        }
+        this.assertPermissionConnection();
+    }
+    private async submitQuestionAnswer(threadId: string, text: string, clientUserMessageId: string): Promise<void> {
+        this.assertPermissionConnection();
+        const operation = (async () => {
+            const turnId = threadId === this.threadId ? this.currentTurn : inProgressTurnId(await this.readThread(threadId));
+            this.assertPermissionConnection();
             const params = { threadId, clientUserMessageId, input: buildUserInputFromMessage(text) };
             await this.client.request(turnId ? 'turn/steer' : 'turn/start', { ...params, ...(turnId ? { expectedTurnId: turnId } : {}) });
         })();
@@ -695,8 +772,7 @@ export class SharedCodexRoot {
                 try {
                     await initializeSharedClient(this.client);
                     if (this.stopping) return;
-                    this.permissions = new SharedCodexPermissions(this.session, this.client, `${this.host.generation}:${randomUUID()}`, reply => this.asyncQuestions.answer(reply), this.userWaitFor);
-                    this.client.setServerRequestHandler(request => { void this.receiveRequest(request); });
+                    this.registerPermissionHandlers(`${this.host.generation}:${randomUUID()}`);
                     const settingsRevision = this.settingsRevision;
                     const response = record(await this.client.request('thread/resume', { threadId: this.threadId, excludeTurns: true }));
                     const observedSettings = this.settingsRevision !== settingsRevision;

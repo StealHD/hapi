@@ -1207,6 +1207,14 @@ export class ApiClient {
         })
     }
 
+    async checkPermissionControl(sessionId: string, requestId: string): Promise<void> {
+        const result = await this.request<{ ok: true }>(
+            `/api/sessions/${encodeURIComponent(sessionId)}/permissions/${encodeURIComponent(requestId)}/check-control`,
+            { method: 'POST' }
+        )
+        if (result?.ok !== true) throw new Error('The Runner did not confirm control of this request.')
+    }
+
     async approvePermission(
         sessionId: string,
         requestId: string,
@@ -1220,10 +1228,13 @@ export class ApiClient {
         const body = typeof modeOrOptions === 'string' || modeOrOptions === undefined
             ? { mode: modeOrOptions }
             : modeOrOptions
-        await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/permissions/${encodeURIComponent(requestId)}/approve`, {
+        const result = await this.request<{ ok: true }>(`/api/sessions/${encodeURIComponent(sessionId)}/permissions/${encodeURIComponent(requestId)}/approve`, {
             method: 'POST',
             body: JSON.stringify(body)
         })
+        if (result?.ok !== true) {
+            throw new ApiError('Codex did not confirm that it received the response', 200, 'operation_unconfirmed')
+        }
     }
 
     async denyPermission(
@@ -1233,10 +1244,13 @@ export class ApiClient {
             decision?: 'approved' | 'approved_for_session' | 'denied' | 'abort'
         }
     ): Promise<void> {
-        await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/permissions/${encodeURIComponent(requestId)}/deny`, {
+        const result = await this.request<{ ok: true }>(`/api/sessions/${encodeURIComponent(sessionId)}/permissions/${encodeURIComponent(requestId)}/deny`, {
             method: 'POST',
             body: JSON.stringify(options ?? {})
         })
+        if (result?.ok !== true) {
+            throw new ApiError('Codex did not confirm that it received the response', 200, 'operation_unconfirmed')
+        }
     }
 
     async getMachines(includeOffline = false): Promise<MachinesResponse> {
@@ -1359,7 +1373,8 @@ export class ApiClient {
         serviceTier?: 'fast' | 'standard',
         collaborationMode?: CodexCollaborationMode,
         copilotAgentMode?: CopilotAgentMode,
-        startingMode?: 'remote' | 'pty'
+        startingMode?: 'remote' | 'pty',
+        approvedNewDirectoryCreation?: boolean
     ): Promise<SpawnResponse> {
         return await this.request<SpawnResponse>(`/api/machines/${encodeURIComponent(machineId)}/spawn`, {
             method: 'POST',
@@ -1376,7 +1391,8 @@ export class ApiClient {
                 serviceTier,
                 collaborationMode,
                 copilotAgentMode,
-                startingMode
+                startingMode,
+                approvedNewDirectoryCreation
             })
         })
     }

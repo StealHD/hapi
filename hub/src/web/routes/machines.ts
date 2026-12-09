@@ -330,6 +330,7 @@ export function createMachinesRoutes(
             ? parentSession.metadata?.groupLeaderId ?? parentSession.id
             : undefined
 
+        const { approvedNewDirectoryCreation } = parsed.data
         const result = await engine.spawnSession(
             machineId,
             parsed.data.directory,
@@ -349,7 +350,8 @@ export function createMachinesRoutes(
             startingMode,
             namespace,
             undefined, // resumeSessionAt
-            groupLeaderId
+            groupLeaderId,
+            ...(approvedNewDirectoryCreation === undefined ? [] : [approvedNewDirectoryCreation] as const)
         )
         return c.json(result)
     })

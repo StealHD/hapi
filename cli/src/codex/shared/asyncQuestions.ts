@@ -1,5 +1,6 @@
 import type { ApiSessionClient } from '@/api/apiSession';
 import type { AgentState } from '@/api/types';
+import { SessionControlError } from '@hapi/protocol/rpcMethods';
 import { isIndeterminateError } from '../codexAppServerClient';
 import type { PermissionReply } from './permissions';
 import { record, string } from './gateway';
@@ -69,6 +70,14 @@ export class SharedCodexAsyncQuestions {
     constructor(private readonly session: ApiSessionClient,
         private readonly submit: (threadId: string, text: string, clientUserMessageId: string) => Promise<void>,
         private readonly completedAtBootstrap: AgentState['completedRequests']) {}
+
+    pendingThread(id: string): string | undefined {
+        const pending = this.pending.get(id);
+        if (pending?.submitted) {
+            throw new SessionControlError('operation_unconfirmed', 'Wait for Codex to confirm the previous answer before retrying.');
+        }
+        return pending?.question.threadId;
+    }
 
     observeItem(threadId: string, value: unknown): void {
         if (this.closed) return;

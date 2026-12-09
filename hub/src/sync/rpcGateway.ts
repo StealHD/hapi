@@ -122,15 +122,19 @@ export class PermissionRequestNotFoundError extends Error {
 
 export class PermissionResponseRejectedError extends Error {}
 
+async function awaitRunnerReply(request: Promise<unknown>): Promise<unknown> {
+    return request.catch((error: unknown) => {
+        if (error instanceof RpcTargetMissingError) throw error
+        throw new SessionControlError('operation_unconfirmed', 'The Runner did not confirm the operation. Check the session before retrying.')
+    })
+}
+
 /**
  * Only control operations use this interpretation. Other RPCs deliberately
  * return structured failure results to their own callers.
  */
 async function controlReply(method: string, request: Promise<unknown>): Promise<unknown> {
-    const response = await request.catch((error: unknown) => {
-        if (error instanceof RpcTargetMissingError) throw error
-        throw new SessionControlError('operation_unconfirmed', 'The Runner did not confirm the operation. Check the session before retrying.')
-    })
+    const response = await awaitRunnerReply(request)
     if (!response || typeof response !== 'object') return response
     const reply = response as Record<string, unknown>
     if (reply.error === 'Method not found') {
@@ -161,9 +165,12 @@ function isActionAck(reply: unknown): boolean {
 
 function assertPermissionResponseAccepted(response: unknown, requestId: string): void {
     if (!response || typeof response !== 'object') return
-    const error = (response as Record<string, unknown>).error
+    const { error, code } = response as Record<string, unknown>
     if (error === PERMISSION_REQUEST_NOT_FOUND_MESSAGE) throw new PermissionRequestNotFoundError(requestId)
-    if (typeof error === 'string') throw new PermissionResponseRejectedError(error)
+    if (typeof error !== 'string') return
+    const controlCode = code as SessionControlErrorCode
+    if (SESSION_CONTROL_ERRORS.includes(controlCode)) throw new SessionControlError(controlCode, error)
+    throw new PermissionResponseRejectedError(error)
 }
 
 export type RpcCommandResponse = CommandResponse
@@ -219,14 +226,14 @@ export class RpcGateway {
         decision?: 'approved' | 'approved_for_session' | 'denied' | 'abort',
         answers?: Record<string, string[]> | Record<string, { answers: string[] }>
     ): Promise<void> {
-        const response = await this.sessionRpc(sessionId, RPC_METHODS.Permission, {
+        const response = await awaitRunnerReply(this.sessionRpc(sessionId, RPC_METHODS.Permission, {
             id: requestId,
             approved: true,
             mode,
             allowTools,
             decision,
             answers
-        })
+        }))
         assertPermissionResponseAccepted(response, requestId)
     }
 
@@ -235,12 +242,18 @@ export class RpcGateway {
         requestId: string,
         decision?: 'approved' | 'approved_for_session' | 'denied' | 'abort'
     ): Promise<void> {
-        const response = await this.sessionRpc(sessionId, RPC_METHODS.Permission, {
+        const response = await awaitRunnerReply(this.sessionRpc(sessionId, RPC_METHODS.Permission, {
             id: requestId,
             approved: false,
             decision
-        })
+        }))
         assertPermissionResponseAccepted(response, requestId)
+    }
+
+    async checkPermissionControl(sessionId: string, requestId: string): Promise<void> {
+        const reply = await this.controlSessionRpc(sessionId, RPC_METHODS.CheckPermissionControl, { id: requestId })
+        requireControlAcknowledgement(reply !== null && typeof reply === 'object'
+            && 'ok' in reply && reply.ok === true)
     }
 
     async abortSession(sessionId: string): Promise<void> {
@@ -371,13 +384,14 @@ export class RpcGateway {
         /** Fresh machine-spawn stub — distinct from reopen existingSessionId. */
         reservedSessionId?: string,
         /** Claude: resume the spawned child truncated to this entry uuid. */
-        resumeSessionAt?: string
+        resumeSessionAt?: string,
+        approvedNewDirectoryCreation?: boolean
     ): Promise<
         | { type: 'success'; sessionId: string }
         | {
             type: 'error'
             message: string
-            code?: 'agent_unavailable' | 'outside_workspace_roots'
+            code?: 'agent_unavailable' | 'outside_workspace_roots' | 'directory_missing'
             agent?: AgentFlavor
             /** Explicit false = no OS child; stub safe to delete (#1911 B3). */
             childStarted?: boolean
@@ -409,7 +423,8 @@ export class RpcGateway {
                     copilotAgentMode,
                     startingMode,
                     forkSession: forkSession === true,
-                    resumeSessionAt
+                    resumeSessionAt,
+                    approvedNewDirectoryCreation
                 },
                 agent === 'codex' ? CODEX_SPAWN_RPC_TIMEOUT_MS : DEFAULT_RPC_TIMEOUT_MS
             )
@@ -436,6 +451,7 @@ export class RpcGateway {
                     return {
                         type: 'error',
                         message: `Directory creation requires approval: ${obj.directory}`,
+                        ...(approvedNewDirectoryCreation === false ? { code: 'directory_missing' as const } : {}),
                         childStarted: false,
                     }
                 }

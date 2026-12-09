@@ -2460,6 +2460,10 @@ export class SyncEngine {
         await this.rpcGateway.denyPermission(sessionId, requestId, decision)
     }
 
+    async checkPermissionControl(sessionId: string, requestId: string): Promise<void> {
+        await this.rpcGateway.checkPermissionControl(sessionId, requestId)
+    }
+
     async abortSession(sessionId: string): Promise<void> {
         if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
         await this.rpcGateway.abortSession(sessionId)
@@ -4673,7 +4677,8 @@ export class SyncEngine {
         /** Claude: resume the spawned child truncated to this entry uuid. */
         resumeSessionAt?: string,
         /** Leader of the group the new session joins (spawn_peer). */
-        groupLeaderId?: string
+        groupLeaderId?: string,
+        approvedNewDirectoryCreation?: boolean
     ): ReturnType<RpcGateway['spawnSession']> {
         // Fresh machine spawns historically omitted existingSessionId, so
         // buildCliArgs could not stamp --hapi-session-id / --existing-session-id.
@@ -4730,7 +4735,8 @@ export class SyncEngine {
                 startingMode,
                 undefined,
                 preallocated ? allocatedSessionId : undefined,
-                resumeSessionAt
+                resumeSessionAt,
+                ...(approvedNewDirectoryCreation === undefined ? [] : [approvedNewDirectoryCreation] as const)
             )
         } catch (error) {
             // Ambiguous post-dispatch failure — keep the stub (child may exist).

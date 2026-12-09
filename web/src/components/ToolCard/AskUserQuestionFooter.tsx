@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ApiClient } from '@/api/client'
+import { apiErrorMessage, type ApiClient } from '@/api/client'
 import type { ChatToolCall } from '@/chat/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils'
 import { usePlatform } from '@/hooks/usePlatform'
 import { Spinner } from '@/components/Spinner'
 import { useTranslation } from '@/lib/use-translation'
+import { PermissionControlNotice, usePermissionControl } from '@/components/ToolCard/PermissionControl'
 
 function computeAnswersForQuestion(
     question: AskUserQuestionQuestion,
@@ -66,6 +67,7 @@ export function AskUserQuestionFooter(props: {
     const { t } = useTranslation()
     const { haptic } = usePlatform()
     const permission = props.tool.permission
+    const control = usePermissionControl(permission?.status === 'pending' ? permission.id : undefined, props.disabled)
     const useStableQuestionIds = isCursorAskQuestionToolName(props.tool.name)
     const parsed = useMemo(() => (
         useStableQuestionIds
@@ -136,17 +138,17 @@ export function AskUserQuestionFooter(props: {
     if (!isAskUserQuestionToolName(props.tool.name)) return null
 
     const run = async (action: () => Promise<void>, hapticType: 'success' | 'error') => {
-        if (props.disabled) return
+        if (control.blocked) return
         setError(null)
         try {
-            await action()
+            if (await (control.submit?.(action) ?? action()) === false) return
             submittedRef.current = true
             clearAskUserQuestionDraft(draftKey)
             haptic.notification(hapticType)
             props.onDone()
         } catch (e) {
             haptic.notification('error')
-            setError(e instanceof Error ? e.message : t('dialog.error.default'))
+            setError(apiErrorMessage(e, t('dialog.error.default')))
         }
     }
 
@@ -181,7 +183,7 @@ export function AskUserQuestionFooter(props: {
     )
 
     const submit = async () => {
-        if (loading) return
+        if (control.blocked || loading) return
 
         const answers: Record<string, string[]> = {}
         if (questions.length === 0) {
@@ -215,7 +217,7 @@ export function AskUserQuestionFooter(props: {
     // Dismisses the question without answering it (agy's "esc Skip"): the
     // backend maps the denial to a decline / cancel for the agent.
     const skip = async () => {
-        if (loading || props.disabled) return
+        if (loading || control.blocked) return
         setLoading(true)
         await run(() => props.api.denyPermission(props.sessionId, permission.id), 'success')
         setLoading(false)
@@ -224,7 +226,7 @@ export function AskUserQuestionFooter(props: {
     const next = () => {
         if (questions.length === 0) return
         const a = validateQuestion(clampedStep)
-        if (!a) {
+        if (!control.blocked && !a) {
             setError(t('tool.selectOption'))
             return
         }
@@ -337,6 +339,8 @@ export function AskUserQuestionFooter(props: {
                 </div>
             </div>
 
+            <PermissionControlNotice {...control} />
+
             {error ? (
                 <div className="mt-2 text-xs text-red-600">
                     {error}
@@ -351,7 +355,7 @@ export function AskUserQuestionFooter(props: {
                     <textarea
                         value={fallbackText}
                         onChange={(e) => setFallbackText(e.target.value)}
-                        disabled={props.disabled || loading}
+                        disabled={control.blocked || loading}
                         placeholder={t('tool.askUserQuestion.placeholder')}
                         className="mt-2 min-h-[88px] w-full resize-y rounded-xl border border-[var(--app-border)] bg-[var(--app-tool-card-bg)] px-3 py-2 text-sm text-[var(--app-fg)] placeholder:text-[var(--app-hint)] focus:border-transparent focus:outline-none focus:ring-2 focus:ring-[var(--app-button)] disabled:opacity-50"
                     />
@@ -386,7 +390,7 @@ export function AskUserQuestionFooter(props: {
                                     key={optIdx}
                                     checked={selected}
                                     mode={mode}
-                                    disabled={props.disabled || loading}
+                                    disabled={control.blocked || loading}
                                     title={opt.label}
                                     description={opt.description}
                                     onClick={() => toggleOption(clampedStep, optIdx)}
@@ -398,7 +402,7 @@ export function AskUserQuestionFooter(props: {
                             <AskUserQuestionOptionRow
                                 checked={otherSelectedByQuestion[clampedStep] ?? false}
                                 mode={mode}
-                                disabled={props.disabled || loading}
+                                disabled={control.blocked || loading}
                                 title={t('tool.other')}
                                 description={t('tool.otherDescription')}
                                 onClick={() => toggleOther(clampedStep)}
@@ -409,7 +413,7 @@ export function AskUserQuestionFooter(props: {
                             <textarea
                                 value={otherTextByQuestion[clampedStep] ?? ''}
                                 onChange={(e) => updateOtherText(clampedStep, e.target.value)}
-                                disabled={props.disabled || loading}
+                                disabled={control.blocked || loading}
                                 placeholder={t('tool.askUserQuestion.otherPlaceholder')}
                                 className="mt-2 min-h-[88px] w-full resize-y rounded-xl border border-[var(--app-border)] bg-[var(--app-tool-card-bg)] px-3 py-2 text-sm text-[var(--app-fg)] placeholder:text-[var(--app-hint)] focus:border-transparent focus:outline-none focus:ring-2 focus:ring-[var(--app-button)] disabled:opacity-50"
                             />
@@ -439,7 +443,7 @@ export function AskUserQuestionFooter(props: {
                         type="button"
                         variant="outline"
                         size="sm"
-                        disabled={props.disabled || loading}
+                        disabled={control.blocked || loading}
                         onClick={skip}
                         className={askUserQuestionNavButtonClassName}
                     >
@@ -461,7 +465,7 @@ export function AskUserQuestionFooter(props: {
                             type="button"
                             variant="outline"
                             size="sm"
-                            disabled={props.disabled || loading}
+                            disabled={control.blocked || loading}
                             onClick={submit}
                             aria-busy={loading}
                             className={cn(askUserQuestionNavButtonClassName, 'gap-2')}

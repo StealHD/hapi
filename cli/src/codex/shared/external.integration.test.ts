@@ -8,9 +8,12 @@ import { EventEmitter } from 'node:events';
 import type { Metadata, AgentState } from '@/api/types';
 import type { ApiSessionClient } from '@/api/apiSession';
 import type { SessionBootstrapResult } from '@/agent/sessionFactory';
+import { RPC_METHODS } from '@hapi/protocol/rpcMethods';
 import { CodexAppServerClient } from '../codexAppServerClient';
 import { initializeSharedClient } from './launch';
 import { record } from './gateway';
+import { asyncQuestionsForItem } from './asyncQuestions';
+import { SharedCodexRoot } from './root';
 
 type Packet = { method: string; params: unknown };
 type ServerRequest = Packet & { id: string | number };
@@ -66,7 +69,7 @@ describe.skipIf(process.env.HAPI_RUN_SHARED_CODEX_TESTS !== '1' || process.platf
     let endpoint: string;
     let engine: ChildProcess | undefined;
     let model: Server | undefined;
-    let engineLog: string;
+    const engines: ChildProcess[] = [];
     let peers: Peer[];
     let modelRequests: Record<string, unknown>[];
     let answer: (request: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -91,8 +94,8 @@ describe.skipIf(process.env.HAPI_RUN_SHARED_CODEX_TESTS !== '1' || process.platf
         await initializeSharedClient(peer.client);
         return peer;
     };
-    const start = async (peer: Peer) => {
-        const response = record(await peer.client.request('thread/start', { cwd, developerInstructions: 'EXTERNAL_OWNER_SENTINEL' }));
+    const start = async (peer: Peer, model?: string) => {
+        const response = record(await peer.client.request('thread/start', { cwd, model, developerInstructions: 'EXTERNAL_OWNER_SENTINEL' }));
         const threadId = String(record(response.thread).id);
         // The owning frontend persists an empty thread's metadata before it can
         // be resumed by another client. The bridge must not inject this itself.
@@ -119,8 +122,32 @@ describe.skipIf(process.env.HAPI_RUN_SHARED_CODEX_TESTS !== '1' || process.platf
         return { ...result, abort, running, web: hub.sessions.get(result.sessionId)! };
     };
 
+    const startEngine = async (socket: string) => {
+        let log = '';
+        const child = spawn(process.env.HAPI_CODEX_APP_SERVER_BIN ?? 'codex', ['app-server', '--listen', `unix://${socket}`], {
+            cwd, stdio: ['ignore', 'pipe', 'pipe'],
+            env: { PATH: process.env.PATH, HOME: home, CODEX_HOME: join(home, 'codex'), LANG: 'en_US.UTF-8', RUST_LOG: 'warn',
+                NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' }
+        });
+        engines.push(child);
+        child.stdout?.on('data', data => { log += data.toString(); });
+        child.stderr?.on('data', data => { log += data.toString(); });
+        child.on('error', error => { log += String(error); });
+        await vi.waitFor(async () => {
+            if (child.exitCode !== null || child.signalCode !== null) throw new Error(`External engine exited: ${log}`);
+            await access(socket);
+        }, { timeout: 15_000 });
+        return child;
+    };
+    const stopEngine = async (child: ChildProcess) => {
+        if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+        child.kill('SIGTERM');
+        try { await vi.waitFor(() => expect(child.exitCode !== null || child.signalCode !== null).toBe(true), { timeout: 5_000 }); }
+        catch { child.kill('SIGKILL'); await new Promise<void>(resolve => child.once('exit', () => resolve())); }
+    };
+
     beforeEach(async () => {
-        peers = []; modelRequests = []; engineLog = '';
+        peers = []; modelRequests = [];
         home = await mkdtemp('/tmp/hapi-external-');
         hub.home = join(home, 'hapi'); hub.sessions.clear(); hub.stripRuntime = false;
         await chmod(home, 0o700);
@@ -153,6 +180,8 @@ model_provider = "isolated_mock"
 approval_policy = "on-request"
 sandbox_mode = "read-only"
 check_for_update_on_startup = false
+[features]
+send_message_to_user_async = true
 [model_providers.isolated_mock]
 name = "Isolated external protocol mock"
 base_url = "http://127.0.0.1:${port}/v1"
@@ -168,18 +197,7 @@ enabled = false
 [projects."${cwd}"]
 trust_level = "trusted"
 `);
-        engine = spawn(process.env.HAPI_CODEX_APP_SERVER_BIN ?? 'codex', ['app-server', '--listen', endpoint], {
-            cwd, stdio: ['ignore', 'pipe', 'pipe'],
-            env: { PATH: process.env.PATH, HOME: home, CODEX_HOME: codexHome, LANG: 'en_US.UTF-8', RUST_LOG: 'warn',
-                NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' }
-        });
-        engine.stdout?.on('data', data => { engineLog += data.toString(); });
-        engine.stderr?.on('data', data => { engineLog += data.toString(); });
-        engine.on('error', error => { engineLog += String(error); });
-        await vi.waitFor(async () => {
-            if (engine?.exitCode !== null || engine?.signalCode !== null) throw new Error(`External engine exited: ${engineLog}`);
-            await access(join(home, 'engine.sock'));
-        }, { timeout: 15_000 });
+        engine = await startEngine(join(home, 'engine.sock'));
     });
 
     afterEach(async () => {
@@ -187,17 +205,70 @@ trust_level = "trusted"
         for (const worker of workers) worker.abort.abort();
         await Promise.allSettled(workers.splice(0).map(worker => worker.running));
         await Promise.all(peers.map(peer => peer.client.disconnect()));
-        // Only the fixture owns this PID. An attached runtime must never do this.
-        if (engine?.pid && engine.exitCode === null && engine.signalCode === null) {
-            engine.kill('SIGTERM');
-            try { await vi.waitFor(() => expect(engine!.exitCode !== null || engine!.signalCode !== null).toBe(true), { timeout: 5_000 }); }
-            catch { engine.kill('SIGKILL'); await new Promise<void>(resolve => engine!.once('exit', () => resolve())); }
-        }
+        // Only the fixture owns these PIDs. An attached runtime must never do this.
+        await Promise.all(engines.splice(0).map(stopEngine));
         engine = undefined;
         if (model) { model.closeAllConnections(); await new Promise<void>(resolve => model!.close(() => resolve())); }
         model = undefined;
         await rm(home, { recursive: true, force: true, maxRetries: 3 });
     });
+
+    it('blocks an independent writer but answers the same question through the owning engine', async () => {
+        const desktop = await connect();
+        const threadId = await start(desktop, 'gpt-6.1-sol');
+        const hold = gate();
+        const questions = [{ title: 'Which client answers?', options: ['Web', 'Desktop'] }, { title: 'Any details?' }];
+        answer = async () => {
+            if (modelRequests.length === 1) return { type: 'function_call', call_id: 'owner_question',
+                name: 'request_user_input_async', arguments: JSON.stringify({ questions }) };
+            await hold.waiting;
+            return message('QUESTION_DONE');
+        };
+        const turnId = await turn(desktop, threadId, 'ASK_ASYNC_OWNERSHIP_QUESTION');
+        await vi.waitFor(() => expect(modelRequests.length).toBeGreaterThanOrEqual(2), { timeout: 15_000 });
+        const [question, pending] = asyncQuestionsForItem(threadId, { type: 'agentMessage', id: 'owner_question', delivery: 'async', questions });
+        const args = { id: question.id, approved: true, answers: { [question.questionItemId]: ['Web'] } };
+        const socket = join(home, 'independent.sock');
+        await startEngine(socket);
+        const view = new BridgeSession(cwd, { flavor: 'codex' });
+        const root = new SharedCodexRoot({
+            session: view as unknown as ApiSessionClient, workingDirectory: cwd, metadata: view.metadata, sessionInfo: { agentState: view.state }
+        } as SessionBootstrapResult, {
+            directory: home, generation: randomUUID(), endpoint: `unix://${socket}`, attached: true, desktop: 'view',
+            settingsFor: () => undefined,
+            create: async () => { throw new Error('Unexpected root creation'); },
+            end: async () => {}
+        });
+        try {
+            await root.prepare();
+            await root.bind(threadId, {}, false);
+            await root.activate();
+            expect(view.state.requests?.[question.id]).toBeDefined();
+            await expect(view.rpc.get(RPC_METHODS.CheckPermissionControl)!({ id: question.id }))
+                .rejects.toMatchObject({ code: 'desktop_control_unavailable' });
+            await expect(view.rpc.get(RPC_METHODS.Permission)!(args)).rejects.toMatchObject({ code: 'desktop_control_unavailable' });
+            expect(view.state.requests?.[question.id]).toBeDefined();
+
+            const shared = await attach(threadId);
+            await expect(shared.web.rpc.get(RPC_METHODS.CheckPermissionControl)!({ id: question.id })).resolves.toEqual({ ok: true });
+            await shared.web.rpc.get(RPC_METHODS.Permission)!(args);
+            hold.release();
+            await completed(desktop, turnId);
+            await vi.waitFor(() => expect(shared.web.state.completedRequests?.[question.id]?.status).toBe('resolved'), { timeout: 15_000 });
+            shared.abort.abort();
+            await shared.running;
+            await stopEngine(engine!);
+            // Reacquiring the thread cannot make the already answered card valid.
+            const check = view.rpc.get(RPC_METHODS.CheckPermissionControl)!;
+            await expect(check({ id: question.id })).rejects.toMatchObject({ code: 'permission_request_inactive' });
+            await expect(check({ id: pending.id })).resolves.toEqual({ ok: true });
+            await view.rpc.get(RPC_METHODS.Permission)!({ id: pending.id, approved: true,
+                answers: { [pending.questionItemId]: ['user_note: Answer after release'] } });
+            await vi.waitFor(() => expect(view.state.completedRequests?.[pending.id]?.status).toBe('resolved'), { timeout: 15_000 });
+        } finally {
+            await root.close(false);
+        }
+    }, 60_000);
 
     it('attaches to a loaded thread, detaches during generation, reconnects and exchanges native turns', async () => {
         const desktop = await connect();

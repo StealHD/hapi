@@ -349,6 +349,31 @@ describe('RpcGateway permission RPC error surfacing (tiann/hapi#1735)', () => {
         await expect(gateway.denyPermission('session-1', 'request-1')).rejects.toThrow(message)
     })
 
+    it('uses a separate RPC and requires explicit confirmation when checking control', async () => {
+        const { gateway, calls } = createGateway(() => JSON.stringify({ ok: true }))
+        await expect(gateway.checkPermissionControl('session-1', 'request-1')).resolves.toBeUndefined()
+        expect(calls).toEqual([{ method: 'session-1:permission-check-control', params: '{"id":"request-1"}' }])
+
+        const { gateway: unconfirmed } = createGateway(() => JSON.stringify(null))
+        await expect(unconfirmed.checkPermissionControl('session-1', 'request-1'))
+            .rejects.toMatchObject({ code: 'operation_unconfirmed' })
+    })
+
+    it('preserves verified blocking reasons and treats interrupted transport as uncertain', async () => {
+        const { gateway } = createGateway(() => JSON.stringify({
+            code: 'desktop_control_unavailable',
+            error: 'Controlled by the Mac'
+        }))
+        await expect(gateway.approvePermission('session-1', 'request-1'))
+            .rejects.toMatchObject({ code: 'desktop_control_unavailable' })
+        await expect(gateway.denyPermission('session-1', 'request-1'))
+            .rejects.toMatchObject({ code: 'desktop_control_unavailable' })
+
+        const { gateway: dropped } = createGateway(() => { throw new Error('Socket timed out') })
+        await expect(dropped.approvePermission('session-1', 'request-1'))
+            .rejects.toMatchObject({ code: 'operation_unconfirmed' })
+    })
+
     it('resolves normally when the CLI accepts the answer', async () => {
         const { gateway } = createGateway()
         await expect(gateway.approvePermission('session-1', 'request-1')).resolves.toBeUndefined()

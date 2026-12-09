@@ -52,6 +52,7 @@ import { resolvePendingSchedule } from '@/components/AssistantChat/ScheduleTimeP
 import { HappyThread } from '@/components/AssistantChat/HappyThread'
 import { QueuedMessagesBar } from '@/components/AssistantChat/QueuedMessagesBar'
 import { AsyncQuestionsPanel } from '@/components/AssistantChat/AsyncQuestionsPanel'
+import { PermissionControlProvider } from '@/components/ToolCard/PermissionControl'
 import { isAsyncRequestUserInput } from '@/components/ToolCard/requestUserInput'
 import { getPendingRequestNavigationTarget } from '@/lib/pendingRequests'
 import { ScratchlistDrawer } from '@/components/AssistantChat/ScratchlistPanel'
@@ -2387,6 +2388,16 @@ function SessionChatInner(props: SessionChatProps) {
             ) : null}
 
             <AssistantRuntimeProvider runtime={runtime}>
+            <PermissionControlProvider
+                key={props.session.id}
+                api={props.api}
+                sessionId={props.session.id}
+                mode={props.session.metadata?.codexDesktop ? desktopMode ?? 'view' : undefined}
+                enabled={Boolean(props.session.metadata?.codexDesktop)
+                    || (agentFlavor === 'codex' && props.session.metadata?.capabilities?.concurrentClients === true)}
+                active={props.session.active}
+                onRefresh={props.onRefresh}
+            >
                 <ShareSeedConsumer sessionId={props.session.id} sessionActive={props.session.active} />
                 {forkFlow.preview ? (
                     <ForkPreviewDialog
@@ -2885,6 +2896,7 @@ function SessionChatInner(props: SessionChatProps) {
                     </div>
                     </div>
                 </DragDropZone>
+            </PermissionControlProvider>
             </AssistantRuntimeProvider>
             </div>
 

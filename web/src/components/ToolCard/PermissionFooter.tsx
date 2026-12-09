@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { ApiClient } from '@/api/client'
+import { apiErrorMessage, type ApiClient } from '@/api/client'
 import type { SessionMetadataSummary } from '@/types/api'
 import type { ChatToolCall, ToolPermission } from '@/chat/types'
 import { usePlatform } from '@/hooks/usePlatform'
@@ -7,6 +7,7 @@ import { Spinner } from '@/components/Spinner'
 import { getPermissionReplyStyle } from '@hapi/protocol'
 import { getInputStringAny } from '@/lib/toolInputUtils'
 import { useTranslation } from '@/lib/use-translation'
+import { PermissionControlNotice, usePermissionControl } from '@/components/ToolCard/PermissionControl'
 import { isAsyncRequestUserInput } from '@/components/ToolCard/requestUserInput'
 
 function isToolAllowedForSession(toolName: string, toolInput: unknown, allowedTools: string[] | undefined): boolean {
@@ -112,6 +113,7 @@ export function PermissionFooter(props: {
     const { t } = useTranslation()
     const { haptic } = usePlatform()
     const permission = props.tool.permission
+    const control = usePermissionControl(permission?.status === 'pending' ? permission.id : undefined, props.disabled)
     const [loading, setLoading] = useState<'allow' | 'deny' | 'abort' | null>(null)
     const [loadingAllEdits, setLoadingAllEdits] = useState(false)
     const [loadingForSession, setLoadingForSession] = useState(false)
@@ -130,15 +132,15 @@ export function PermissionFooter(props: {
     const isPending = permission.status === 'pending'
 
     const run = async (action: () => Promise<void>, hapticType: 'success' | 'error') => {
-        if (props.disabled) return
+        if (control.blocked) return
         setError(null)
         try {
-            await action()
+            if (await (control.submit?.(action) ?? action()) === false) return
             haptic.notification(hapticType)
             props.onDone()
         } catch (e) {
             haptic.notification('error')
-            setError(e instanceof Error ? e.message : t('tool.requestFailed'))
+            setError(apiErrorMessage(e, t('tool.requestFailed')))
         }
     }
 
@@ -227,6 +229,8 @@ export function PermissionFooter(props: {
         <div className="rounded-2xl border border-[var(--app-border)] bg-[var(--app-bg)] p-3">
             <div className="text-xs font-medium text-[var(--app-hint)]">{summary}</div>
 
+            <PermissionControlNotice {...control} />
+
             {error ? (
                 <div className="mt-2 rounded-xl border border-[var(--app-badge-error-border)] bg-[var(--app-badge-error-bg)] px-3 py-2 text-xs text-[var(--app-badge-error-text)]">
                     {error}
@@ -240,21 +244,21 @@ export function PermissionFooter(props: {
                             label={t('tool.yes')}
                             tone="allow"
                             loading={loading === 'allow'}
-                            disabled={props.disabled || loading !== null || loadingForSession}
+                            disabled={control.blocked || loading !== null || loadingForSession}
                             onClick={() => approveDecision('approved')}
                         />
                         <PermissionRowButton
                             label={t('tool.yesForSession')}
                             tone="muted"
                             loading={loadingForSession}
-                            disabled={props.disabled || loading !== null || loadingForSession}
+                            disabled={control.blocked || loading !== null || loadingForSession}
                             onClick={() => approveDecision('approved_for_session')}
                         />
                         <PermissionRowButton
                             label={t('tool.abortLabel')}
                             tone="deny"
                             loading={loading === 'abort'}
-                            disabled={props.disabled || loading !== null || loadingForSession}
+                            disabled={control.blocked || loading !== null || loadingForSession}
                             onClick={abortDecision}
                         />
                     </>
@@ -264,7 +268,7 @@ export function PermissionFooter(props: {
                             label={t('tool.allow')}
                             tone="allow"
                             loading={loading === 'allow'}
-                            disabled={props.disabled || loading !== null || loadingAllEdits || loadingForSession}
+                            disabled={control.blocked || loading !== null || loadingAllEdits || loadingForSession}
                             onClick={approve}
                         />
                         {canAllowForSession ? (
@@ -272,7 +276,7 @@ export function PermissionFooter(props: {
                                 label={t('tool.allowForSession')}
                                 tone="muted"
                                 loading={loadingForSession}
-                                disabled={props.disabled || loading !== null || loadingAllEdits || loadingForSession}
+                                disabled={control.blocked || loading !== null || loadingAllEdits || loadingForSession}
                                 onClick={approveForSession}
                             />
                         ) : null}
@@ -281,7 +285,7 @@ export function PermissionFooter(props: {
                                 label={t('tool.allowAll')}
                                 tone="muted"
                                 loading={loadingAllEdits}
-                                disabled={props.disabled || loading !== null || loadingAllEdits || loadingForSession}
+                                disabled={control.blocked || loading !== null || loadingAllEdits || loadingForSession}
                                 onClick={approveAllEdits}
                             />
                         ) : null}
@@ -289,7 +293,7 @@ export function PermissionFooter(props: {
                             label={t('tool.deny')}
                             tone="deny"
                             loading={loading === 'deny'}
-                            disabled={props.disabled || loading !== null || loadingAllEdits || loadingForSession}
+                            disabled={control.blocked || loading !== null || loadingAllEdits || loadingForSession}
                             onClick={deny}
                         />
                     </>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { NativeAppPromoButton, NativeAppPromoSheet } from '@/components/NativeAppPromo'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -23,9 +23,11 @@ import {
 } from '@/lib/sessionNavigation'
 import { App } from '@/App'
 import { SessionChat } from '@/components/SessionChat'
-import { SessionList } from '@/components/SessionList'
+import { groupSessionsByDirectory, SessionList } from '@/components/SessionList'
 import { SidebarShowButton } from '@/components/SidebarToggle'
 import { NewSession } from '@/components/NewSession'
+import { collectQuickProjects, QuickProjectPicker } from '@/components/NewSession/QuickProjectPicker'
+import { useQuickProjectSession } from '@/hooks/useQuickProjectSession'
 import { WorkspaceBrowser } from '@/components/WorkspaceBrowser'
 import { LoadingState } from '@/components/LoadingState'
 import { useAppContext } from '@/lib/app-context'
@@ -153,6 +155,8 @@ function SettingsIcon(props: { className?: string }) {
         </svg>
     )
 }
+
+const QuickProjectSessionContext = createContext<ReturnType<typeof useQuickProjectSession> | null>(null)
 
 function SessionsPage() {
     const { api, baseUrl, titleSuggestionAvailable = false } = useAppContext()
@@ -284,6 +288,12 @@ function SessionsPage() {
             isSessionSidebarHidden(sidebarSearch) ? { sidebar: 'hidden' } : undefined,
         ))
     }, [navigate, sidebarSearch])
+    const quickProjectSession = useQuickProjectSession(api, machinesById, sessionId => {
+        void navigate({
+            ...getSessionListSelectionNavigation(sessionId),
+            replace: pathname === '/sessions/new',
+        })
+    })
     const handleNewSessionInDirectory = useCallback((args: { machineId: string | null; directory: string }) => {
         navigate({
             to: '/sessions/new',
@@ -305,7 +315,7 @@ function SessionsPage() {
     }, [router, setIsSidebarVisible, sidebarHidden])
 
     return (
-        <>
+        <QuickProjectSessionContext.Provider value={quickProjectSession}>
             <div className="flex h-full min-h-0">
             <div
                 // min-w-0: without it, shrink-0 toolbar icons inflate the flex
@@ -330,6 +340,9 @@ function SessionsPage() {
                             ...PRESERVE_SESSION_SIDEBAR_SCROLL,
                         })}
                         onNewSessionInDirectory={handleNewSessionInDirectory}
+                        onQuickProjectSession={quickProjectSession.create}
+                        quickProjectAttempts={quickProjectSession.attempts}
+                        quickProjectPending={quickProjectSession.pending}
                         onBrowse={canBrowse ? () => navigate({ to: '/browse' }) : undefined}
                         onRefresh={handleRefresh}
                         isLoading={isLoading}
@@ -400,7 +413,7 @@ function SessionsPage() {
             </div>
             </div>
             <NativeAppPromoSheet enabled={isSessionsIndex} />
-        </>
+        </QuickProjectSessionContext.Provider>
     )
 }
 
@@ -1255,9 +1268,18 @@ function NewSessionPage() {
     const navigate = useNavigate()
     const goBack = useAppGoBack()
     const queryClient = useQueryClient()
-    const { machines, isLoading: machinesLoading, error: machinesError } = useMachines(api, true)
     const { t } = useTranslation()
-    const { directory: initialDirectory, machineId: initialMachineId, shareTransferId } = newSessionRoute.useSearch()
+    const { directory: initialDirectory, machineId: initialMachineId, shareTransferId, mode } = newSessionRoute.useSearch()
+    const quickProjectSession = useContext(QuickProjectSessionContext)
+    const showPicker = Boolean(quickProjectSession && !initialDirectory && !initialMachineId && !shareTransferId && mode !== 'advanced')
+    const { machines, isLoading: machinesLoading, error: machinesError } = useMachines(api, !showPicker)
+    const { sessions, isLoading: sessionsLoading } = useSessions(api, { enabled: showPicker })
+    const projectMachines = useMachines(api, showPicker, true)
+    const machineLabelsById = useMachineLabels(projectMachines.machines)
+    const projects = useMemo(
+        () => showPicker ? collectQuickProjects(projectMachines.machines, groupSessionsByDirectory(sessions)) : [],
+        [projectMachines.machines, sessions, showPicker]
+    )
 
     const handleCancel = useCallback(() => {
         if (shareTransferId) {
@@ -1314,29 +1336,39 @@ function NewSessionPage() {
                         <BackIcon />
                     </button>
                 )}
-                <div className="flex-1 font-semibold">{t('newSession.title')}</div>
+                <div className="flex-1 font-semibold">{t(showPicker ? 'newSession.quick.title' : 'newSession.title')}</div>
             </div>
 
             <div
                 className="app-scroll-y flex-1 min-h-0"
                 style={{ paddingBottom: 'calc(var(--app-floating-bottom-offset, 0px) + env(safe-area-inset-bottom))' }}
             >
-                {machinesError ? (
-                    <div className="p-3 text-sm text-red-600">
-                        {machinesError}
-                    </div>
-                ) : null}
-
-                <NewSession
-                    api={api}
-                    machines={machines}
-                    isLoading={machinesLoading}
-                    onCancel={handleCancel}
-                    onSuccess={handleSuccess}
-                    onChooseFolder={handleChooseFolder}
-                    initialDirectory={initialDirectory}
-                    initialMachineId={initialMachineId}
-                />
+                {showPicker && quickProjectSession ? (
+                    <QuickProjectPicker
+                        projects={projects}
+                        machineLabelsById={machineLabelsById}
+                        attempts={quickProjectSession.attempts}
+                        pending={quickProjectSession.pending}
+                        isLoading={projectMachines.isLoading || sessionsLoading}
+                        onCreate={quickProjectSession.create}
+                        onAdvanced={() => void navigate({ to: '/sessions/new', search: { mode: 'advanced' } })}
+                        onBrowse={() => void navigate({ to: '/browse' })}
+                    />
+                ) : (
+                    <>
+                        {machinesError ? <div className="p-3 text-sm text-red-600">{machinesError}</div> : null}
+                        <NewSession
+                            api={api}
+                            machines={machines}
+                            isLoading={machinesLoading}
+                            onCancel={handleCancel}
+                            onSuccess={handleSuccess}
+                            onChooseFolder={handleChooseFolder}
+                            initialDirectory={initialDirectory}
+                            initialMachineId={initialMachineId}
+                        />
+                    </>
+                )}
             </div>
         </div>
     )
@@ -1519,6 +1551,7 @@ type NewSessionSearch = {
     directory?: string
     machineId?: string
     shareTransferId?: string
+    mode?: 'advanced'
 }
 
 const newSessionRoute = createRoute({
@@ -1526,6 +1559,7 @@ const newSessionRoute = createRoute({
     path: 'new',
     validateSearch: (search: Record<string, unknown>): NewSessionSearch => {
         const result: NewSessionSearch = {}
+        if (search.mode === 'advanced') result.mode = 'advanced'
         if (typeof search.directory === 'string' && search.directory) {
             result.directory = search.directory
         }

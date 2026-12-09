@@ -233,8 +233,10 @@ export type SpawnResponse =
     | {
         type: 'error'
         message: string
-        code?: 'agent_unavailable' | 'runner_upgrade_required' | 'outside_workspace_roots'
+        code?: 'agent_unavailable' | 'runner_upgrade_required' | 'outside_workspace_roots' | 'directory_missing'
         agent?: z.infer<typeof AgentFlavorSchema>
+        /** Explicit false means no session process was started. */
+        childStarted?: boolean
     }
 
 export const SessionPermissionModeRequestSchema = z.object({
@@ -993,6 +995,7 @@ export type QueuedStateResponse = {
 
 export const SpawnSessionRequestSchema = z.object({
     directory: z.string().min(1),
+    approvedNewDirectoryCreation: z.boolean().optional(),
     agent: AgentFlavorSchema.optional(),
     model: z.string().optional(),
     effort: z.string().optional(),

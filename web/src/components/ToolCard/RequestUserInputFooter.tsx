@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ApiClient } from '@/api/client'
+import { apiErrorMessage, type ApiClient } from '@/api/client'
 import type { ChatToolCall } from '@/chat/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils'
 import { usePlatform } from '@/hooks/usePlatform'
 import { Spinner } from '@/components/Spinner'
 import { useTranslation } from '@/lib/use-translation'
+import { PermissionControlNotice, usePermissionControl } from '@/components/ToolCard/PermissionControl'
 import { AskUserQuestionOptionRow, askUserQuestionNavButtonClassName } from '@/components/ToolCard/askUserQuestionOptionCard'
 
 type QuestionState = {
@@ -42,6 +43,7 @@ export function RequestUserInputFooter(props: {
     const { t } = useTranslation()
     const { haptic } = usePlatform()
     const permission = props.tool.permission
+    const control = usePermissionControl(permission?.status === 'pending' ? permission.id : undefined, props.disabled)
     const parsed = useMemo(() => parseRequestUserInputInput(props.tool.input), [props.tool.input])
     const questions = parsed.questions
     const isAsync = isAsyncRequestUserInput(props.tool.name, props.tool.input)
@@ -81,15 +83,15 @@ export function RequestUserInputFooter(props: {
     if (!isRequestUserInputToolName(props.tool.name)) return null
 
     const run = async (action: () => Promise<void>, hapticType: 'success' | 'error') => {
-        if (props.disabled) return
+        if (control.blocked) return
         setError(null)
         try {
-            await action()
+            if (await (control.submit?.(action) ?? action()) === false) return
             haptic.notification(hapticType)
             props.onDone()
         } catch (e) {
             haptic.notification('error')
-            setError(e instanceof Error ? e.message : t('dialog.error.default'))
+            setError(apiErrorMessage(e, t('dialog.error.default')))
         }
     }
 
@@ -102,7 +104,7 @@ export function RequestUserInputFooter(props: {
     }
 
     const submit = async () => {
-        if (loading) return
+        if (control.blocked || loading) return
 
         // Validate all questions
         for (let i = 0; i < questions.length; i += 1) {
@@ -136,7 +138,7 @@ export function RequestUserInputFooter(props: {
 
     const next = () => {
         if (!currentQuestion) return
-        if (!validateQuestion(currentQuestion)) {
+        if (!control.blocked && !validateQuestion(currentQuestion)) {
             setError(t('tool.selectOption'))
             return
         }
@@ -146,7 +148,7 @@ export function RequestUserInputFooter(props: {
     }
 
     const dismiss = async () => {
-        if (!isAsync || loading) return
+        if (!isAsync || control.blocked || loading) return
         setLoading(true)
         await run(() => props.api.denyPermission(props.sessionId, permission.id), 'success')
         setLoading(false)
@@ -238,6 +240,8 @@ export function RequestUserInputFooter(props: {
                 </div>
             </div>
 
+            <PermissionControlNotice {...control} />
+
             {error ? (
                 <div className="mt-2 text-xs text-red-600">
                     {error}
@@ -257,7 +261,7 @@ export function RequestUserInputFooter(props: {
                         <textarea
                             value={currentState?.userNote ?? ''}
                             onChange={(e) => updateUserNote(currentQuestion, e.target.value)}
-                            disabled={props.disabled || loading}
+                            disabled={control.blocked || loading}
                             placeholder={currentQuestion.placeholder ?? t('tool.requestUserInput.textPlaceholder')}
                             className="mt-3 w-full min-h-[88px] resize-y rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2 text-sm text-[var(--app-fg)] placeholder:text-[var(--app-hint)] focus:outline-none focus:ring-2 focus:ring-[var(--app-button)] focus:border-transparent disabled:opacity-50"
                         />
@@ -272,7 +276,7 @@ export function RequestUserInputFooter(props: {
                                             key={optIdx}
                                             mode={currentQuestion.multiple ? 'multi' : 'single'}
                                             checked={isSelected}
-                                            disabled={props.disabled || loading}
+                                            disabled={control.blocked || loading}
                                             title={opt.isOther ? t('tool.requestUserInput.otherLabel') : opt.label}
                                             description={opt.isOther ? t('tool.requestUserInput.otherDescription') : opt.description}
                                             markdown
@@ -292,7 +296,7 @@ export function RequestUserInputFooter(props: {
                                         aria-label={t('tool.requestUserInput.noteLabel')}
                                         value={currentState?.userNote ?? ''}
                                         onChange={(e) => updateUserNote(currentQuestion, e.target.value)}
-                                        disabled={props.disabled || loading}
+                                        disabled={control.blocked || loading}
                                         placeholder={t('tool.requestUserInput.notePlaceholder')}
                                         className="w-full min-h-[60px] resize-y rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2 text-sm text-[var(--app-fg)] placeholder:text-[var(--app-hint)] focus:outline-none focus:ring-2 focus:ring-[var(--app-button)] focus:border-transparent disabled:opacity-50"
                                     />
@@ -313,7 +317,7 @@ export function RequestUserInputFooter(props: {
                             type="button"
                             variant="secondary"
                             size="sm"
-                            disabled={props.disabled || loading}
+                            disabled={control.blocked || loading}
                             onClick={() => expandNote(currentQuestion)}
                             className={addNoteButtonClassName}
                         >
@@ -325,7 +329,7 @@ export function RequestUserInputFooter(props: {
                             type="button"
                             variant="outline"
                             size="sm"
-                            disabled={props.disabled || loading}
+                            disabled={control.blocked || loading}
                             onClick={dismiss}
                             title={t('tool.requestUserInput.dismissHint')}
                             className={askUserQuestionNavButtonClassName}
@@ -364,7 +368,7 @@ export function RequestUserInputFooter(props: {
                             type="button"
                             variant="outline"
                             size="sm"
-                            disabled={props.disabled || loading}
+                            disabled={control.blocked || loading}
                             onClick={submit}
                             aria-busy={loading}
                             className={cn(askUserQuestionNavButtonClassName, 'gap-2')}
