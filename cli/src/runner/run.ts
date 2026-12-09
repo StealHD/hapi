@@ -45,6 +45,7 @@ import { validateWorkspaceDirectory } from './validateWorkspaceDirectory';
 import { join } from 'path';
 import { buildMachineMetadata } from '@/agent/sessionFactory';
 import { resolveWorkspaceRoots } from '@/utils/workspaceRoot';
+import { usesWindowsProjectWorkspace } from '@/member/projectPreferences';
 import { hashRunnerCliApiToken, hashRunnerExtraHeaders } from './runnerIdentity';
 import { readRuntimes, runtimeMayBeAlive, runtimeAuthHash } from '@/codex/shared/registry';
 import { readWindowsProcessTable } from '@/utils/windowsProcessStop';
@@ -770,18 +771,28 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
               `[RUNNER RUN] Directory is already a linked git worktree; skipping Cursor --worktree (cwd=${directory})`
             );
           } else {
+            if (options.validateWorktreeDirectory) {
+              return {
+                type: 'error',
+                errorMessage: 'Cursor-native worktrees require a manually authorized workspace root',
+                code: 'outside_workspace_roots',
+                childStarted: false,
+              };
+            }
             logger.debug(`[RUNNER RUN] Cursor-native worktree requested (nameHint=${worktreeName ?? '(auto)'})`);
           }
         } else {
           const worktreeResult = await createWorktree({
             basePath: directory,
-            nameHint: worktreeName
+            nameHint: worktreeName,
+            validateDirectory: options.validateWorktreeDirectory,
           });
           if (!worktreeResult.ok) {
             logger.debug(`[RUNNER RUN] Worktree creation failed: ${worktreeResult.error}`);
             return {
               type: 'error',
               errorMessage: worktreeResult.error,
+              code: worktreeResult.code,
               childStarted: false,
             };
           }
@@ -817,6 +828,18 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
         }
         await cleanupWorktree();
       };
+
+      if (worktreeInfo && options.validateWorktreeDirectory
+        && (!await options.validateWorktreeDirectory(worktreeInfo.basePath)
+          || !await options.validateWorktreeDirectory(spawnDirectory))) {
+        await cleanupWorktree();
+        return {
+          type: 'error',
+          errorMessage: 'The Git repository and worktree destination must be inside authorized workspace roots',
+          code: 'outside_workspace_roots',
+          childStarted: false,
+        };
+      }
 
       try {
 
@@ -1921,7 +1944,6 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
     const api = await ApiClient.create();
 
     const workspaceRoots = resolveWorkspaceRoots(options.workspaceRoots);
-    logger.debug(`[RUNNER RUN] Workspace roots: ${workspaceRoots?.join(', ') ?? '(not set)'}`);
 
     // Get or create machine (with retry for transient connection errors)
     const machine = await withRetry(
@@ -1968,7 +1990,11 @@ export async function startRunner(options: { workspaceRoots?: string[] } = {}): 
     // regardless of the verbose/quiet logger setting.
     console.log('');
     console.log('Hapi runner started.');
-    console.log(`  Workspace roots: ${workspaceRoots?.join(', ') ?? '(not set — browsing and spawning are unrestricted)'}`);
+    if (usesWindowsProjectWorkspace()) {
+      console.log('  Workspace roots: manual roots and synced Codex project directories');
+    } else {
+      console.log(`  Workspace roots: ${workspaceRoots?.join(', ') ?? '(not set — browsing and spawning are unrestricted)'}`);
+    }
     console.log(`  Hub URL:        ${configuration.apiUrl}`);
     console.log(`  Machine ID:     ${machine.id}`);
     console.log(`  Control port:   ${controlPort}`);

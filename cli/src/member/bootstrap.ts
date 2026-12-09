@@ -28,7 +28,9 @@ async function main() {
         console.log('hapi-senmora update [--check] Check or install the latest stable client')
         console.log('hapi-senmora projects status | enable [--home <directory>] | disable')
         console.log('hapi-senmora auth login      Enter your personal Key in this terminal')
-        console.log('hapi-senmora runner start --workspace-root <directory>')
+        console.log(process.platform === 'win32'
+            ? 'hapi-senmora runner start [--workspace-root <directory>]'
+            : 'hapi-senmora runner start --workspace-root <directory>')
         console.log('hapi-senmora runner status | stop | list')
         return
     }
@@ -46,7 +48,7 @@ async function main() {
         return update(paths, HAPI_CLIENT_TAG, args[1] === '--check')
     }
     if (['hub', 'server'].includes(args[0])) throw new Error('This client connects to an existing Hub')
-    if (args[0] === 'runner' && ['start', 'start-sync'].includes(args[1]) &&
+    if (process.platform !== 'win32' && args[0] === 'runner' && ['start', 'start-sync'].includes(args[1]) &&
         !args.some(arg => arg === '--workspace-root' || arg.startsWith('--workspace-root='))) {
         throw new Error('Choose a project explicitly with --workspace-root <directory>')
     }

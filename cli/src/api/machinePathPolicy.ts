@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
+import { projectPathKey } from '@hapi/protocol'
 import {
     basename,
     dirname,
@@ -28,35 +29,59 @@ function normalizeRoots(paths: readonly string[]): string[] {
     })))
 }
 
-function isPathWithinRoots(path: string, roots: readonly string[]): boolean {
-    return roots.some((root) => {
-        const child = relative(root, path)
-        return child !== '..' && !child.startsWith(`..${sep}`) && !isAbsolute(child)
-    })
+function isPathWithinRoot(path: string, root: string): boolean {
+    const child = relative(root, path)
+    return child !== '..' && !child.startsWith(`..${sep}`) && !isAbsolute(child)
+}
+
+export type ProjectWorkspaceRoot = {
+    directory: string
+    realPath: string
 }
 
 /**
- * Single authority for machine-scoped path access.
- *
- * Browsing and spawning share the same boundaries. Without explicit workspace
- * roots, both can access any path available to the runner's OS account; a
- * client's initial directory is a navigation preference, not an access limit.
+ * Browsing and spawning use the same canonical workspace roots. A Windows
+ * member runner is scoped even when its project list and manual roots are empty.
  */
 export class MachinePathPolicy {
-    readonly workspaceRoots: readonly string[]
+    private readonly manualRoots: readonly string[]
 
-    constructor(options: {
+    constructor(private readonly options: {
         workspaceRoots?: readonly string[]
+        projectRoots?: () => readonly ProjectWorkspaceRoot[]
     } = {}) {
-        this.workspaceRoots = normalizeRoots(options.workspaceRoots ?? [])
+        this.manualRoots = normalizeRoots(options.workspaceRoots ?? [])
     }
 
-    hasWorkspaceRoots(): boolean {
-        return this.workspaceRoots.length > 0
+    get workspaceRootsRestricted(): true | undefined {
+        return this.options.projectRoots ? true : undefined
+    }
+
+    rootsForMetadata(): readonly string[] | undefined {
+        if (!this.options.projectRoots) return this.options.workspaceRoots
+        // Clients use the selected project paths. The runner checks their real
+        // paths so an alias for a project root remains usable without widening it.
+        const roots = new Map<string, string>()
+        for (const path of this.options.workspaceRoots ?? []) roots.set(projectPathKey(path), path)
+        for (const { directory } of this.options.projectRoots()) {
+            const key = projectPathKey(directory)
+            if (!roots.has(key)) roots.set(key, directory)
+        }
+        return [...roots.values()]
+    }
+
+    isRestricted(): boolean {
+        return Boolean(this.workspaceRootsRestricted) || this.manualRoots.length > 0
+    }
+
+    isWithinManualRoots(path: string): boolean {
+        return this.manualRoots.some(root => isPathWithinRoot(path, root))
     }
 
     isWithinSpawnRoots(path: string): boolean {
-        return !this.hasWorkspaceRoots() || isPathWithinRoots(path, this.workspaceRoots)
+        return !this.isRestricted()
+            || this.isWithinManualRoots(path)
+            || (this.options.projectRoots?.().some(root => isPathWithinRoot(path, root.realPath)) ?? false)
     }
 
     isWithinBrowseRoots(path: string): boolean {

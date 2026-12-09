@@ -16,14 +16,16 @@ Windows PowerShell
   $Hapi = "$env:LOCALAPPDATA\Programs\HAPI-Senmora\hapi-senmora.cmd"
   & $Hapi auth login
   & $Hapi usage --json > $null
-  & $Hapi runner start --workspace-root "D:\Projects\MyProject"
+  & $Hapi projects enable
+  & $Hapi runner start
   & $Hapi runner status
 
 Windows 命令提示符（CMD）
   hapi.exe install https://hub.example.org
   set "HAPI_CMD=%LOCALAPPDATA%\Programs\HAPI-Senmora\hapi-senmora.cmd"
   "%HAPI_CMD%" auth login
-  "%HAPI_CMD%" runner start --workspace-root "D:\Projects\MyProject"
+  "%HAPI_CMD%" projects enable
+  "%HAPI_CMD%" runner start
   "%HAPI_CMD%" runner status
 
 只在自己的交互终端按提示输入 Key。关闭录屏和屏幕共享。每步确认成功再继续。手机打开同一 Hub，用自己的 Key 登录，确认电脑在线且可选择指定项目。多个目录可重复指定 --workspace-root。重启电脑后重新执行启动命令。停止时使用同一启动器执行 runner stop。
@@ -33,7 +35,11 @@ Windows 命令提示符（CMD）
   macOS / Linux：~/.local/bin/hapi-senmora projects enable
   Windows CMD："%HAPI_CMD%" projects enable
   Windows PowerShell：& $Hapi projects enable
-启用后每次上线都会同步项目名称和会话标题。手机点开会话时才从原设备读取聊天正文。文件操作和执行任务仍由 --workspace-root 授权。使用相同启动器执行 projects status 查看本机选择，projects disable 关闭同步。升级旧客户端后也需要首次确认。
+启用后，Runner 同步正式项目和会话标题。手机点开会话时从原设备读取聊天正文。使用相同启动器执行 projects status 查看本机选择，projects disable 关闭同步。
+
+Windows 启用同步后，手机可以浏览本机 Codex 正式项目的根目录及子目录，并在项目旁点「＋」创建会话。同一项目的多个根目录都可选。「新建项目会话」页的标题栏提供浏览目录和创建项目入口。在线时添加或移除项目，等待目录清单刷新即可生效。要额外开放目录，可以在启动时重复指定 --workspace-root "D:\Projects\MyProject"。关闭同步、清单为空或暂时读不到时，只使用手动指定的目录。没有任何授权目录时，Runner 可以在线，目录浏览和新建会话会显示暂无可用目录。自动授权也会校验工作树的 Git 仓库和生成目录。工作树生成位置在授权范围外时，可以使用普通会话，或手动开放所需目录。Mac 和 Linux 通过 --workspace-root 选择可操作的目录。
+
+Windows 1.2 已启用同步的用户直接更新客户端。新版 Runner 上线后自动使用原来选中的 Codex 数据目录和手动工作区。
 
 检查和安装更新
   ~/.local/bin/hapi-senmora update --check

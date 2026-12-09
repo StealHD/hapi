@@ -170,3 +170,26 @@ describe('MachineCache.refreshMachine activity merge', () => {
         expect((refreshed?.activeAt ?? 0) > (machine.activeAt ?? machine.createdAt)).toBe(true)
     })
 })
+
+describe('MachineCache workspace root policy', () => {
+    it('exposes an explicit empty restricted range on REST and machine updates', () => {
+        const { store, cache, broadcast } = createCache()
+        try {
+            seedMachine(store, { ...BASE_METADATA, workspaceRoots: [] })
+            expect(cache.refreshMachine('machine-1')?.metadata?.workspaceRoots).toBeUndefined()
+
+            const version = store.machines.getMachine('machine-1')!.metadataVersion
+            expect(store.machines.updateMachineMetadata('machine-1', {
+                ...BASE_METADATA, workspaceRoots: [], workspaceRootsRestricted: true
+            }, version, 'ns').result).toBe('success')
+            expect(cache.refreshMachine('machine-1')?.metadata).toMatchObject({
+                workspaceRoots: [], workspaceRootsRestricted: true
+            })
+            expect(broadcast.at(-1)).toMatchObject({
+                type: 'machine-updated', data: { metadata: { workspaceRoots: [], workspaceRootsRestricted: true } }
+            })
+        } finally {
+            store.close()
+        }
+    })
+})

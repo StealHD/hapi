@@ -29,10 +29,10 @@ describe('member project sync', () => {
         expect(projectHomeCandidates(dir, { CODEX_HOME: join(dir, 'custom') })).toEqual([join(dir, 'custom'), switched, fallback])
     })
 
-    it('requires local approval tied to both the member and the Hub and honors revocation', async () => {
+    it('reuses the 1.2 local preference for the same member and Hub and honors revocation', async () => {
         const dir = folder()
         vi.stubEnv('HAPI_HOME', dir)
-        vi.stubEnv('HAPI_SENMORA_CLIENT_TAG', 'client-v1.1.0')
+        vi.stubEnv('HAPI_SENMORA_CLIENT_TAG', 'client-v1.2.0')
         vi.stubEnv('HAPI_API_URL', 'https://hub.invalid')
         const token = 'fixture-member'
         expect(selectedProjectHome(token)).toBeNull()

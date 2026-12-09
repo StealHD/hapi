@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, realpath, symlink } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -35,6 +35,37 @@ describe('MachinePathPolicy', () => {
         expect(await policy.resolveForCheck(join(escape, 'missing'))).toBe(
             join(await realpath(outside), 'missing')
         )
+    })
+
+    it('uses live project roots and preserves overlapping manual grants', async () => {
+        const base = await mkdtemp(join(tmpdir(), 'hapi-project-policy-'))
+        const manual = join(base, 'manual')
+        const official = join(base, 'official')
+        const other = join(base, 'official-other')
+        await Promise.all([mkdir(manual), mkdir(official), mkdir(other)])
+        try {
+            let roots = [
+                { directory: manual, realPath: await realpath(manual) },
+                { directory: official, realPath: await realpath(official) },
+            ]
+            const policy = new MachinePathPolicy({ workspaceRoots: [manual], projectRoots: () => roots })
+            const projectOnly = new MachinePathPolicy({ projectRoots: () => roots })
+            expect(policy.rootsForMetadata()).toEqual([manual, official])
+            expect(await policy.allowsSpawn(official)).toBe(true)
+            expect(await policy.allowsBrowse(join(official, 'subdir'))).toBe(true)
+            expect(await policy.allowsSpawn(other)).toBe(false)
+
+            roots = []
+            expect(policy.rootsForMetadata()).toEqual([manual])
+            expect(await policy.allowsBrowse(official)).toBe(false)
+            expect(await policy.allowsSpawn(manual)).toBe(true)
+            expect(projectOnly.rootsForMetadata()).toEqual([])
+            expect(projectOnly.workspaceRootsRestricted).toBe(true)
+            expect(await projectOnly.allowsSpawn(manual)).toBe(false)
+            expect(await projectOnly.allowsBrowse(manual)).toBe(false)
+        } finally {
+            await rm(base, { recursive: true, force: true })
+        }
     })
 
     it('allows both browsing and spawning outside home without explicit roots', async () => {

@@ -5,7 +5,8 @@ import type { MachinePathsExistsResponse } from '@/types/api'
 export function useMachinePathsExists(
     api: ApiClient,
     machineId: string | null,
-    paths: string[]
+    paths: string[],
+    workspaceRoots?: readonly string[]
 ): {
     pathExistence: Record<string, boolean>
     outsideWorkspaceRoots: Set<string>
@@ -45,7 +46,7 @@ export function useMachinePathsExists(
         return () => {
             cancelled = true
         }
-    }, [api, machineId, paths])
+    }, [api, machineId, paths, workspaceRoots])
 
     const checkPathsExists = useCallback(async (pathsToCheck: string[]) => {
         if (!machineId || pathsToCheck.length === 0) {

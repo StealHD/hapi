@@ -30,8 +30,7 @@ export function collectQuickProjects(
             ? metadata.projectIndexHome === catalog.home
             : metadata.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop))) continue
         for (const project of catalog.projects) {
-            const root = project.roots.find(path => !isCodexWorktreePath(path))
-            if (root) addRoot(machine, root, project.name)
+            for (const root of project.roots) addRoot(machine, root, project.name)
         }
     }
     for (const group of groups) {
@@ -48,8 +47,6 @@ export function QuickProjectPicker(props: {
     isLoading: boolean
     pending: boolean
     onCreate: (target: QuickProjectTarget) => void
-    onAdvanced: () => void
-    onBrowse: () => void
 }) {
     const { t } = useTranslation()
     const [query, setQuery] = useState('')
@@ -63,7 +60,6 @@ export function QuickProjectPicker(props: {
         return [{ project, machineLabel }]
     }), [props.projects, props.machineLabelsById, normalizedQuery])
 
-    const navigationClass = 'min-h-11 rounded-lg px-3 text-sm font-medium text-[var(--app-link)] hover:bg-[var(--app-secondary-bg)] disabled:opacity-50'
     return (
         <section className="mx-auto w-full max-w-content space-y-3 p-3">
             <input
@@ -108,10 +104,6 @@ export function QuickProjectPicker(props: {
                     {t(props.isLoading ? 'misc.loading' : normalizedQuery ? 'newSession.quick.noMatches' : 'newSession.quick.empty')}
                 </p>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-1">
-                <button type="button" className={navigationClass} disabled={props.pending} onClick={props.onBrowse}>{t('newSession.quick.browse')}</button>
-                <button type="button" className={navigationClass} disabled={props.pending} onClick={props.onAdvanced}>{t('newSession.quick.advanced')}</button>
-            </div>
         </section>
     )
 }

@@ -55,6 +55,7 @@ describe('mergeMachineMetadata', () => {
             {
                 host: 'box',
                 capabilities: ['stop-runner'],
+                workspaceRootsRestricted: true,
                 supervisedRestart: true,
                 startedCliMtimeMs: 1,
                 installedCliMtimeMs: 2,

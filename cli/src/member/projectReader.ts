@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { CodexProjectRequestSchema, type CodexProjectHistory } from '@hapi/protocol/schemas'
+import { CodexProjectRequestSchema, type CodexDesktopPage, type CodexProjectHistory } from '@hapi/protocol/schemas'
 import { indexCodexProjects } from '@hapi/protocol'
+import { normalizeWindowsDriveRoot, type ProjectWorkspaceRoot } from '@/api/machinePathPolicy'
 import { ApiClient } from '@/api/api'
 import { readSettings } from '@/persistence'
 import { CodexAppServerClient } from '@/codex/codexAppServerClient'
@@ -12,7 +14,7 @@ import { nonUserDesktopIds } from '@/codex/shared/desktopSources'
 import { initializeSharedClient } from '@/codex/shared/launch'
 import { record, string } from '@/codex/shared/gateway'
 import { windowsSystemTool } from '@/utils/windowsSystemTools'
-import { projectHomeKey, selectedProjectHome } from './projectPreferences'
+import { projectHomeKey, selectedProjectHome, usesWindowsProjectWorkspace } from './projectPreferences'
 
 function executableCandidates(): string[] {
     const candidates = new Set<string>()
@@ -36,11 +38,37 @@ function executableCandidates(): string[] {
     return [...candidates]
 }
 
-let reader: { home: string; client: Promise<CodexAppServerClient> } | undefined
+type ProjectReader = {
+    home: string
+    token: string
+    client?: Promise<CodexAppServerClient>
+    catalog?: Promise<CodexDesktopPage['projects']>
+    workspaceRoots: ProjectWorkspaceRoot[]
+}
+
+let reader: ProjectReader | undefined
+
+function disconnectClient(current: ProjectReader) {
+    const client = current.client
+    current.client = undefined
+    if (client) void client.then(connected => connected.disconnect({ gracefulTimeoutMs: 1000 })).catch(() => {})
+}
+
 export function closeProjectReader() {
     const previous = reader
     reader = undefined
-    if (previous) void previous.client.then(client => client.disconnect({ gracefulTimeoutMs: 1000 })).catch(() => {})
+    if (previous) disconnectClient(previous)
+}
+
+function selectReader(token: string) {
+    const home = selectedProjectHome(token)
+    if (reader && (reader.home !== home || reader.token !== token)) closeProjectReader()
+    if (!home) return undefined
+    return reader ??= { home, token, workspaceRoots: [] }
+}
+
+function isCurrentReader(current: ProjectReader): boolean {
+    return reader === current && selectedProjectHome(current.token) === current.home
 }
 
 async function connect(home: string) {
@@ -77,20 +105,59 @@ export function projectMessages(turns: unknown[]): CodexProjectHistory['messages
 }
 
 const includeOfficialProject = async () => true
+async function resolveProjectWorkspaceRoots(projects: CodexDesktopPage['projects']): Promise<ProjectWorkspaceRoot[]> {
+    const directories = new Set(projects.flatMap(project => project.roots))
+    const roots = await Promise.all([...directories].map(async directory => {
+        // On Windows, "\folder" is relative to the current drive.
+        if (process.platform === 'win32' && !/^(?:[a-z]:[\\/]|[\\/]{2})/i.test(directory)) return null
+        try {
+            const realPath = normalizeWindowsDriveRoot(await realpath(directory))
+            return (await stat(realPath)).isDirectory() ? { directory, realPath } : null
+        } catch {
+            return null
+        }
+    }))
+    return roots.filter(root => root !== null)
+}
+
+function readCatalog(current: ProjectReader): Promise<CodexDesktopPage['projects']> {
+    if (current.catalog) return current.catalog
+    const client = current.client ??= connect(current.home)
+    // The heartbeat and the Hub index share the same in-flight catalog read.
+    current.catalog = (async () => {
+        const projects = await readDesktopProjects(await client, includeOfficialProject)
+        const roots = usesWindowsProjectWorkspace() ? await resolveProjectWorkspaceRoots(projects) : []
+        if (!isCurrentReader(current) || current.client !== client) throw new Error('Project source changed')
+        current.workspaceRoots = roots
+        return projects
+    })().catch(error => {
+        current.workspaceRoots = []
+        if (current.client === client) disconnectClient(current)
+        throw error
+    }).finally(() => { current.catalog = undefined })
+    return current.catalog
+}
+
+export function projectWorkspaceRoots(token: string): readonly ProjectWorkspaceRoot[] {
+    return selectReader(token)?.workspaceRoots ?? []
+}
+
+export async function refreshProjectWorkspaceRoots(token: string): Promise<void> {
+    const current = selectReader(token)
+    if (current) await readCatalog(current)
+}
+
 export async function projectRequest(raw: unknown, token: string) {
     const request = CodexProjectRequestSchema.parse(raw)
-    const home = selectedProjectHome(token)
-    if (!home) throw new Error('Project sync needs confirmation on this device.')
-    if (!reader || reader.home !== home) {
-        closeProjectReader()
-        reader = { home, client: connect(home) }
-    }
-    const current = reader
+    const current = selectReader(token)
+    if (!current) throw new Error('Project sync needs confirmation on this device.')
+    const { home } = current
     try {
-        const client = await current.client
         if (request.action === 'index') {
-            const page = await readProjectPage(client, home, request.cursor, includeOfficialProject)
-            if (selectedProjectHome(token) !== home) throw new Error('Project source changed')
+            const connection = current.client ??= connect(home)
+            const projects = await readCatalog(current)
+            const page = await readProjectPage(await connection, home, request.cursor, includeOfficialProject, projects)
+            if (!isCurrentReader(current)) throw new Error('Project source changed')
             return page
         }
         if (request.home !== projectHomeKey(home)) throw new Error('Project source changed')
@@ -99,10 +166,11 @@ export async function projectRequest(raw: unknown, token: string) {
         if (!meta?.codexDesktop?.projectIndex || meta.codexDesktop.home !== request.home || meta.codexSessionId !== request.threadId
             || meta.machineId !== (await readSettings()).machineId || meta.codexDesktop.missing
             || meta.conversationHistoryDiverged || meta.lifecycleState === 'archived') throw new Error('Project conversation unavailable')
+        const client = await (current.client ??= connect(home))
         const params = { threadId: request.threadId }
         const header = record(record(await client.request('thread/read', { ...params, includeTurns: false })).thread)
         const thread = desktopThread(header)
-        const projects = await readDesktopProjects(client, includeOfficialProject)
+        const projects = await readCatalog(current)
         if (!thread || thread.id !== request.threadId || !indexCodexProjects(projects)(thread.cwd, thread.projectId)
             || (header.threadSource == null && (await nonUserDesktopIds(home, [thread.id])).has(thread.id))) throw new Error('Conversation is outside the official projects')
         let turns: unknown[]
@@ -121,10 +189,10 @@ export async function projectRequest(raw: unknown, token: string) {
             turns = all.slice(start, end)
             nextCursor = start ? String(start) : null
         }
-        if (selectedProjectHome(token) !== home) throw new Error('Project source changed')
+        if (!isCurrentReader(current)) throw new Error('Project source changed')
         return { messages: projectMessages(turns), nextCursor } satisfies CodexProjectHistory
     } catch (error) {
-        if (reader === current) closeProjectReader()
+        if (reader === current && !current.catalog) disconnectClient(current)
         throw error
     }
 }

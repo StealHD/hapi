@@ -74,8 +74,8 @@ export async function readDesktopProjects(client: DesktopReader, allowed: (path:
 }
 
 export async function readProjectPage(client: DesktopReader, home: string, cursor: string | undefined,
-    allowed: (cwd: string) => Promise<boolean>): Promise<CodexDesktopPage> {
-    const projects = await readDesktopProjects(client, allowed)
+    allowed: (cwd: string) => Promise<boolean>, catalog?: CodexDesktopPage['projects']): Promise<CodexDesktopPage> {
+    const projects = catalog ?? await readDesktopProjects(client, allowed)
     const projectFor = indexCodexProjects(projects)
     const page = record(await client.request('thread/list', { cursor, limit: 100, archived: false, useStateDbOnly: true,
         sortKey: 'updated_at', sortDirection: 'desc', modelProviders: [] }))

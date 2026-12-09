@@ -31,6 +31,8 @@ export interface SpawnSessionOptions {
     resumeSessionAt?: string
     /** Runner-internal post-create containment revalidation. Never serialized. */
     validateDirectory?: (path: string) => Promise<boolean>
+    /** A project grant also scopes the repository and worktree destination. */
+    validateWorktreeDirectory?: (path: string) => Promise<boolean>
 }
 
 export type SpawnSessionResult =

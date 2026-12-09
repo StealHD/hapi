@@ -50,6 +50,25 @@ vi.mock('../modules/common/opencodeSessions', () => ({
     listLocalOpencodeSessionsWithMessagesByIds: vi.fn().mockResolvedValue([])
 }))
 
+const projectWorkspace = vi.hoisted(() => ({
+    enabled: vi.fn(() => false),
+    selectedHome: vi.fn((): string | null => null),
+    roots: vi.fn(),
+    refresh: vi.fn(),
+}))
+
+vi.mock('@/member/projectPreferences', async importOriginal => ({
+    ...await importOriginal<typeof import('@/member/projectPreferences')>(),
+    usesWindowsProjectWorkspace: projectWorkspace.enabled,
+    selectedProjectHome: projectWorkspace.selectedHome,
+}))
+
+vi.mock('@/member/projectReader', () => ({
+    projectWorkspaceRoots: projectWorkspace.roots,
+    refreshProjectWorkspaceRoots: projectWorkspace.refresh,
+    closeProjectReader: vi.fn(),
+}))
+
 import { ApiMachineClient, normalizeWindowsDriveRoot } from './apiMachine'
 import { registerLocalSessionSource } from '../modules/common/localSessions/registry'
 import { codexLocalSessionSource } from '../modules/common/localSessions/sources/codex'
@@ -831,6 +850,91 @@ describe('ApiMachineClient SpawnHappySession handler', () => {
             }))
         } finally {
             client.shutdown()
+        }
+    })
+
+    it('publishes and enforces the refreshed Windows workspace for path checks, browsing and spawn', async () => {
+        const manual = join(workspaceRoot, 'manual')
+        const official = join(workspaceRoot, 'official')
+        mkdirSync(manual)
+        mkdirSync(official)
+        vi.stubEnv('HAPI_SENMORA_CLIENT_TAG', 'client-v1.2.0')
+        vi.stubEnv('HAPI_HOME', workspaceRoot)
+        projectWorkspace.enabled.mockReturnValue(true)
+        projectWorkspace.selectedHome.mockReturnValue(workspaceRoot)
+        projectWorkspace.roots.mockReturnValue([])
+        projectWorkspace.refresh.mockImplementation(async () => {
+            projectWorkspace.roots.mockReturnValue([{ directory: official, realPath: realpathSync(official) }])
+        })
+        const machine = makeMachine('windows-projects')
+        machine.metadata = { host: 'StealGM', platform: 'win32', happyCliVersion: '0.37.3' }
+        const listeners = new Map<string, () => void>()
+        const socket = {
+            connected: true,
+            on: vi.fn((name: string, handler: () => void) => { listeners.set(name, handler) }),
+            emit: vi.fn(),
+            emitWithAck: vi.fn(async (event: string, body: { expectedVersion: number; metadata?: unknown; runnerState?: unknown }) => ({
+                result: 'success',
+                version: body.expectedVersion + 1,
+                ...(event === 'machine-update-metadata' ? { metadata: body.metadata } : { runnerState: body.runnerState }),
+            })),
+            close: vi.fn(),
+        }
+        ioMock.mockReturnValue(socket)
+        const client = new ApiMachineClient('cli-token', machine, [manual])
+        const spawnSession = vi.fn(async ({ directory, validateDirectory }: import('../modules/common/rpcTypes').SpawnSessionOptions) => {
+            expect(await validateDirectory?.(directory)).toBe(true)
+            return { type: 'success' as const, sessionId: 'session-1' }
+        })
+        client.setRPCHandlers({
+            spawnSession,
+            stopSession: vi.fn(async () => 'stopped' as const),
+            requestShutdown: vi.fn(),
+        })
+        const manager = (client as unknown as {
+            rpcHandlerManager: { handleRequest: (req: { method: string; params: string }) => Promise<string> }
+        }).rpcHandlerManager
+        const rpc = async (method: string, params: unknown) => JSON.parse(await manager.handleRequest({
+            method: machine.id + ':' + method, params: JSON.stringify(params),
+        }))
+
+        try {
+            expect(await callSpawnHappySession(client, machine.id, { directory: official })).toMatchObject({
+                type: 'error', code: 'outside_workspace_roots', childStarted: false,
+            })
+            client.connect()
+            listeners.get('connect')?.()
+            await vi.waitFor(() => expect(machine.metadata).toMatchObject({
+                workspaceRoots: [manual, official], workspaceRootsRestricted: true,
+            }))
+            expect(await rpc('path-exists', { paths: [manual, official] })).toEqual({
+                exists: { [manual]: true, [official]: true },
+            })
+            expect(await rpc('list-directory', { path: official })).toMatchObject({ success: true })
+            expect(await callSpawnHappySession(client, machine.id, { directory: official, agent: 'codex' })).toMatchObject({
+                type: 'success', sessionId: 'session-1',
+            })
+            expect(spawnSession).toHaveBeenCalledWith(expect.objectContaining({ directory: official }))
+
+            projectWorkspace.roots.mockReturnValue([])
+            const refreshMetadata = client as unknown as { syncWorkspaceMetadata: () => void }
+            refreshMetadata.syncWorkspaceMetadata()
+            await vi.waitFor(() => expect(machine.metadata?.workspaceRoots).toEqual([manual]))
+            expect(await rpc('list-directory', { path: official })).toMatchObject({ success: false })
+            expect(await callSpawnHappySession(client, machine.id, { directory: official, agent: 'codex' })).toMatchObject({
+                type: 'error', code: 'outside_workspace_roots',
+            })
+            expect(await rpc('path-exists', { paths: [manual, official] })).toMatchObject({
+                exists: { [manual]: true, [official]: false }, outsideWorkspaceRoots: [official],
+            })
+            expect(spawnSession).toHaveBeenCalledOnce()
+        } finally {
+            client.shutdown()
+            projectWorkspace.enabled.mockReturnValue(false)
+            projectWorkspace.selectedHome.mockReturnValue(null)
+            projectWorkspace.roots.mockReset()
+            projectWorkspace.refresh.mockReset()
+            vi.unstubAllEnvs()
         }
     })
 

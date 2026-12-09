@@ -57,11 +57,10 @@ describe('quick project creation', () => {
         expect(projects).toHaveLength(2)
         expect(projects.map(project => project.name)).toEqual(['Repo', 'Repo'])
         const onCreate = vi.fn()
-        const onAdvanced = vi.fn()
         render(
             <I18nProvider>
                 <QuickProjectPicker projects={projects} pending={false} attempts={{}} isLoading={false}
-                    machineLabelsById={{ mac: 'Jie', other: 'Laptop' }} onCreate={onCreate} onAdvanced={onAdvanced} onBrowse={vi.fn()} />
+                    machineLabelsById={{ mac: 'Jie', other: 'Laptop' }} onCreate={onCreate} />
             </I18nProvider>
         )
         expect(screen.getByRole('button', { name: /Repo Laptop/ })).toBeDisabled()
@@ -69,8 +68,39 @@ describe('quick project creation', () => {
         expect(screen.queryByRole('button', { name: /Repo Laptop/ })).toBeNull()
         fireEvent.click(screen.getByRole('button', { name: /Repo Jie/ }))
         expect(onCreate).toHaveBeenCalledWith(target)
-        fireEvent.click(screen.getByRole('button', { name: 'Advanced setup' }))
-        expect(onAdvanced).toHaveBeenCalledOnce()
+    })
+
+    it('shows both Windows roots and revokes their shortcuts when the effective scope becomes empty', () => {
+        const first = String.raw`D:\项目\Repo`
+        const second = String.raw`E:\Workspace\Repo`
+        const windows = makeMachine('StealGM')
+        windows.metadata = {
+            ...windows.metadata!,
+            platform: 'win32',
+            workspaceRootsRestricted: true,
+            workspaceRoots: [first, second],
+            codexProjects: { home, projects: [{ id: 'repo', name: 'Repo', roots: [first, second] }] },
+        }
+        const mac = makeMachine('mac')
+        const onCreate = vi.fn()
+        const renderPicker = () => (
+            <I18nProvider>
+                <QuickProjectPicker projects={collectQuickProjects([windows, mac], [])} pending={false} attempts={{}} isLoading={false}
+                    machineLabelsById={{ mac: 'Jie' }} onCreate={onCreate} />
+            </I18nProvider>
+        )
+        const { rerender } = render(renderPicker())
+        const windowsProjects = screen.getAllByRole('button', { name: /Repo StealGM/ })
+        expect(windowsProjects).toHaveLength(2)
+        expect(windowsProjects[0]).toBeEnabled()
+        fireEvent.click(windowsProjects[1])
+        expect(onCreate).toHaveBeenLastCalledWith({ machineId: 'StealGM', directory: second })
+
+        windows.metadata = { ...windows.metadata, workspaceRoots: [] }
+        rerender(renderPicker())
+        screen.getAllByRole('button', { name: /Repo StealGM/ }).forEach(button => expect(button).toBeDisabled())
+        expect(screen.getByRole('button', { name: /Repo Jie/ })).toBeEnabled()
+        expect(screen.getAllByText('No authorized directories')).toHaveLength(2)
     })
 
     it('creates exactly one fresh simple chat with Codex defaults and requires an existing folder', async () => {

@@ -1,8 +1,8 @@
 请帮我把本机 Codex 接入已有的 HAPI 服务。只安装本机用户级 HAPI Senmora 客户端，不装 Docker、不启动 Hub、不修改 VPS、系统 PATH、防火墙或安全策略。
 
 1. 阅读同目录 README.txt。若尚未下载，从 https://github.com/StealHD/hapi/releases/latest 选择匹配当前平台的 HAPI-Mac-Apple-Silicon.zip、HAPI-Linux-x86_64.zip 或 HAPI-Windows-x64.zip。核对该版本的 SHA256SUMS 和 ZIP 的 SHA-256，完整解压并核对包内 SHA256SUMS。检查本机 Codex 可用，保留现有模型、账号和 API 配置。
-2. 询问管理员给我的 HTTPS Hub 地址和我想开放的项目绝对路径。检查 /health。若已装新版，优先用固定启动器执行 update --check 和 update，跳到第 5 步。若装过手工旧版，核对同一 Hub，等我确认会话已结束再停止旧 Runner。不要覆盖未知配置或换绑服务器。
+2. 询问管理员给我的 HTTPS Hub 地址。macOS 和 Linux 还需要我确认要开放的项目绝对路径。检查 /health。若已装新版，优先用固定启动器执行 update --check 和 update，跳到第 5 步。若装过手工旧版，核对同一 Hub，等我确认会话已结束再停止旧 Runner。不要覆盖未知配置或换绑服务器。
 3. 用 README.txt 中对应系统的 install 命令安装，Windows 按当前终端选用 README.txt 中的 CMD 或 PowerShell 命令，之后只用安装后的固定启动器。执行 --version 和 auth status。若需要登录，把 auth login 的完整命令交给我，让我在自己的交互终端执行，等我确认再继续。不要让我把个人 Key 发到聊天中，禁止把 Key 写进命令、环境变量、链接或脚本。不要读取或展示配置文件、凭据及完整日志。
-4. 使用固定启动器执行 usage --json，丢弃标准输出并检查退出码，验证服务端接受个人 Key。失败时停止。确认项目目录存在，执行 runner start --workspace-root "我确认的项目绝对路径"。只开放我指定的项目目录。
-5. 使用固定启动器执行 projects status。把对应终端的 projects enable 命令交给我，由我在本机选择 Codex 数据目录并决定是否同步全部正式项目与会话标题、允许本账号按需读取聊天正文。等我确认后检查状态。可用 projects disable 关闭。
-6. 检查 runner status 和版本，给出以后启动、停止和更新的完整命令。提醒我在手机打开同一 Hub，使用同一把个人 Key 登录，确认电脑在线且可选择项目。不要代我发消息或触发模型任务。
+4. 使用固定启动器执行 usage --json，丢弃标准输出并检查退出码，验证服务端接受个人 Key。失败时停止。
+5. 使用固定启动器执行 projects status。同步未启用时，把对应终端的 projects enable 命令交给我，由我在本机选择 Codex 数据目录。启用后会同步正式项目与会话标题，允许本账号按需读取聊天正文。在 Windows 上，本账号也可以浏览正式项目目录和创建会话。需要关闭时运行 projects disable。
+6. Windows 启动使用 runner start。需要额外开放目录时，确认路径存在并加上 --workspace-root "我确认的项目绝对路径"。macOS 和 Linux 启动使用 runner start --workspace-root "我确认的项目绝对路径"。检查 runner status 和版本，给出以后启动、停止和更新的完整命令。提醒我在手机打开同一 Hub，使用同一把个人 Key 登录，确认电脑在线且可选择项目。不要代我发消息或触发模型任务。

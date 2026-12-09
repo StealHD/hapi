@@ -11,6 +11,7 @@ const file = () => join(process.env.HAPI_HOME!, 'project-sync.json')
 const identity = (token: string) => createHash('sha256').update(JSON.stringify([process.env.HAPI_API_URL, token])).digest('hex')
 export const projectHomeKey = (dir: string) => createHash('sha256').update(dir).digest('hex')
 export const memberClient = () => Boolean(process.env.HAPI_SENMORA_CLIENT_TAG && process.env.HAPI_HOME)
+export const usesWindowsProjectWorkspace = () => process.platform === 'win32' && memberClient()
 
 export function selectedProjectHome(token: string | undefined): string | null {
     if (!memberClient() || !token) return null
@@ -77,7 +78,10 @@ export async function configureProjects(args: string[], profileDir: string) {
         if (!isAbsolute(dir)) throw new Error('Choose an absolute Codex data directory.')
         if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error('Codex data directory not found. Open Codex or use projects enable --home with its data directory.')
         dir = realpathSync(resolve(dir))
-        console.log(`Hub: ${process.env.HAPI_API_URL}\nCodex: ${dir}\n将同步本机全部正式项目与会话标题。此 HAPI 账号可按需读取聊天正文。文件操作仍限于 Runner 已开放目录。`)
+        const workspaceNotice = usesWindowsProjectWorkspace()
+            ? '此 HAPI 账号也可浏览正式项目的根目录及子目录，并在其中启动会话。项目增删会自动更新目录权限。'
+            : '文件操作限于 Runner 已开放的目录。'
+        console.log(`Hub: ${process.env.HAPI_API_URL}\nCodex: ${dir}\n将同步本机全部正式项目与会话标题。此 HAPI 账号可按需读取聊天正文。${workspaceNotice}`)
         const answer = (await input.question('Enable project sync on this device? [y/N] ')).trim().toLowerCase()
         if (!['y', 'yes'].includes(answer)) { console.log('Cancelled.'); return }
         mkdirSync(profileDir, { recursive: true, mode: 0o700 })

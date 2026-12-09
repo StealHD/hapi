@@ -43,8 +43,11 @@ describe('member channel', () => {
         const start = ['runner', 'start-sync']
         const args = [...start, '--workspace-root', tmpdir(), '--workspace-root', process.cwd()]
         expect(restartArgs(args)).toEqual(args)
+        expect(restartArgs(args, 'win32')).toEqual(args)
+        expect(restartArgs(start, 'win32')).toEqual(start)
+        expect(() => restartArgs([...start, '--workspace-root'], 'win32')).toThrow()
         for (const argv of [start, ['hub', 'start'], [...start, '--foo', tmpdir()], [...start, '--workspace-root', '.']]) {
-            expect(() => restartArgs(argv)).toThrow()
+            expect(() => restartArgs(argv, 'darwin')).toThrow()
         }
     })
 })

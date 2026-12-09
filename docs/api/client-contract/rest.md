@@ -256,10 +256,14 @@ after the form-level query without requiring a duplicate client RPC.
 Availability checks executables and static runner configuration only; it does
 not execute the Agent or verify account/login state.
 
-Directory listing and spawning use the same workspace-root policy. With no
-`metadata.workspaceRoots`, paths are unrestricted beyond the runner account's
-filesystem permissions; `metadata.homeDir` is only a suggested starting location.
-Explicit roots restrict both operations, after canonical symlink resolution.
+Directory listing and spawning use the same workspace-root policy. Roots in
+`metadata.workspaceRoots` restrict both operations after resolving links on the
+runner. When `metadata.workspaceRootsRestricted` is true, an empty or missing
+root list denies all directories. Windows Senmora member runners use this
+setting and report the union of manually configured roots and locally synced
+Codex project roots. The runner publishes changes through machine updates.
+Legacy machines without the marker or roots allow paths available to the
+runner's OS account. `metadata.homeDir` suggests a starting location.
 Listings classify allowed directory symlinks as directories and omit links
 whose targets escape the configured roots. Dot-prefixed entries require
 `includeHidden: true`. Autocomplete clients can suggest known workspace roots

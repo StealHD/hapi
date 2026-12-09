@@ -936,6 +936,8 @@ export const MachineMetadataSchema = z.object({
     happyHomeDir: z.string().optional(),
     happyLibDir: z.string().optional(),
     workspaceRoots: z.array(z.string()).optional(),
+    /** When true, an empty workspace root list permits no directories. */
+    workspaceRootsRestricted: z.literal(true).optional(),
     /** Last complete desktop project list, independent of runner authorization roots. */
     codexProjects: CodexProjectCatalogSchema.optional(),
     projectIndexHome: CodexHomeKeySchema.nullable().optional(),

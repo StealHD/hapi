@@ -75,7 +75,7 @@ import {
 } from '../modules/common/codexSessions'
 import { listLocalPiSessionSummaries, listLocalPiSessionsWithMessagesByIds } from '../modules/common/piSessions'
 import { listLocalOpencodeSessionSummaries, listLocalOpencodeSessionsWithMessagesByIds } from '../modules/common/opencodeSessions'
-import { memberClient, projectHomeKey, selectedProjectHome } from '@/member/projectPreferences'
+import { memberClient, projectHomeKey, selectedProjectHome, usesWindowsProjectWorkspace } from '@/member/projectPreferences'
 import { desktopEnabled } from '@/codex/shared/desktopConfig'
 import { registerLocalSessionHandlers } from '../modules/common/localSessions/rpcHandlers'
 import { registerLocalSessionSource } from '../modules/common/localSessions/registry'
@@ -126,7 +126,7 @@ interface CursorChatStoreStatusRequest {
     homeDir?: string
 }
 
-function workspaceRootsEqual(left?: string[], right?: string[]): boolean {
+function workspaceRootsEqual(left?: readonly string[], right?: readonly string[]): boolean {
     const normalizedLeft = left ?? []
     const normalizedRight = right ?? []
     if (normalizedLeft.length !== normalizedRight.length) {
@@ -134,10 +134,6 @@ function workspaceRootsEqual(left?: string[], right?: string[]): boolean {
     }
 
     return normalizedLeft.every((value, index) => value === normalizedRight[index])
-}
-
-function formatWorkspaceRoots(paths?: string[]): string {
-    return paths?.length ? paths.join(', ') : '(none)'
 }
 
 /** Default number of consecutive connect failures before rotating to the next hub entry. */
@@ -194,14 +190,20 @@ export class ApiMachineClient {
     private readonly usageQueryService: UsageQueryService
 
     private readonly pathPolicy: MachinePathPolicy
+    private projectReader?: typeof import('@/member/projectReader')
+    private workspaceMetadataUpdate?: Promise<void>
+    private workspaceMetadataDirty = false
 
     constructor(
         private readonly token: string,
         private readonly machine: Machine,
-        private readonly workspaceRoots?: string[]
+        workspaceRoots?: string[]
     ) {
         this.pathPolicy = new MachinePathPolicy({
             workspaceRoots,
+            projectRoots: usesWindowsProjectWorkspace()
+                ? () => this.projectReader?.projectWorkspaceRoots(this.token) ?? []
+                : undefined,
         })
 
         this.rpcHandlerManager = new RpcHandlerManager({
@@ -567,8 +569,12 @@ export class ApiMachineClient {
         }
         if (memberClient()) {
             this.rpcHandlerManager.registerHandler(RPC_METHODS.CodexProjectIndex, async (raw: unknown) => {
-                const { projectRequest } = await import('@/member/projectReader')
-                return projectRequest(raw, this.token)
+                const reader = this.projectReader ??= await import('@/member/projectReader')
+                try {
+                    return await reader.projectRequest(raw, this.token)
+                } finally {
+                    if (this.pathPolicy.workspaceRootsRestricted) this.syncWorkspaceMetadata()
+                }
             })
         }
         if (desktopEnabled()) {
@@ -640,7 +646,7 @@ export class ApiMachineClient {
     }
 
     private async isLocalSessionWithinWorkspaceRoots(session: { cwd?: string | null }): Promise<boolean> {
-        if (!this.pathPolicy.hasWorkspaceRoots()) return true
+        if (!this.pathPolicy.isRestricted()) return true
         const cwd = session.cwd?.trim()
         if (!cwd) return false
         const resolvedCwd = await this.pathPolicy.resolveForCheck(cwd)
@@ -671,6 +677,9 @@ export class ApiMachineClient {
                 }
             }
 
+            const validateDirectory = (path: string) => this.pathPolicy.allowsSpawn(path)
+            const projectOnly = sessionType === 'worktree' && this.pathPolicy.workspaceRootsRestricted
+                && !this.pathPolicy.isWithinManualRoots(resolvedDirectory)
             const result = await spawnSession({
                 directory,
                 sessionId,
@@ -694,7 +703,8 @@ export class ApiMachineClient {
                 startingMode,
                 forkSession: forkSession === true,
                 resumeSessionAt: typeof resumeSessionAt === 'string' ? resumeSessionAt : undefined,
-                validateDirectory: async (path) => await this.pathPolicy.allowsSpawn(path),
+                validateDirectory,
+                ...(projectOnly ? { validateWorktreeDirectory: validateDirectory } : {}),
             })
 
             switch (result.type) {
@@ -708,6 +718,7 @@ export class ApiMachineClient {
                         errorMessage: result.errorMessage,
                         code: result.code,
                         agent: result.agent,
+                        ...(result.childStarted === false ? { childStarted: false } : {}),
                     }
             }
         })
@@ -873,33 +884,9 @@ export class ApiMachineClient {
                 logger.debug('[API MACHINE] Failed to update runner state on connect', error)
             })
 
-            const hubWorkspaceRoots = this.machine.metadata?.workspaceRoots
-            const desiredWorkspaceRoots = this.workspaceRoots
-            if (!workspaceRootsEqual(desiredWorkspaceRoots, hubWorkspaceRoots)) {
-                if (desiredWorkspaceRoots?.length) {
-                    console.log(`[HAPI] Syncing workspace roots to hub: ${formatWorkspaceRoots(desiredWorkspaceRoots)} (current hub value: ${formatWorkspaceRoots(hubWorkspaceRoots)})`)
-                } else {
-                    console.log(`[HAPI] Clearing workspace roots on hub (was: ${formatWorkspaceRoots(hubWorkspaceRoots)})`)
-                }
-                this.updateMachineMetadata((current) => {
-                    const base = current ?? this.machine.metadata
-                    if (!base) {
-                        return { workspaceRoots: desiredWorkspaceRoots } as MachineMetadata
-                    }
-                    if (desiredWorkspaceRoots?.length) {
-                        return { ...base, workspaceRoots: desiredWorkspaceRoots }
-                    }
-                    const { workspaceRoots: _workspaceRoots, ...rest } = base
-                    return rest as MachineMetadata
-                }).then(() => {
-                    console.log(`[HAPI] Workspace roots synced: ${formatWorkspaceRoots(this.machine.metadata?.workspaceRoots)}`)
-                }).catch((error) => {
-                    console.error('[HAPI] Failed to sync workspace roots:', error instanceof Error ? error.message : error)
-                })
-            } else if (desiredWorkspaceRoots?.length) {
-                console.log(`[HAPI] Workspace roots already up to date on hub: ${formatWorkspaceRoots(desiredWorkspaceRoots)}`)
-            }
-
+            // Permissions acquired on an earlier connection need a fresh catalog.
+            if (this.pathPolicy.workspaceRootsRestricted) this.projectReader?.closeProjectReader()
+            this.syncWorkspaceMetadata()
             this.startKeepAlive()
         })
 
@@ -965,17 +952,63 @@ export class ApiMachineClient {
         })
     }
 
+    private workspaceMetadata() {
+        const dir = memberClient() ? selectedProjectHome(this.token) : undefined
+        const roots = this.pathPolicy.rootsForMetadata()
+        return {
+            workspaceRoots: roots ? [...roots] : undefined,
+            workspaceRootsRestricted: this.pathPolicy.workspaceRootsRestricted,
+            ...(dir !== undefined ? { projectIndexHome: dir ? projectHomeKey(dir) : null } : {}),
+        }
+    }
+
+    private syncWorkspaceMetadata(): void {
+        const metadata = this.machine.metadata
+        if (!this.socket?.connected || !metadata) return
+        const desired = this.workspaceMetadata()
+        const homeChanged = 'projectIndexHome' in desired && desired.projectIndexHome !== metadata.projectIndexHome
+        if (homeChanged && !this.pathPolicy.workspaceRootsRestricted) {
+            this.projectReader?.closeProjectReader()
+        }
+        if (this.workspaceMetadataUpdate) {
+            this.workspaceMetadataDirty = true
+            return
+        }
+        if (!homeChanged && desired.workspaceRootsRestricted === metadata.workspaceRootsRestricted
+            && workspaceRootsEqual(desired.workspaceRoots, metadata.workspaceRoots)) return
+
+        // Recompute after a version conflict or a local preference change.
+        this.workspaceMetadataUpdate = this.updateMachineMetadata(current => ({
+            ...(current ?? metadata),
+            ...this.workspaceMetadata(),
+        })).catch(error => {
+            logger.debug('[API MACHINE] Workspace metadata sync failed', error)
+        }).finally(() => {
+            this.workspaceMetadataUpdate = undefined
+            if (this.workspaceMetadataDirty) {
+                this.workspaceMetadataDirty = false
+                this.syncWorkspaceMetadata()
+            }
+        })
+    }
+
+    private async refreshProjectWorkspace(): Promise<void> {
+        try {
+            const reader = this.projectReader ??= await import('@/member/projectReader')
+            if (this.socket?.connected) await reader.refreshProjectWorkspaceRoots(this.token)
+        } catch (error) {
+            logger.debug('[API MACHINE] Codex project workspace refresh failed', error)
+        } finally {
+            this.syncWorkspaceMetadata()
+        }
+    }
+
     private startKeepAlive(): void {
         this.stopKeepAlive()
         const emitAlive = () => {
-            if (memberClient() && this.machine.metadata) {
-                const dir = selectedProjectHome(this.token)
-                const projectIndexHome = dir ? projectHomeKey(dir) : null
-                if (this.machine.metadata.projectIndexHome !== projectIndexHome) {
-                    void import('@/member/projectReader').then(m => m.closeProjectReader())
-                    void this.updateMachineMetadata(current => ({ ...(current ?? this.machine.metadata!), projectIndexHome }))
-                        .catch(error => logger.debug('[API MACHINE] Project preference refresh failed', error))
-                }
+            if (memberClient()) {
+                this.syncWorkspaceMetadata()
+                if (this.pathPolicy.workspaceRootsRestricted) void this.refreshProjectWorkspace()
             }
             this.socket.emit('machine-alive', {
                 machineId: this.machine.id,
@@ -1077,6 +1110,7 @@ export class ApiMachineClient {
     shutdown(): void {
         this.stopKeepAlive()
         this.clearPrimaryEntryRetryTimer()
+        this.projectReader?.closeProjectReader()
         // The listener holds this client, and the socket is about to close.
         setAgyCatalogChangeListener(null)
         if (this.socket) {

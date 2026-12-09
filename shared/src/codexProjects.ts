@@ -1,4 +1,4 @@
-import type { CodexProjectCatalog } from './schemas'
+import type { CodexProjectCatalog, MachineMetadata } from './schemas'
 
 export type CodexProject = { id: string; name: string; root: string; position: number }
 
@@ -20,6 +20,16 @@ export function projectInWorkspace(path: string, roots: readonly string[]): bool
         const root = projectPathKey(value)
         return dir === root || dir.startsWith(root.endsWith('/') ? root : root + '/')
     })
+}
+
+/** Client-side directory eligibility. The runner also verifies the real path. */
+export function workspaceAllowsDirectory(
+    metadata: Pick<MachineMetadata, 'workspaceRoots' | 'workspaceRootsRestricted'> | null | undefined,
+    directory: string
+): boolean {
+    const roots = metadata?.workspaceRoots ?? []
+    if (roots.length === 0 && !metadata?.workspaceRootsRestricted) return true
+    return projectInWorkspace(directory, roots)
 }
 
 export function indexCodexProjects(projects: CodexProjectCatalog['projects']) {

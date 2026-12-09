@@ -722,7 +722,8 @@ export function NewSession(props: {
     const { pathExistence, outsideWorkspaceRoots, checkPathsExists } = useMachinePathsExists(
         props.api,
         machineId,
-        pathsToCheck
+        pathsToCheck,
+        selectedMachine?.metadata?.workspaceRoots
     )
 
     const verifiedPaths = useMemo(
@@ -1229,9 +1230,9 @@ export function NewSession(props: {
     ])
 
     const currentDirectoryExists = trimmedDirectory ? pathExistence[trimmedDirectory] : undefined
-    const directoryOutsideWorkspaceRoots = trimmedDirectory
-        ? outsideWorkspaceRoots.has(trimmedDirectory)
-        : false
+    const noAuthorizedRoots = selectedMachine?.metadata?.workspaceRootsRestricted
+        && !selectedMachine.metadata.workspaceRoots?.length
+    const directoryOutsideWorkspaceRoots = Boolean(trimmedDirectory && (noAuthorizedRoots || outsideWorkspaceRoots.has(trimmedDirectory)))
     const needsDirectoryCreationWarning = !directoryOutsideWorkspaceRoots
         && sessionType === 'simple'
         && trimmedDirectory !== ''
@@ -1241,7 +1242,7 @@ export function NewSession(props: {
         && trimmedDirectory !== ''
         && currentDirectoryExists === false
     const directoryStatusMessage = directoryOutsideWorkspaceRoots
-        ? t('newSession.directoryOutsideWorkspaceRoots')
+        ? t(noAuthorizedRoots ? 'browse.noAuthorizedRootTitle' : 'newSession.directoryOutsideWorkspaceRoots')
         : missingWorktreeDirectory
         ? t('session.directoryMissingWorktree')
         : needsDirectoryCreationWarning

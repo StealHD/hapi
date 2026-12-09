@@ -1,8 +1,9 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const fake = vi.hoisted(() => ({ native: vi.fn(), session: vi.fn(), home: vi.fn() }))
+const fake = vi.hoisted(() => ({ native: vi.fn(), session: vi.fn(), home: vi.fn(), managedWorkspace: vi.fn() }))
 vi.mock('@/codex/codexAppServerClient', () => ({
     CodexAppServerClient: class {
         request = fake.native
@@ -16,10 +17,10 @@ vi.mock('@/persistence', async importOriginal => ({
     ...await importOriginal<typeof import('@/persistence')>(), readSettings: async () => ({ machineId: 'pc' })
 }))
 vi.mock('./projectPreferences', async importOriginal => ({
-    ...await importOriginal<typeof import('./projectPreferences')>(), selectedProjectHome: fake.home
+    ...await importOriginal<typeof import('./projectPreferences')>(), selectedProjectHome: fake.home, usesWindowsProjectWorkspace: fake.managedWorkspace
 }))
 
-import { closeProjectReader, projectRequest } from './projectReader'
+import { closeProjectReader, projectRequest, projectWorkspaceRoots, refreshProjectWorkspaceRoots } from './projectReader'
 import { projectHomeKey } from './projectPreferences'
 
 const dir = join(tmpdir(), 'hapi-synthetic-codex')
@@ -34,6 +35,7 @@ beforeEach(() => {
     closeProjectReader()
     vi.clearAllMocks()
     fake.home.mockReturnValue(dir)
+    fake.managedWorkspace.mockReturnValue(false)
     fake.session.mockResolvedValue({ metadata: { machineId: 'pc', codexSessionId: threadId, codexDesktop: { projectIndex: true, home } } })
     fake.native.mockImplementation(async (method: string, args: { cursor?: string }) => {
         if (method === 'project/list') return { data: [{ id: 'official', name: 'Official', roots: [{ path: project }] }] }
@@ -63,4 +65,79 @@ it('checks the selected source and original machine before asking Codex for a co
     fake.session.mockResolvedValue({ metadata: { machineId: 'different', codexSessionId: threadId, codexDesktop: { projectIndex: true, home } } })
     await expect(projectRequest(request, 'fixture')).rejects.toThrow('unavailable')
     expect(fake.native.mock.calls.map(call => call[0])).not.toContain('thread/read')
+})
+
+afterEach(closeProjectReader)
+
+it('shares a complete catalog and updates all existing formal roots as projects change', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'hapi-project-roots-'))
+    const first = join(base, '项目一')
+    const second = join(base, 'second')
+    const third = join(base, 'third')
+    const file = join(base, 'file')
+    await Promise.all([mkdir(first), mkdir(second), mkdir(third), writeFile(file, '')])
+    fake.managedWorkspace.mockReturnValue(true)
+    let projects = [{ id: 'official', name: 'Official', roots: [first, second, file, join(base, 'missing')].map(path => ({ path })) }]
+    fake.native.mockImplementation(async (method: string) => {
+        if (method === 'thread/list') return { data: [header] }
+        if (method === 'project/list') return { data: projects }
+        throw new Error('Unexpected native method: ' + method)
+    })
+
+    try {
+        await Promise.all([refreshProjectWorkspaceRoots('fixture'), projectRequest({ action: 'index' }, 'fixture')])
+        expect(fake.native.mock.calls.filter(([method, params]) => method === 'project/list' && params.limit === 100)).toHaveLength(1)
+        expect(projectWorkspaceRoots('fixture')).toEqual([
+            { directory: first, realPath: await realpath(first) },
+            { directory: second, realPath: await realpath(second) },
+        ])
+
+        projects = [{ id: 'updated', name: 'Updated', roots: [{ path: third }] }]
+        await refreshProjectWorkspaceRoots('fixture')
+        expect(projectWorkspaceRoots('fixture').map(root => root.directory)).toEqual([third])
+
+        const readPage = fake.native.getMockImplementation()!
+        fake.native.mockImplementation(async (method: string, params: { cursor?: string }) => {
+            if (params.cursor) throw new Error('catalog unavailable')
+            return { ...await readPage(method, params), nextCursor: 'next-page' }
+        })
+        await expect(refreshProjectWorkspaceRoots('fixture')).rejects.toThrow('catalog unavailable')
+        expect(projectWorkspaceRoots('fixture')).toEqual([])
+
+        fake.native.mockImplementation(readPage)
+        await refreshProjectWorkspaceRoots('fixture')
+        expect(projectWorkspaceRoots('fixture').map(root => root.directory)).toEqual([third])
+        projects = []
+        await refreshProjectWorkspaceRoots('fixture')
+        expect(projectWorkspaceRoots('fixture')).toEqual([])
+    } finally {
+        await rm(base, { recursive: true, force: true })
+    }
+})
+
+it('revokes the old source immediately and discards an in-flight catalog after consent changes', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'hapi-project-source-'))
+    const official = { id: 'same', name: 'Project', roots: [{ path: base }] }
+    const page = { data: [official] }
+    fake.managedWorkspace.mockReturnValue(true)
+    fake.native.mockResolvedValue(page)
+    try {
+        await refreshProjectWorkspaceRoots('fixture')
+        expect(projectWorkspaceRoots('fixture')).toHaveLength(1)
+
+        let completeCatalog!: (value: typeof page) => void
+        fake.native.mockImplementationOnce(() => new Promise(resolve => { completeCatalog = resolve }))
+        const pending = refreshProjectWorkspaceRoots('fixture')
+        const rejected = expect(pending).rejects.toThrow('source changed')
+        await vi.waitFor(() => expect(completeCatalog).toBeTypeOf('function'))
+        fake.home.mockReturnValue(null)
+        expect(projectWorkspaceRoots('fixture')).toEqual([])
+        fake.home.mockReturnValue(dir)
+        expect(projectWorkspaceRoots('fixture')).toEqual([])
+        completeCatalog(page)
+        await rejected
+        expect(projectWorkspaceRoots('fixture')).toEqual([])
+    } finally {
+        await rm(base, { recursive: true, force: true })
+    }
 })

@@ -1,6 +1,7 @@
 import { accountStorage } from '@/lib/accountStorage'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { projectInWorkspace, projectPathKey } from '@hapi/protocol'
 import type { ApiClient } from '@/api/client'
 import type { Machine, MachineDirectoryEntry } from '@/types/api'
 import { queryKeys } from '@/lib/query-keys'
@@ -92,7 +93,8 @@ function getPathSeparator(path: string): '/' | '\\' {
 }
 
 function normalizePathForComparison(path: string): string {
-    const normalized = path.replace(/[\\/]+/g, '/')
+    const unc = /^[\\/]{2}[^\\/]/.test(path)
+    const normalized = (unc ? '/' : '') + path.replace(/[\\/]+/g, '/')
     if (/^[A-Za-z]:\/$/.test(normalized) || normalized === '/') {
         return normalized
     }
@@ -126,12 +128,6 @@ function parentPath(path: string): string {
     const parent = idx <= 0 ? '/' : normalizedPath.slice(0, idx)
     const resolvedParent = /^[A-Za-z]:$/.test(parent) ? `${parent}/` : parent
     return denormalizePath(resolvedParent, path)
-}
-
-function isPathWithin(candidate: string, root: string): boolean {
-    const c = normalizePathForComparison(candidate)
-    const r = normalizePathForComparison(root)
-    return c === r || c.startsWith(r.endsWith('/') ? r : `${r}/`)
 }
 
 function buildBreadcrumbs(currentPath: string, root: string): { label: string; path: string }[] {
@@ -181,9 +177,14 @@ export function WorkspaceBrowser(props: {
     const queryClient = useQueryClient()
 
     const [machineId, setMachineId] = useState<string | null>(initialMachineId ?? null)
-    const [selectedRoot, setSelectedRoot] = useState<string | null>(null)
-    const [currentPath, setCurrentPath] = useState<string | null>(null)
-    const [entries, setEntries] = useState<MachineDirectoryEntry[]>([])
+    const [rootSelection, setRootSelection] = useState<{ machineId: string; root: string } | null>(null)
+    const [listing, setListing] = useState<{
+        machineId: string
+        root: string
+        path: string
+        entries: MachineDirectoryEntry[]
+    } | null>(null)
+    const directoryRequest = useRef(0)
     const [isLoading, setIsLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
     const [showHidden, setShowHidden] = useState<boolean>(readShowHidden)
@@ -218,15 +219,24 @@ export function WorkspaceBrowser(props: {
         [selectedMachine?.metadata?.workspaceRoots]
     )
 
+    const selectedRoot = rootSelection && rootSelection.machineId === machineId && workspaceRoots.includes(rootSelection.root)
+        ? rootSelection.root
+        : workspaceRoots[0] ?? null
+    // A response from a removed root or another machine cannot restore its listing.
+    const currentListing = listing && listing.machineId === machineId && listing.root === selectedRoot ? listing : null
+    const currentPath = currentListing?.path ?? null
+    const entries = currentListing?.entries
+
     const loadDirectory = useCallback(async (path: string, includeHiddenOverride?: boolean) => {
-        if (!machineId) return
+        if (!machineId || !selectedRoot || !projectInWorkspace(path, [selectedRoot])) return
+        const request = ++directoryRequest.current
         setIsLoading(true)
         setError(null)
         try {
             const result = await api.listMachineDirectory(machineId, path, { includeHidden: includeHiddenOverride ?? showHidden })
+            if (request !== directoryRequest.current) return
             if (result.success && result.entries) {
-                setEntries(result.entries)
-                setCurrentPath(path)
+                setListing({ machineId, root: selectedRoot, path, entries: result.entries })
             } else {
                 setError(result.error ?? 'Failed to list directory')
                 // CLI may have just pushed new metadata (e.g. workspaceRoots)
@@ -235,37 +245,17 @@ export function WorkspaceBrowser(props: {
                 void queryClient.invalidateQueries({ queryKey: queryKeys.machines })
             }
         } catch (e) {
+            if (request !== directoryRequest.current) return
             setError(e instanceof Error ? e.message : 'Failed to list directory')
             void queryClient.invalidateQueries({ queryKey: queryKeys.machines })
         } finally {
-            setIsLoading(false)
+            if (request === directoryRequest.current) setIsLoading(false)
         }
-    }, [api, machineId, queryClient, showHidden])
+    }, [api, machineId, selectedRoot, queryClient, showHidden])
 
     useEffect(() => {
-        if (workspaceRoots.length === 0) {
-            if (selectedRoot !== null) setSelectedRoot(null)
-            return
-        }
-        if (selectedRoot && workspaceRoots.includes(selectedRoot)) return
-        setSelectedRoot(workspaceRoots[0] ?? null)
-    }, [workspaceRoots, selectedRoot])
-
-    // Auto-load selected root when a machine/root is selected
-    useEffect(() => {
-        if (!machineId || !selectedRoot) return
-        if (currentPath && isPathWithin(currentPath, selectedRoot)) return
-        void loadDirectory(selectedRoot)
-    }, [machineId, selectedRoot, currentPath, loadDirectory])
-
-    // 切换机器时才重置浏览状态；workspaceRoots 的刷新由上面的 effect
-    // 只做 root 有效性校正，避免 metadata 更新时清空用户当前浏览位置。
-    useEffect(() => {
-        setSelectedRoot(workspaceRoots[0] ?? null)
-        setCurrentPath(null)
-        setEntries([])
-        setError(null)
-    }, [machineId])
+        if (selectedRoot && !currentPath) void loadDirectory(selectedRoot)
+    }, [selectedRoot, currentPath, loadDirectory])
 
     const handleEntryClick = useCallback((entry: MachineDirectoryEntry) => {
         if (entry.type !== 'directory' || !currentPath) return
@@ -274,9 +264,9 @@ export function WorkspaceBrowser(props: {
 
     const handleGoUp = useCallback(() => {
         if (!currentPath || !selectedRoot) return
-        if (normalizePathForComparison(currentPath) === normalizePathForComparison(selectedRoot)) return
+        if (projectPathKey(currentPath) === projectPathKey(selectedRoot)) return
         const parent = parentPath(currentPath)
-        if (!isPathWithin(parent, selectedRoot)) return
+        if (!projectInWorkspace(parent, [selectedRoot])) return
         void loadDirectory(parent)
     }, [currentPath, selectedRoot, loadDirectory])
 
@@ -304,8 +294,8 @@ export function WorkspaceBrowser(props: {
         return buildBreadcrumbs(currentPath, selectedRoot)
     }, [currentPath, selectedRoot])
 
-    const directories = useMemo(() => entries.filter(e => e.type === 'directory'), [entries])
-    const atRoot = !!(currentPath && selectedRoot && normalizePathForComparison(currentPath) === normalizePathForComparison(selectedRoot))
+    const directories = useMemo(() => entries?.filter(e => e.type === 'directory') ?? [], [entries])
+    const atRoot = !!(currentPath && selectedRoot && projectPathKey(currentPath) === projectPathKey(selectedRoot))
 
     const machineSelector = (
         <div className="flex items-center gap-2">
@@ -342,21 +332,26 @@ export function WorkspaceBrowser(props: {
         )
     }
 
-    // Selected machine hasn't reported workspace roots — show an info state.
-    // Browsing is opt-in, triggered by `--workspace-root`.
     if (selectedMachine && workspaceRoots.length === 0) {
+        const restricted = selectedMachine.metadata?.workspaceRootsRestricted
         return (
             <div className="flex flex-col h-full">
                 <div className="px-3 py-2 border-b border-[var(--app-divider)]">{machineSelector}</div>
                 <div className="flex-1 flex flex-col items-center justify-center gap-3 px-6 text-center">
-                    <div className="text-sm text-[var(--app-fg)] font-medium">{t('browse.noRootTitle')}</div>
-                    <div className="max-w-md text-sm text-[var(--app-hint)]">{t('browse.noRootHint')}</div>
-                    <code className="px-3 py-1.5 text-xs rounded bg-[var(--app-subtle-bg)] text-[var(--app-fg)]">
-                        hapi runner start --workspace-root /path/a --workspace-root /path/b
-                    </code>
-                    <div className="text-xs text-[var(--app-hint)] mt-2">
-                        {t('browse.noRootFooter')}
+                    <div className="text-sm text-[var(--app-fg)] font-medium">
+                        {t(restricted ? 'browse.noAuthorizedRootTitle' : 'browse.noRootTitle')}
                     </div>
+                    <div className="max-w-md text-sm text-[var(--app-hint)]">
+                        {t(restricted ? 'browse.noAuthorizedRootHint' : 'browse.noRootHint')}
+                    </div>
+                    {!restricted && (
+                        <>
+                            <code className="px-3 py-1.5 text-xs rounded bg-[var(--app-subtle-bg)] text-[var(--app-fg)]">
+                                hapi runner start --workspace-root /path/a --workspace-root /path/b
+                            </code>
+                            <div className="text-xs text-[var(--app-hint)] mt-2">{t('browse.noRootFooter')}</div>
+                        </>
+                    )}
                 </div>
             </div>
         )
@@ -371,7 +366,7 @@ export function WorkspaceBrowser(props: {
                     <div className="mt-2">
                         <SelectControl
                             value={selectedRoot ?? ''}
-                            onChange={(e) => setSelectedRoot(e.target.value || null)}
+                            onChange={(e) => setRootSelection(machineId && e.target.value ? { machineId, root: e.target.value } : null)}
                             className="bg-transparent text-xs text-[var(--app-hint)] outline-none"
                         >
                             {workspaceRoots.map((root) => (
@@ -440,7 +435,7 @@ export function WorkspaceBrowser(props: {
             )}
 
             <div className="flex-1 app-scroll-y">
-                {isLoading && entries.length === 0 ? (
+                {isLoading && !entries?.length ? (
                     <div className="flex items-center justify-center py-8 text-sm text-[var(--app-hint)]">{t('loading')}</div>
                 ) : directories.length === 0 ? (
                     <div className="flex items-center justify-center py-8 text-sm text-[var(--app-hint)]">{t('browse.empty')}</div>

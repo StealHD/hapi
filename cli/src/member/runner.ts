@@ -30,10 +30,10 @@ function stateFile(home: string): State | undefined {
     }
 }
 
-export function restartArgs(argv: string[]): string[] {
+export function restartArgs(argv: string[], platform = process.platform): string[] {
     const [command, mode, ...args] = argv
     const invalid = new Error('Cannot safely restore workspace roots. Stop the Runner manually before updating.')
-    if (command !== 'runner' || mode !== 'start-sync' || !args.length || args.length % 2) throw invalid
+    if (command !== 'runner' || mode !== 'start-sync' || (!args.length && platform !== 'win32') || args.length % 2) throw invalid
     for (let i = 0; i < args.length; i += 2) {
         if (args[i] !== '--workspace-root' || !isAbsolute(args[i + 1]) || !statSync(args[i + 1]).isDirectory()) {
             throw invalid

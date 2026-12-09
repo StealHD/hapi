@@ -16,7 +16,7 @@ export type WorktreeInfo = {
 
 type WorktreeResult =
   | { ok: true; info: WorktreeInfo }
-  | { ok: false; error: string };
+  | { ok: false; error: string; code?: 'outside_workspace_roots' };
 
 export type RemoveWorktreeResult =
   | { ok: true }
@@ -101,8 +101,14 @@ async function branchExists(repoRoot: string, branch: string): Promise<boolean> 
 export async function createWorktree(options: {
   basePath: string;
   nameHint?: string;
+  validateDirectory?: (path: string) => Promise<boolean>;
 }): Promise<WorktreeResult> {
-  const { basePath, nameHint } = options;
+  const { basePath, nameHint, validateDirectory } = options;
+  const outsideScope = {
+    ok: false,
+    error: 'The Git repository and worktree destination must be inside authorized workspace roots',
+    code: 'outside_workspace_roots',
+  } as const;
   let repoRoot: string;
 
   try {
@@ -118,6 +124,9 @@ export async function createWorktree(options: {
   const repoParent = dirname(repoRoot);
   const repoName = basename(repoRoot);
   const repoWorktreesRoot = join(repoParent, `${repoName}-worktrees`);
+  if (validateDirectory && (!await validateDirectory(repoRoot) || !await validateDirectory(repoWorktreesRoot))) {
+    return outsideScope;
+  }
   await mkdir(repoWorktreesRoot, { recursive: true });
 
   const baseName = normalizeNameHint(nameHint) ?? makeDefaultBaseName();
@@ -133,6 +142,10 @@ export async function createWorktree(options: {
 
     if (await branchExists(repoRoot, branch)) {
       continue;
+    }
+
+    if (validateDirectory && (!await validateDirectory(repoRoot) || !await validateDirectory(worktreePath))) {
+      return outsideScope;
     }
 
     try {

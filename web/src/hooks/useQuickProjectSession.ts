@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { projectInWorkspace, projectPathKey } from '@hapi/protocol'
+import { projectPathKey, workspaceAllowsDirectory } from '@hapi/protocol'
 import { ApiError, apiErrorMessage, type ApiClient } from '@/api/client'
 import { codexModelAdvertisesFastTier } from '@/components/AssistantChat/codexFastMode'
 import {
@@ -26,10 +26,12 @@ export function getQuickProjectKey({ machineId, directory }: QuickProjectTarget)
 export function quickProjectUnavailable(
     machine: Machine | undefined,
     directory: string
-): 'newSession.quick.offline' | 'newSession.directoryOutsideWorkspaceRoots' | null {
+): 'newSession.quick.offline' | 'browse.noAuthorizedRootTitle' | 'newSession.directoryOutsideWorkspaceRoots' | null {
     if (!machine?.active) return 'newSession.quick.offline'
-    const roots = machine.metadata?.workspaceRoots
-    if (roots?.length && !projectInWorkspace(directory, roots)) return 'newSession.directoryOutsideWorkspaceRoots'
+    if (machine.metadata?.workspaceRootsRestricted && !machine.metadata.workspaceRoots?.length) {
+        return 'browse.noAuthorizedRootTitle'
+    }
+    if (!workspaceAllowsDirectory(machine.metadata, directory)) return 'newSession.directoryOutsideWorkspaceRoots'
     return null
 }
 

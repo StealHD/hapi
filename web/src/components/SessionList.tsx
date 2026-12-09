@@ -128,7 +128,7 @@ import {
 import {
     compareDescWithKeyTiebreak,
     compareSessionsByOrderKeyDesc,
-    projectInWorkspace
+    workspaceAllowsDirectory
 } from '@hapi/protocol'
 import { createSessionComparator, getSessionSortKey } from '@/lib/sessionListOrder'
 import { classifySessionAttention, sessionIsUnread } from '@/lib/sessionAttention'
@@ -3079,8 +3079,7 @@ export function SessionList(props: {
     const getNewSessionInGroup = (group: SessionGroup) => {
         if (!onNewSessionInDirectory || group.directory === 'Other') return undefined
         const machine = group.machineId ? machinesById[group.machineId] : undefined
-        const roots = machine?.metadata?.workspaceRoots
-        if (machine?.active === false || (roots?.length && !projectInWorkspace(group.directory, roots))) return undefined
+        if (machine?.active === false || !workspaceAllowsDirectory(machine?.metadata, group.directory)) return undefined
         return () => onNewSessionInDirectory({ machineId: group.machineId, directory: group.directory })
     }
 
