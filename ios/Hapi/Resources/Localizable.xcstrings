@@ -737,6 +737,16 @@
         }
       }
     },
+    "This conversation is controlled on the Mac." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此会话由 Mac 控制。"
+          }
+        }
+      }
+    },
     "This device could not create the passkey: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -12625,6 +12635,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "推荐"
+          }
+        }
+      }
+    },
+    "Reconnect to this desktop session before changing settings." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新连接此桌面会话后再修改设置。"
           }
         }
       }

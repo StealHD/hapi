@@ -226,7 +226,7 @@ describe('cursor auto-bridge reconcile on session-ready', () => {
                 sawForwardEnableForA = true
             }
             if (!applyFinished && enabled && sessionId === sessionB.id) {
-                throw new Error('forward fanout B failed')
+                return { error: 'forward fanout B failed' }
             }
             if (
                 !applyFinished
@@ -234,7 +234,7 @@ describe('cursor auto-bridge reconcile on session-ready', () => {
                 && !enabled
                 && sessionId === sessionA.id
             ) {
-                throw new Error('rollback fanout A failed')
+                return { applied: { autoBridgeTransientModelErrors: true } }
             }
             return { applied: config }
         }

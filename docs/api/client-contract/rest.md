@@ -177,6 +177,13 @@ ownership mode. `/switch` returns HTTP 409 with
 `code: 'control_mode_not_applicable'`; do not offer takeover. The remote-only
 Codex configuration restrictions above do not apply to these sessions.
 
+For a desktop thread in browse mode, selecting a setting may resume that same
+thread. Opening history uses `POST /api/sessions/:id/desktop/open` to keep the
+foreground view current. Desktop permission changes require a connected
+Runner and confirmation from Codex. If the native permission has changed since
+an explicit selection, the first immediate send returns
+`409 desktop_permission_changed` and leaves the draft with the client.
+
 Shared `/clear` has no global `supersededBySessionId` change; clients other than
 the caller stay on the original thread. Fork may return an already-bound shared
 child; the hub must not spawn a second engine. Use advertised history

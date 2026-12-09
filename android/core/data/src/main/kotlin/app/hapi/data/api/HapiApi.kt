@@ -559,6 +559,10 @@ class HapiApi internal constructor(
     override suspend fun clearConversation(sessionId: String): ResumeSessionResponse =
         request("POST", url("api", "sessions", sessionId, "clear").build(), EMPTY_JSON)
 
+    override suspend fun watchCodexDesktop(sessionId: String) {
+        request<Unit>("POST", url("api", "sessions", sessionId, "desktop", "open").build(), EMPTY_JSON)
+    }
+
     /** CLI validates the proposal, switches to Default, then queues implementation. */
     override suspend fun implementCodexPlan(sessionId: String, planId: String) {
         request<Unit>(
@@ -785,7 +789,7 @@ class HapiApi internal constructor(
     }
 
     /** `POST /api/sessions/:id/collaboration-mode` (codex) — `'default' | 'plan'`. */
-    suspend fun setCollaborationMode(sessionId: String, mode: String) {
+    override suspend fun setCollaborationMode(sessionId: String, mode: String) {
         request<Unit>(
             "POST",
             url("api", "sessions", sessionId, "collaboration-mode").build(),

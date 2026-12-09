@@ -1017,16 +1017,22 @@ struct ChatInteractorTests {
         await harness.performer.gate("POST", pathSuffix: "/collaboration-mode")
         defer { Task { await harness.performer.openGates() } }
         interactor.setCollaborationMode(.plan)
-        #expect(interactor.config.collaborationMode == .plan)
+        #expect(interactor.config.collaborationMode == nil)
         #expect(interactor.config.permissionMode == .default)
         #expect(interactor.configOpPending)
         interactor.setCollaborationMode(.default)
         interactor.setModel("other")
         #expect(await eventually { await harness.performer.count("POST", pathSuffix: "/collaboration-mode") == 1 })
         #expect(await harness.performer.count("POST", pathSuffix: "/model") == 0)
+        var confirmed = chatDetail(flavor: "codex")
+        confirmed.collaborationMode = .plan
+        try await harness.serveDetail(confirmed)
         await harness.performer.openGates()
         #expect(await eventually { !interactor.configOpPending })
+        #expect(interactor.config.collaborationMode == .plan)
         interactor.setCollaborationMode(.plan)
+        confirmed.collaborationMode = .default
+        try await harness.serveDetail(confirmed)
         interactor.setCollaborationMode(.default)
         #expect(await eventually { !interactor.configOpPending })
         #expect(await harness.performer.bodies("POST", pathSuffix: "/collaboration-mode") == [#"{"mode":"plan"}"#, #"{"mode":"default"}"#])
@@ -1070,13 +1076,13 @@ struct ChatInteractorTests {
         let harness = try await ChatInteractionHarness(detail: chatDetail(flavor: "codex"), activate: false)
         await harness.performer.script("POST", "/api/sessions/sess-1/collaboration-mode", status: 409, json: #"{"error":"Config rejected"}"#)
         harness.interactor.setCollaborationMode(.plan)
-        #expect(harness.interactor.config.collaborationMode == .plan)
+        #expect(harness.interactor.config.collaborationMode == nil)
         #expect(await eventually { !harness.interactor.configOpPending })
         #expect(harness.interactor.config.collaborationMode == nil)
         #expect(harness.events.contains { if case .notice = $0 { return true }; return false })
     }
 
-    @Test func permissionModeSwitchAppliesOptimisticallyAndRollsBackToServerTruthOnError() async throws {
+    @Test func permissionModeSwitchKeepsLastConfirmedValueOnError() async throws {
         let harness = try await ChatInteractionHarness(detail: chatDetail(permissionMode: .default))
         await harness.performer.script(
             "POST", "/api/sessions/sess-1/permission-mode",
@@ -1084,10 +1090,9 @@ struct ChatInteractorTests {
         )
 
         harness.interactor.setPermissionMode(.acceptEdits)
-        // Optimistic flip is visible synchronously in the detail cache.
-        #expect(harness.store.detail(for: chatSessionID)?.permissionMode == .acceptEdits)
+        #expect(harness.store.detail(for: chatSessionID)?.permissionMode == .default)
 
-        // Rollback = reload server truth (served detail carries `default`).
+        // The failed request leaves the last confirmed permission visible.
         #expect(await eventually {
             harness.store.detail(for: chatSessionID)?.permissionMode == .default
         })
@@ -1108,8 +1113,9 @@ struct ChatInteractorTests {
             detail: chatDetail(flavor: "claude", model: "sonnet", effort: nil)
         )
 
+        try await harness.serveDetail(chatDetail(flavor: "claude", model: "opus"))
         harness.interactor.setModel("opus")
-        #expect(harness.store.detail(for: chatSessionID)?.model == "opus")
+        #expect(harness.store.detail(for: chatSessionID)?.model == "sonnet")
         #expect(await eventually {
             await harness.performer.count("POST", pathSuffix: "/model") == 1
                 && !harness.interactor.configOpPending
@@ -1117,8 +1123,10 @@ struct ChatInteractorTests {
         let modelBodies = await harness.performer.bodies("POST", pathSuffix: "/model")
         #expect(modelBodies == [#"{"model":"opus"}"#])
 
+        #expect(harness.store.detail(for: chatSessionID)?.model == "opus")
+        try await harness.serveDetail(chatDetail(flavor: "claude", model: "opus", effort: "high"))
         harness.interactor.setEffort("high")
-        #expect(harness.store.detail(for: chatSessionID)?.effort == "high")
+        #expect(harness.store.detail(for: chatSessionID)?.effort == nil)
         #expect(await eventually {
             await harness.performer.count("POST", pathSuffix: "/effort") == 1
         })
@@ -1129,14 +1137,50 @@ struct ChatInteractorTests {
     @Test func codexEffortRoutesToModelReasoningEffort() async throws {
         let harness = try await ChatInteractionHarness(detail: chatDetail(flavor: "codex"))
 
+        var confirmed = chatDetail(flavor: "codex")
+        confirmed.modelReasoningEffort = "medium"
+        try await harness.serveDetail(confirmed)
         harness.interactor.setEffort("medium")
 
         #expect(await eventually {
             await harness.performer.count("POST", pathSuffix: "/model-reasoning-effort") == 1
+                && !harness.interactor.configOpPending
         })
         let bodies = await harness.performer.bodies("POST", pathSuffix: "/model-reasoning-effort")
         #expect(bodies == [#"{"modelReasoningEffort":"medium"}"#])
         #expect(harness.store.detail(for: chatSessionID)?.modelReasoningEffort == "medium")
+    }
+
+    @Test func desktopConfigUsesConfirmedStateAndPreservesEditsDuringRejectedClear() async throws {
+        var detail = chatDetail(flavor: "codex", permissionMode: .default)
+        detail.metadata?.codexDesktop = CodexDesktopState(mode: "view")
+        detail.metadata?.capabilities = SessionCapabilities(concurrentClients: true)
+        let harness = try await ChatInteractionHarness(detail: detail)
+        let interactor = harness.interactor
+        #expect(interactor.canWatchDesktop)
+        #expect(!interactor.canAbort)
+
+        await harness.performer.script("POST", "/api/sessions/sess-1/clear", status: 409, json: #"{"error":"Use the Mac"}"#)
+        await harness.performer.gate("POST", pathSuffix: "/clear")
+        defer { Task { await harness.performer.openGates() } }
+        interactor.setComposerText("/new")
+        interactor.sendMessage()
+        #expect(await eventually { await harness.performer.count("POST", pathSuffix: "/clear") == 1 })
+        #expect(interactor.composerText == "/new")
+        interactor.setComposerText("new draft")
+        await harness.performer.openGates()
+        #expect(await eventually { !interactor.isSending })
+        #expect(interactor.composerText == "new draft")
+        #expect(!harness.events.isEmpty)
+
+        detail.active = false
+        harness.store.updateDetailLocal(chatSessionID) { $0.active = false }
+        interactor.setPermissionMode(.readOnly)
+        #expect(await harness.performer.count("POST", pathSuffix: "/permission-mode") == 0)
+        let watch = Task { await interactor.watchDesktopWhileVisible() }
+        #expect(await eventually { await harness.performer.count("POST", pathSuffix: "/desktop/open") == 1 })
+        watch.cancel()
+        await watch.value
     }
 
     @Test func codexModelOptionsLoadThroughTheSessionCatalogEndpoint() async throws {
@@ -1525,7 +1569,11 @@ struct ChatInteractorTests {
         )
         pi.interactor.loadModelOptions()
         #expect(await eventually { pi.interactor.config.model == "a/m" })
+        var confirmed = chatDetail(flavor: "pi", model: "n")
+        confirmed.metadata?.piSelectedModel = PiModelReference(provider: "b", modelId: "n")
+        try await pi.serveDetail(confirmed)
         pi.interactor.setModel("b/n")
+        #expect(await eventually { !pi.interactor.configOpPending })
         #expect(await eventually {
             await pi.performer.bodies("POST", pathSuffix: "/api/sessions/sess-1/model")
                 == [#"{"model":{"modelId":"n","provider":"b"}}"#]

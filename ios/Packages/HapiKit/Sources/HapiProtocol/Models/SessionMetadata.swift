@@ -133,6 +133,8 @@ public struct SessionMetadata: Codable, Equatable, Sendable {
     // `SummaryPatching`). Same field list as the Android reference port.
     public var claudeSessionId: String?
     public var codexSessionId: String?
+    public var codexDesktop: CodexDesktopState?
+    public var conversationHistoryDiverged: Bool?
     public var geminiSessionId: String?
     public var opencodeSessionId: String?
     public var grokSessionId: String?
@@ -181,7 +183,9 @@ public struct SessionMetadata: Codable, Equatable, Sendable {
         dshSessionId: String? = nil,
         piSelectedModel: PiModelReference? = nil,
         conversationHistoryPoints: [String: Bool]? = nil,
-        translateInput: Bool? = nil
+        translateInput: Bool? = nil,
+        codexDesktop: CodexDesktopState? = nil,
+        conversationHistoryDiverged: Bool? = nil
     ) {
         self.path = path
         self.host = host
@@ -202,6 +206,8 @@ public struct SessionMetadata: Codable, Equatable, Sendable {
         self.tools = tools
         self.claudeSessionId = claudeSessionId
         self.codexSessionId = codexSessionId
+        self.codexDesktop = codexDesktop
+        self.conversationHistoryDiverged = conversationHistoryDiverged
         self.geminiSessionId = geminiSessionId
         self.opencodeSessionId = opencodeSessionId
         self.grokSessionId = grokSessionId
@@ -215,4 +221,21 @@ public struct SessionMetadata: Codable, Equatable, Sendable {
         self.conversationHistoryPoints = conversationHistoryPoints
         self.translateInput = translateInput
     }
+}
+
+/// Desktop view and ownership projected by the Mac Runner.
+public struct CodexDesktopState: Codable, Equatable, Sendable {
+    public let mode: String?
+    public let projectIndex: Bool?
+    public let missing: Bool?
+
+    public init(mode: String? = nil, projectIndex: Bool? = nil, missing: Bool? = nil) {
+        self.mode = mode
+        self.projectIndex = projectIndex
+        self.missing = missing
+    }
+
+    public var macOwnsControls: Bool { mode == "queue" }
+    public var canInterrupt: Bool { mode != "view" && mode != "queue" }
+    public var canWatch: Bool { projectIndex != true && missing != true }
 }

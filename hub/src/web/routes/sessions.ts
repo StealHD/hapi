@@ -46,7 +46,7 @@ import {
     UPLOAD_CHUNK_MAX_BYTES,
     UploadFileRequestSchema
 } from '@hapi/protocol'
-import { RPC_TARGET_MISSING_ERROR_CODE } from '@hapi/protocol/rpcMethods'
+import { RPC_TARGET_MISSING_ERROR_CODE, SessionControlError } from '@hapi/protocol/rpcMethods'
 import type { SlashCommand } from '@hapi/protocol/apiTypes'
 import { Hono, type Context } from 'hono'
 import { getConfiguration } from '../../configuration'
@@ -63,7 +63,7 @@ import {
     serializeContentSearchSessionIds
 } from '../../store/messageContentSearch'
 import { ArchiveCleanupError } from '../../sync/archiveCleanupError'
-import { requireSessionFromParam, requireSyncEngine } from './guards'
+import { requireSessionFromParam, requireSyncEngine, sessionControlFailure } from './guards'
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 const UPLOAD_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
@@ -693,7 +693,7 @@ export function createSessionsRoutes(
             await engine.watchCodexDesktop(result.sessionId, c.get('namespace'))
             return c.json({ ok: true })
         } catch (error) {
-            return c.json({ error: error instanceof Error ? error.message : 'Cannot open Codex history' }, 409)
+            return sessionControlFailure(c, error, 'Cannot open Codex history')
         }
     })
 
@@ -1041,8 +1041,12 @@ export function createSessionsRoutes(
             return sessionResult
         }
 
-        await engine.abortSession(sessionResult.sessionId)
-        return c.json({ ok: true })
+        try {
+            await engine.abortSession(sessionResult.sessionId)
+            return c.json({ ok: true })
+        } catch (error) {
+            return sessionControlFailure(c, error, 'Cannot stop the session')
+        }
     })
 
     app.post('/sessions/:id/branch', async (c) => {
@@ -1318,8 +1322,7 @@ export function createSessionsRoutes(
             })
             return c.json({ ok: true })
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'Failed to apply auto-bridge setting'
-            return c.json({ error: message }, 409)
+            return sessionControlFailure(c, error, 'Failed to apply auto-bridge setting')
         }
     })
 
@@ -1395,6 +1398,11 @@ export function createSessionsRoutes(
         const session = requireSessionFromParam(c, engine)
         if (session instanceof Response) return session
         if (!session.session.metadata?.capabilities?.concurrentClients) return c.json({ error: 'Shared session required' }, 409)
+        const metadata = session.session.metadata
+        if (metadata.codexRuntime?.kind === 'attached' || (metadata.codexDesktop && (!session.session.active || metadata.capabilities?.terminal === false))) {
+            return sessionControlFailure(c, new SessionControlError('desktop_control_unavailable',
+                'Create a new conversation in the desktop client that owns this thread.'), 'Cannot create a new conversation')
+        }
         let sessionId = session.sessionId
         const namespace = c.get('namespace')
         if (!session.session.active) {
@@ -1410,7 +1418,11 @@ export function createSessionsRoutes(
             }
             sessionId = result.sessionId
         }
-        return c.json(await engine.clearConversation(sessionId, namespace))
+        try {
+            return c.json(await engine.clearConversation(sessionId, namespace))
+        } catch (error) {
+            return sessionControlFailure(c, error, 'Cannot create a new conversation')
+        }
     })
 
     app.post('/sessions/:id/switch', async (c) => {
@@ -1425,8 +1437,12 @@ export function createSessionsRoutes(
         }
 
         if (sessionResult.session.metadata?.capabilities?.concurrentClients) return c.json({ error: 'Shared sessions do not switch modes', code: 'control_mode_not_applicable' }, 409)
-        await engine.switchSession(sessionResult.sessionId, 'remote')
-        return c.json({ ok: true })
+        try {
+            await engine.switchSession(sessionResult.sessionId, 'remote')
+            return c.json({ ok: true })
+        } catch (error) {
+            return sessionControlFailure(c, error, 'Cannot switch to remote mode')
+        }
     })
 
     app.post('/sessions/:id/permission-mode', async (c) => {
@@ -1449,6 +1465,10 @@ export function createSessionsRoutes(
         const flavor = sessionResult.session.metadata?.flavor ?? 'claude'
         const mode = parsed.data.mode
 
+        const { active, metadata } = sessionResult.session
+        if (!active && (metadata?.codexDesktop || metadata?.codexRuntime?.kind === 'attached')) {
+            return c.json({ error: 'Session is inactive', code: 'session_inactive' }, 409)
+        }
         const allowedModes = getPermissionModesForFlavor(flavor)
         if (allowedModes.length === 0) {
             return c.json({ error: 'Permission mode not supported for session flavor' }, 400)
@@ -1458,15 +1478,14 @@ export function createSessionsRoutes(
             return c.json({ error: 'Invalid permission mode for session flavor' }, 400)
         }
         if (flavor === 'opencode' && mode === 'plan' && sessionResult.session.agentState?.controlledByUser === true && !sessionResult.session.metadata?.capabilities?.concurrentClients) {
-            return c.json({ error: 'OpenCode plan mode is only supported for remote sessions' }, 409)
+            return c.json({ error: 'OpenCode plan mode is only supported for remote sessions', code: 'operation_rejected' }, 409)
         }
 
         try {
             await engine.applySessionConfig(sessionResult.sessionId, { permissionMode: mode })
             return c.json({ ok: true })
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'Failed to apply permission mode'
-            return c.json({ error: message }, 409)
+            return sessionControlFailure(c, error, 'Failed to apply permission mode')
         }
     })
 
@@ -1499,8 +1518,7 @@ export function createSessionsRoutes(
             await engine.applySessionConfig(sessionResult.sessionId, { collaborationMode: parsed.data.mode })
             return c.json({ ok: true })
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'Failed to apply collaboration mode'
-            return c.json({ error: message }, 409)
+            return sessionControlFailure(c, error, 'Failed to apply collaboration mode')
         }
     })
 
@@ -1533,8 +1551,7 @@ export function createSessionsRoutes(
             await engine.applySessionConfig(sessionResult.sessionId, { copilotAgentMode: parsed.data.mode })
             return c.json({ ok: true })
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'Failed to apply Copilot agent mode'
-            return c.json({ error: message }, 409)
+            return sessionControlFailure(c, error, 'Failed to apply Copilot agent mode')
         }
     })
 
@@ -1598,8 +1615,7 @@ export function createSessionsRoutes(
             await engine.applySessionConfig(sessionResult.sessionId, effort === undefined ? { model } : { model, effort })
             return c.json({ ok: true })
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'Failed to apply model'
-            return c.json({ error: message }, 409)
+            return sessionControlFailure(c, error, 'Failed to apply model')
         }
     })
 
@@ -1634,8 +1650,7 @@ export function createSessionsRoutes(
             })
             return c.json({ ok: true })
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'Failed to apply model reasoning effort'
-            return c.json({ error: message }, 409)
+            return sessionControlFailure(c, error, 'Failed to apply model reasoning effort')
         }
     })
 
@@ -1679,8 +1694,7 @@ export function createSessionsRoutes(
             await engine.applySessionConfig(sessionResult.sessionId, { effort: parsed.data.effort })
             return c.json({ ok: true })
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'Failed to apply effort'
-            return c.json({ error: message }, 409)
+            return sessionControlFailure(c, error, 'Failed to apply effort')
         }
     })
 
@@ -1715,8 +1729,7 @@ export function createSessionsRoutes(
             })
             return c.json({ ok: true })
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'Failed to apply service tier'
-            return c.json({ error: message }, 409)
+            return sessionControlFailure(c, error, 'Failed to apply service tier')
         }
     })
 

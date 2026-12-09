@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
-import type { ApiClient } from '@/api/client'
+import { ApiError, type ApiClient } from '@/api/client'
 import type { AttachmentMetadata, DecryptedMessage } from '@/types/api'
 import { makeClientSideId } from '@/lib/messages'
 import {
@@ -56,11 +56,9 @@ type BlockedReason = 'no-api' | 'no-session' | 'pending'
  *   recovery retains queue, while turn-scoped steer safely degrades to queue
  *   because the original Pi generation can no longer be proven.
  *
- * Only fired for text-only sends.  Sends with attachments fall back to
- * the legacy failed-bubble UX (the optimistic row stays as `failed` and
- * the user retries via the in-thread retry button); the composer-restore
- * path can't reinstate uploaded attachment metadata, so doing the swap
- * for attachment sends would silently drop the attachments.
+ * Attachment sends retain the failed row for retry. Permission conflicts
+ * can also show a composer notice, with draft restoration suppressed so the
+ * attachment and its text stay together in the thread.
  */
 export type SendErrorInfo = {
     sessionId: string
@@ -70,6 +68,7 @@ export type SendErrorInfo = {
     deliveryMode?: MessageDeliveryMode
     /** True only after the message mutation was started. */
     mutationStarted: boolean
+    restoreSuppressed?: boolean
 }
 
 export type ResolvedSession = {
@@ -243,6 +242,17 @@ export function useSendMessage(
             if (input.attachments && input.attachments.length > 0) {
                 updateMessageStatus(input.sessionId, input.localId, 'failed')
                 haptic.notification('error')
+                if (error instanceof ApiError && error.code === 'desktop_permission_changed') {
+                    options?.onError?.({
+                        sessionId: input.sessionId,
+                        text: input.text,
+                        error,
+                        scheduledAt: input.scheduledAt ?? null,
+                        deliveryMode: input.deliveryMode,
+                        mutationStarted: true,
+                        restoreSuppressed: true,
+                    })
+                }
                 return
             }
             // Text-only sends use the composer-restore path: drop the

@@ -1,5 +1,5 @@
 import type { AgentFlavor, CodexCollaborationMode, CopilotAgentMode, PermissionMode } from '@hapi/protocol/types'
-import { DEFAULT_RPC_TIMEOUT_MS, getSessionStopPreparationMethod, PERMISSION_REQUEST_NOT_FOUND_MESSAGE, RPC_METHODS, type SessionStopPreparationLease } from '@hapi/protocol/rpcMethods'
+import { DEFAULT_RPC_TIMEOUT_MS, getSessionStopPreparationMethod, PERMISSION_REQUEST_NOT_FOUND_MESSAGE, RPC_METHODS, SESSION_CONTROL_ERRORS, SessionControlError, type SessionControlErrorCode, type SessionStopPreparationLease } from '@hapi/protocol/rpcMethods'
 import {
     UsageQueryResultSchema,
     UsageQuerySettingsResponseSchema,
@@ -122,6 +122,43 @@ export class PermissionRequestNotFoundError extends Error {
 
 export class PermissionResponseRejectedError extends Error {}
 
+/**
+ * Only control operations use this interpretation. Other RPCs deliberately
+ * return structured failure results to their own callers.
+ */
+async function controlReply(method: string, request: Promise<unknown>): Promise<unknown> {
+    const response = await request.catch((error: unknown) => {
+        if (error instanceof RpcTargetMissingError) throw error
+        throw new SessionControlError('operation_unconfirmed', 'The Runner did not confirm the operation. Check the session before retrying.')
+    })
+    if (!response || typeof response !== 'object') return response
+    const reply = response as Record<string, unknown>
+    if (reply.error === 'Method not found') {
+        throw new RpcTargetMissingError(method, 'handler-not-registered')
+    }
+    if (typeof reply.error === 'string' || reply.success === false || reply.ok === false) {
+        const candidate = reply.code as SessionControlErrorCode
+        const code = SESSION_CONTROL_ERRORS.includes(candidate) ? candidate : 'operation_rejected'
+        const message = typeof reply.error === 'string' && reply.error.trim() ? reply.error : 'The Runner rejected the operation.'
+        throw new SessionControlError(code, message)
+    }
+    return response
+}
+
+function requireControlAcknowledgement(accepted: boolean): void {
+    if (!accepted) {
+        throw new SessionControlError('operation_unconfirmed', 'The Runner returned an invalid acknowledgement.')
+    }
+}
+
+function isActionAck(reply: unknown): boolean {
+    // Existing launchers return void on success. Pi returns an explicit success.
+    if (reply == null || reply === true) return true
+    if (typeof reply !== 'object') return false
+    const result = reply as Record<string, unknown>
+    return result.success === true || result.ok === true
+}
+
 function assertPermissionResponseAccepted(response: unknown, requestId: string): void {
     if (!response || typeof response !== 'object') return
     const error = (response as Record<string, unknown>).error
@@ -207,11 +244,13 @@ export class RpcGateway {
     }
 
     async abortSession(sessionId: string): Promise<void> {
-        await this.sessionRpc(sessionId, RPC_METHODS.Abort, { reason: 'User aborted via Telegram Bot' })
+        const reply = await this.controlSessionRpc(sessionId, RPC_METHODS.Abort, { reason: 'User aborted' })
+        requireControlAcknowledgement(isActionAck(reply))
     }
 
     async switchSession(sessionId: string, to: 'remote' | 'local'): Promise<void> {
-        await this.sessionRpc(sessionId, RPC_METHODS.Switch, { to })
+        const reply = await this.controlSessionRpc(sessionId, RPC_METHODS.Switch, { to })
+        requireControlAcknowledgement(isActionAck(reply))
     }
 
     async requestSessionConfig(
@@ -221,12 +260,13 @@ export class RpcGateway {
             model?: { provider: string; modelId: string } | string | null
             modelReasoningEffort?: string | null
             effort?: string | null
+            serviceTier?: string | null
             collaborationMode?: CodexCollaborationMode
             copilotAgentMode?: CopilotAgentMode
             autoBridgeTransientModelErrors?: boolean
         }
     ): Promise<unknown> {
-        return await this.sessionRpc(sessionId, RPC_METHODS.SetSessionConfig, config)
+        return await this.controlSessionRpc(sessionId, RPC_METHODS.SetSessionConfig, config)
     }
 
     async killSession(sessionId: string, options: {
@@ -516,7 +556,8 @@ export class RpcGateway {
     }
 
     async stopRunner(machineId: string): Promise<void> {
-        await this.machineRpc(machineId, RPC_METHODS.StopRunner, {})
+        const result = await controlReply(`${machineId}:${RPC_METHODS.StopRunner}`, this.machineRpc(machineId, RPC_METHODS.StopRunner, {})) as { message?: unknown } | null
+        requireControlAcknowledgement(result?.message === 'Runner stop request acknowledged')
     }
 
     async getGitStatus(sessionId: string, cwd?: string): Promise<RpcCommandResponse> {
@@ -667,7 +708,15 @@ export class RpcGateway {
     }
 
     async watchCodexDesktop(sessionId: string): Promise<void> {
-        await this.sessionRpc(sessionId, RPC_METHODS.WatchCodexDesktop, {})
+        const reply = await this.controlSessionRpc(sessionId, RPC_METHODS.WatchCodexDesktop, {})
+        requireControlAcknowledgement(reply === true)
+    }
+
+    async checkCodexDesktopPermission(sessionId: string, permissionMode: PermissionMode): Promise<void> {
+        const result = await this.controlSessionRpc(sessionId, RPC_METHODS.CheckCodexDesktopPermission, {
+            permissionMode
+        }) as { permissionMode?: unknown } | null
+        requireControlAcknowledgement(result?.permissionMode === permissionMode)
     }
 
     async codexProjectIndex(machineId: string, request: import('@hapi/protocol/schemas').CodexProjectRequest): Promise<unknown> {
@@ -851,7 +900,11 @@ export class RpcGateway {
     }
 
     async clearConversation(sessionId: string): Promise<{ sessionId: string }> {
-        return await this.sessionRpc(sessionId, RPC_METHODS.ClearConversation, {}, 120_000) as { sessionId: string }
+        const result = await this.controlSessionRpc(sessionId, RPC_METHODS.ClearConversation, {}, 120_000) as { sessionId?: unknown } | null
+        if (typeof result?.sessionId !== 'string' || !result.sessionId) {
+            throw new SessionControlError('operation_unconfirmed', 'The Runner did not confirm a new conversation.')
+        }
+        return { sessionId: result.sessionId }
     }
 
     async implementCodexPlan(sessionId: string, planId: string): Promise<ImplementCodexPlanResult> {
@@ -898,6 +951,10 @@ export class RpcGateway {
         timeoutMs: number = DEFAULT_RPC_TIMEOUT_MS
     ): Promise<unknown> {
         return await this.rpcCall('session', sessionId, method, params, timeoutMs)
+    }
+
+    private controlSessionRpc(sessionId: string, method: string, params: unknown, timeoutMs?: number): Promise<unknown> {
+        return controlReply(`${sessionId}:${method}`, this.sessionRpc(sessionId, method, params, timeoutMs))
     }
 
     private async machineRpc(

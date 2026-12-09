@@ -344,6 +344,11 @@ struct ChatView: View {
                 onNavigateToSession?(superseding)
             }
         }
+        .task(id: scenePhase == .active && model.interactor.canWatchDesktop) {
+            if scenePhase == .active && model.interactor.canWatchDesktop {
+                await model.interactor.watchDesktopWhileVisible()
+            }
+        }
         .onChange(of: scenePhase) {
             if scenePhase != .active { model.resetDisplayedReadReceipt() }
         }
@@ -668,7 +673,7 @@ private struct ChatCommandsModifier: ViewModifier {
             openTerminal: model.canOpenTerminal ? onOpenTerminal : nil,
             rename: onRename,
             export: model.isExporting ? nil : { model.exportConversation() },
-            stop: model.interactor.composer.canSteer ? { model.interactor.abortSession() } : nil
+            stop: model.interactor.canAbort && !model.interactor.abortPending ? { model.interactor.abortSession() } : nil
         ))
     }
 }

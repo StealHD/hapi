@@ -41,6 +41,7 @@ import app.hapi.protocol.wire.MessageContextResponse
 import app.hapi.protocol.chat.NormalizedMessage
 import app.hapi.protocol.chat.normalizeDecryptedMessage
 import app.hapi.protocol.wire.CodexModelsResponse
+import app.hapi.protocol.wire.CodexDesktopState
 import app.hapi.protocol.wire.CursorModelSummary
 import app.hapi.protocol.wire.CursorModelsResponse
 import app.hapi.protocol.wire.DecryptedMessage
@@ -1796,7 +1797,7 @@ class ChatViewModelInteractionTest {
     // -------------------------------------------------------------- config --
 
     @Test
-    fun `permission mode switch applies optimistically and rolls back to server truth on error`() = runTest {
+    fun `permission mode switch keeps confirmed value on error`() = runTest {
         val harness = InteractionHarness(this, detail(permissionMode = "default"))
         harness.api.configFailure = ApiError(409, code = "apply_failed")
         harness.viewModel.start()
@@ -1808,12 +1809,11 @@ class ChatViewModelInteractionTest {
         }
 
         harness.viewModel.setPermissionMode(PermissionMode.AcceptEdits)
-        // Optimistic flip is visible synchronously in the detail cache.
-        assertEquals("acceptEdits", harness.sessionStore.currentDetail(IX_SESSION)?.permissionMode)
+        assertEquals("default", harness.sessionStore.currentDetail(IX_SESSION)?.permissionMode)
 
         collector.join()
         assertIs<ChatNotice.ConfigUpdateFailed>(notice)
-        // Rollback = reload server truth (scripted detail carries "default").
+        // Detail refresh keeps the last confirmed permission.
         assertEquals("default", harness.sessionStore.currentDetail(IX_SESSION)?.permissionMode)
         assertTrue(harness.sessionStore.calls.value.count { it == "loadDetail:$IX_SESSION" } >= 2)
         assertEquals(listOf("mode:acceptEdits"), harness.api.configCalls.value)
@@ -1881,20 +1881,44 @@ class ChatViewModelInteractionTest {
     }
 
     @Test
+    fun `desktop permissions require an active writer and queue stop stays on the Mac`() = runTest {
+        val session = detail(flavor = "codex", active = false, permissionMode = "default").let {
+            it.copy(metadata = it.metadata?.copy(codexDesktop = CodexDesktopState(mode = "view")))
+        }
+        val harness = InteractionHarness(this, session)
+        harness.viewModel.start()
+        harness.viewModel.config.first { it.desktop != null }
+        harness.viewModel.setPermissionMode(PermissionMode.Yolo)
+        assertFalse(harness.viewModel.config.value.canChangePermission)
+        assertTrue(harness.api.configCalls.value.isEmpty())
+
+        harness.sessionStore.setDetail(session.copy(
+            active = true,
+            thinking = true,
+            metadata = session.metadata?.copy(codexDesktop = CodexDesktopState(mode = "queue")),
+        ))
+        harness.viewModel.config.first { it.macOwnsControls }
+        harness.viewModel.abortSession()
+        harness.viewModel.setPermissionMode(PermissionMode.Yolo)
+        testScheduler.runCurrent()
+        assertTrue(harness.api.configCalls.value.isEmpty())
+    }
+
+    @Test
     fun `model and effort switches route per flavor`() = runTest {
         val harness = InteractionHarness(this, detail(flavor = "claude", model = "sonnet", effort = null))
         harness.viewModel.start()
-        // Let the open-time detail load land first, or it would overwrite the
-        // optimistic writes below with the scripted detail.
         harness.sessionStore.calls.first { calls -> calls.any { it.startsWith("loadDetail") } }
 
+        harness.sessionStore.detailToLoad = detail(flavor = "claude", model = "opus")
         harness.viewModel.setModel("opus")
         harness.api.configCalls.first { "model:opus" in it }
-        assertEquals("opus", harness.sessionStore.currentDetail(IX_SESSION)?.model)
+        harness.viewModel.config.first { it.model == "opus" && !it.isApplying }
 
+        harness.sessionStore.detailToLoad = detail(flavor = "claude", model = "opus", effort = "high")
         harness.viewModel.setEffort("high")
         harness.api.configCalls.first { "effort:high" in it }
-        assertEquals("high", harness.sessionStore.currentDetail(IX_SESSION)?.effort)
+        harness.viewModel.config.first { it.effort == "high" && !it.isApplying }
     }
 
     @Test
@@ -1970,18 +1994,17 @@ class ChatViewModelInteractionTest {
         // No persisted tier renders as the standard row (fast not yet selected).
         assertEquals("standard", SessionConfigSections.displayedServiceTier(config.serviceTier))
 
+        harness.sessionStore.detailToLoad = detail(flavor = "codex", model = "gpt-5.3-codex").copy(serviceTier = "fast")
         harness.viewModel.setServiceTier("fast")
         harness.api.configCalls.first { "serviceTier:fast" in it }
-        assertEquals("fast", harness.sessionStore.currentDetail(IX_SESSION)?.serviceTier)
-        assertEquals("fast", SessionConfigSections.displayedServiceTier(harness.viewModel.config.value.serviceTier))
+        harness.viewModel.config.first { it.serviceTier == "fast" && !it.isApplying }
 
-        // Failure rolls back to the scripted server truth (serviceTier = null).
+        // The rejected request keeps the confirmed fast tier.
         harness.api.configFailure = ApiError(409, code = "apply_failed")
         harness.viewModel.setServiceTier("standard")
         harness.api.configCalls.first { it.count { it == "serviceTier:standard" } == 1 }
-        // Rollback = second detail reload landing the scripted truth.
-        harness.sessionStore.calls.first { calls -> calls.count { it == "loadDetail:$IX_SESSION" } >= 2 }
-        assertNull(harness.sessionStore.currentDetail(IX_SESSION)?.serviceTier)
+        harness.viewModel.config.first { it.configError != null && !it.isApplying }
+        assertEquals("fast", harness.sessionStore.currentDetail(IX_SESSION)?.serviceTier)
     }
 
     @Test

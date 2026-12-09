@@ -4,7 +4,6 @@ import { realpath, stat } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import { indexCodexProjects, isCodexWorktreePath } from '@hapi/protocol'
-import { RPC_METHODS } from '@hapi/protocol/rpcMethods'
 import { CodexDesktopRequestSchema, type CodexDesktopPage, type CodexDesktopRequest } from '@hapi/protocol/schemas'
 import { bootstrapExistingSession } from '@/agent/sessionFactory'
 import { ApiClient } from '@/api/api'
@@ -201,11 +200,6 @@ export async function runDesktopWorker(raw: string): Promise<void> {
             }
         }
     })
-    let lastViewed = Date.now()
-    bootstrap.session.rpcHandlerManager.registerHandler(RPC_METHODS.WatchCodexDesktop, async () => {
-        lastViewed = Date.now()
-        return true
-    })
     process.once('SIGINT', stop)
     process.once('SIGTERM', stop)
     try {
@@ -232,7 +226,7 @@ export async function runDesktopWorker(raw: string): Promise<void> {
             }
             // Only HAPI's own engine is released on turn completion. A read subscription
             // can time out independently without interrupting the desktop.
-            if (root.desktopMode === 'background' || Date.now() - lastViewed > 45_000) {
+            if (root.desktopMode === 'background' || root.desktopViewExpired) {
                 try {
                     if (await root.canReleaseDesktop()) break
                     failedIdleCheck = false

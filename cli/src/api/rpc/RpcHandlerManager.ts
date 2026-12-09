@@ -4,6 +4,7 @@
  */
 
 import { logger as defaultLogger } from '@/ui/logger'
+import { SessionControlError } from '@hapi/protocol/rpcMethods'
 import type { RpcHandler, RpcHandlerConfig, RpcHandlerMap, RpcRequest } from './types'
 import type { Socket } from 'socket.io-client'
 
@@ -56,6 +57,7 @@ export class RpcHandlerManager {
                 : { error: String(error) }
             this.logger('[RPC] [ERROR] Error handling request', details)
             return JSON.stringify({
+                ...(error instanceof SessionControlError ? { code: error.code } : {}),
                 error: error instanceof Error ? error.message : 'Unknown error'
             })
         }

@@ -396,6 +396,8 @@ export const MetadataSchema = z.object({
     // Durable in-progress state for runner-backed OpenCode /clear.
     opencodeClearOperation: OpencodeClearOperationSchema.optional(),
     preferredPermissionMode: PermissionModeSchema.optional(),
+    // Hub-owned confirmation of an explicit desktop setting until the next send.
+    codexDesktopPermissionConfirmation: z.enum(['default', 'read-only', 'autoReview', 'yolo']).optional(),
     preferredCopilotAgentMode: CopilotAgentModeSchema.optional(),
     flavor: z.string().nullish(),
     // Launch mode, surfaced so the web can show the agent-terminal toggle only

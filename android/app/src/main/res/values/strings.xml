@@ -1095,4 +1095,11 @@
     <string name="chat_warning_older_load_failed">Failed to load older messages. Tap to retry.</string>
     <string name="chat_warning_sync_failed">Failed to synchronize messages. Tap to retry.</string>
     <string name="chat_attachment_uploading_percent">Uploading %1$d%%</string>
+    <string name="chat_config_desktop_offline">Reconnect to this desktop session before changing settings.</string>
+    <string name="chat_config_desktop_mac_control">This conversation is controlled on the Mac.</string>
+    <string name="chat_config_applying">Applying changes…</string>
+    <string name="chat_config_retry_models">Retry model list</string>
+    <string name="chat_config_collaboration">Collaboration mode</string>
+    <string name="chat_config_collaboration_default">Default</string>
+    <string name="chat_config_collaboration_plan">Plan</string>
 </resources>

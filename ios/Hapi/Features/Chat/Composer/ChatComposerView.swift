@@ -638,11 +638,12 @@ struct ChatComposerView: View {
 
     @ViewBuilder
     private func trailingActions(_ composer: ComposerState, attachments: [ComposerAttachmentUI]) -> some View {
-        if scratchlistMode, composer.canSteer {
+        if scratchlistMode, interactor.canAbort {
             Button { interactor.abortSession() } label: {
                 toolGlyph("stop.circle")
             }
             .buttonStyle(.plain)
+            .disabled(interactor.abortPending)
             .accessibilityLabel("Stop the current turn")
         }
         if let dictation, dictation.isAvailable {
@@ -718,7 +719,7 @@ struct ChatComposerView: View {
             : (hasText || attachmentsReady) && !attachmentsBusy && !composer.isSending
         return if composer.isSending {
             .sending
-        } else if composer.canSteer && !hasDraft {
+        } else if interactor.canAbort && !hasDraft {
             .stop
         } else {
             .send(enabled: canSubmit)
@@ -756,6 +757,7 @@ struct ChatComposerView: View {
                 }
             }
             .buttonStyle(.plain)
+            .disabled(interactor.abortPending)
             .accessibilityLabel("Stop the current turn")
         case .send(let enabled):
             let label = sendLabel(enabled: enabled)

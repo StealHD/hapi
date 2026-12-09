@@ -14,6 +14,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,13 +59,18 @@ fun SessionConfigSheet(
     onSetEffort: (String?) -> Unit,
     onLoadModelOptions: () -> Unit,
     onSetServiceTier: (String) -> Unit = {},
+    onRetryModels: () -> Unit = onLoadModelOptions,
+    onSetCollaborationMode: (String) -> Unit = {},
+    onReconnectDesktop: () -> Unit = {},
 ) {
     // Re-run on flavor change: a reopened session of another flavor must fetch
     // its own catalogs. Also on model change — the opencode effort options are
     // model-scoped, so a switch (from this sheet or another client's patch)
     // must refresh them. [ChatViewModel.loadModelOptions] dedupes per flavor
     // and, for opencode, per model.
-    LaunchedEffect(config.flavor to config.model) { onLoadModelOptions() }
+    LaunchedEffect(config.flavor, config.model, config.active) {
+        if (config.active) onLoadModelOptions()
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         SessionConfigSheetContent(
@@ -74,6 +80,9 @@ fun SessionConfigSheet(
             onSetModel = onSetModel,
             onSetEffort = onSetEffort,
             onSetServiceTier = onSetServiceTier,
+            onSetCollaborationMode = onSetCollaborationMode,
+            onReconnectDesktop = onReconnectDesktop,
+            onLoadModelOptions = onRetryModels,
         )
     }
 }
@@ -86,7 +95,11 @@ internal fun SessionConfigSheetContent(
     onSetEffort: (String?) -> Unit,
     onSetServiceTier: (String) -> Unit = {},
     contextUsage: ContextUsageIndicator? = null,
+    onSetCollaborationMode: (String) -> Unit = {},
+    onReconnectDesktop: () -> Unit = {},
+    onLoadModelOptions: () -> Unit = {},
 ) {
+    val remoteSettingsEnabled = config.canChangeLiveSettings && !config.controlledByUser
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -95,10 +108,28 @@ internal fun SessionConfigSheetContent(
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (!config.active) {
+        if (!config.active && config.desktop != null) {
+            Notice(stringResource(R.string.chat_config_desktop_offline))
+            if (config.canWatchDesktop) {
+                TextButton(onClick = onReconnectDesktop, enabled = !config.isApplying) {
+                    Text(stringResource(R.string.sessions_action_reopen))
+                }
+            }
+        } else if (!config.active) {
             Notice(stringResource(R.string.chat_config_offline_note))
+        } else if (config.macOwnsControls) {
+            Notice(stringResource(R.string.chat_config_desktop_mac_control))
         } else if (config.controlledByUser) {
             Notice(stringResource(R.string.chat_config_terminal_note))
+        }
+        if (config.isApplying) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(stringResource(R.string.chat_config_applying))
+            }
+        }
+        config.configError?.let {
+            Notice(if (it.isBlank()) stringResource(R.string.chat_notice_config_failed) else it)
         }
 
         // Context remaining lives here rather than in a strip above the
@@ -108,13 +139,8 @@ internal fun SessionConfigSheetContent(
             ContextUsageChip(indicator = contextUsage, modifier = Modifier.padding(vertical = 6.dp))
         }
 
-        // Web parity: the permission section disappears only when the switch
-        // callback is withheld — copilot sessions under local terminal
-        // control (SessionChat.tsx:2159-2163 hides it via
-        // HappyComposer.tsx:1595). Inactive sessions keep switching: web
-        // passes `allowSendWhenInactive` unconditionally (SessionChat.tsx:
-        // 2140) and the send path auto-resumes, so the offline notice above
-        // stays informational only.
+        // Non-desktop agents may save a launch permission while inactive.
+        // Desktop permissions require confirmation from the active Runner.
         val permissionSwitchWithheld = config.flavor == "copilot" && config.controlledByUser
         if (config.permissionModes.isNotEmpty() && !permissionSwitchWithheld) {
             SectionTitle(stringResource(R.string.chat_config_permission_mode))
@@ -123,6 +149,8 @@ internal fun SessionConfigSheetContent(
                     label = mode.label,
                     selected = mode.wireId == (config.permissionMode ?: "default"),
                     tone = mode.tone,
+                    enabled = config.canChangePermission &&
+                        !(config.controlledByUser && config.flavor == "opencode" && mode.wireId == "plan"),
                     onClick = { onSetPermissionMode(mode) },
                 )
             }
@@ -145,19 +173,25 @@ internal fun SessionConfigSheetContent(
                     )
                 }
             } else if (config.cursorModelGroups != null) {
-                CursorModelRows(config.cursorModelGroups, config.model, onSetModel)
+                CursorModelRows(config.cursorModelGroups, config.model, remoteSettingsEnabled, onSetModel)
             } else if (modelOptions.isNullOrEmpty()) {
                 Text(
                     text = stringResource(R.string.chat_config_models_unavailable),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.hapi.hint,
                 )
+                if (config.active && config.flavor == "codex") {
+                    TextButton(onClick = onLoadModelOptions, enabled = !config.isApplying) {
+                        Text(stringResource(R.string.chat_config_retry_models))
+                    }
+                }
             } else {
                 val currentModel = normalizedCurrentModel(config)
                 modelOptions.forEach { option ->
                     OptionRow(
                         label = option.label,
                         selected = option.value == currentModel,
+                        enabled = remoteSettingsEnabled,
                         onClick = { onSetModel(option.value) },
                     )
                 }
@@ -180,6 +214,7 @@ internal fun SessionConfigSheetContent(
                 OptionRow(
                     label = option.label,
                     selected = option.value == currentEffort,
+                    enabled = config.canChangeLiveSettings && (!config.controlledByUser || config.flavor == "pi"),
                     onClick = {
                         if (piToggleOff && option.value != null && option.value == currentEffort) {
                             onSetEffort(null)
@@ -191,17 +226,35 @@ internal fun SessionConfigSheetContent(
             }
         }
 
+        if (config.flavor == "codex") {
+            SectionTitle(stringResource(R.string.chat_config_collaboration))
+            OptionRow(
+                label = stringResource(R.string.chat_config_collaboration_default),
+                selected = config.collaborationMode != "plan",
+                enabled = remoteSettingsEnabled,
+                onClick = { onSetCollaborationMode("default") },
+            )
+            OptionRow(
+                label = stringResource(R.string.chat_config_collaboration_plan),
+                selected = config.collaborationMode == "plan",
+                enabled = remoteSettingsEnabled,
+                onClick = { onSetCollaborationMode("plan") },
+            )
+        }
+
         if (config.fastModeAvailable) {
             SectionTitle(stringResource(R.string.chat_config_fast_mode))
             val displayedTier = SessionConfigSections.displayedServiceTier(config.serviceTier)
             OptionRow(
                 label = stringResource(R.string.chat_config_fast_mode_standard),
                 selected = displayedTier == "standard",
+                enabled = remoteSettingsEnabled,
                 onClick = { onSetServiceTier("standard") },
             )
             OptionRow(
                 label = stringResource(R.string.chat_config_fast_mode_fast),
                 selected = displayedTier == "fast",
+                enabled = remoteSettingsEnabled,
                 onClick = { onSetServiceTier("fast") },
             )
         }
@@ -223,14 +276,20 @@ private fun normalizedCurrentEffort(config: SessionConfigUi): String? = when (co
  * its variants — nothing is sent until a variant (a complete id) is picked.
  */
 @Composable
-private fun CursorModelRows(groups: List<CursorModelGroup>, model: String?, onSetModel: (String?) -> Unit) {
+private fun CursorModelRows(
+    groups: List<CursorModelGroup>,
+    model: String?,
+    enabled: Boolean,
+    onSetModel: (String?) -> Unit,
+) {
     var openedBase by remember(model, groups) { mutableStateOf(groups.firstOrNull { it.holds(model) }?.base) }
-    OptionRow(label = "Auto", selected = CursorModelCatalog.isAuto(model), onClick = { onSetModel("auto") })
+    OptionRow(label = "Auto", selected = CursorModelCatalog.isAuto(model), enabled = enabled, onClick = { onSetModel("auto") })
     groups.forEach { group ->
         val single = group.variants.singleOrNull()
         OptionRow(
             label = group.base,
             selected = group.holds(model),
+            enabled = enabled,
             onClick = { if (single != null) onSetModel(single.value) else openedBase = group.base },
         )
         if (single == null && group.base == openedBase) {
@@ -239,6 +298,7 @@ private fun CursorModelRows(groups: List<CursorModelGroup>, model: String?, onSe
                 OptionRow(
                     label = variant.label,
                     selected = variant.value != null && variant.value == selectedVariant,
+                    enabled = enabled,
                     onClick = { onSetModel(variant.value) },
                     indent = 24.dp,
                 )
@@ -264,16 +324,17 @@ private fun OptionRow(
     onClick: () -> Unit,
     tone: PermissionModeTone? = null,
     indent: Dp = 0.dp,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .selectable(selected = selected, onClick = onClick)
+            .selectable(selected = selected, enabled = enabled, onClick = onClick)
             .padding(start = indent)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = null)
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,

@@ -67,6 +67,11 @@ extension APIClient {
         )
     }
 
+    /// Renew the desktop history subscription while its chat is visible.
+    public func watchCodexDesktop(id: String) async throws {
+        try await requestVoid(.post, "/api/sessions/\(encodePathComponent(id))/desktop/open", body: EmptyRequestBody())
+    }
+
     /// Create a new shared root; only the caller follows the returned ID.
     public func clearConversation(id: String) async throws -> ResumeSessionResponse {
         try await request(.post, "/api/sessions/\(encodePathComponent(id))/clear", body: EmptyRequestBody())

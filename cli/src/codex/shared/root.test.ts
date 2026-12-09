@@ -70,7 +70,7 @@ afterEach(async () => {
 
 async function fixture(opts?: { hubArchived?: boolean; end?: RootHost['end']; create?: RootHost['create'];
     attached?: boolean; beforeSubscribe?: RootHost['beforeSubscribe']; validateHistory?: RootHost['validateHistory']; initialState?: AgentState;
-    resumeSettings?: Record<string, unknown>; metadata?: Partial<Metadata>; turns?: NativeTurn[]; metadataFlushed?: boolean }) {
+    desktop?: RootHost['desktop']; resumeSettings?: Record<string, unknown>; metadata?: Partial<Metadata>; turns?: NativeTurn[]; metadataFlushed?: boolean }) {
     const directory = await mkdtemp(join(tmpdir(), 'hapi-shared-root-'));
     let state: AgentState = opts?.initialState ?? { steeringActive: true };
     let metadata: Metadata = { path: directory, host: 'test', flavor: 'codex', ...opts?.metadata };
@@ -107,13 +107,14 @@ async function fixture(opts?: { hubArchived?: boolean; end?: RootHost['end']; cr
     const root = new SharedCodexRoot({ session, sessionInfo: { agentState: state }, workingDirectory: directory } as SessionBootstrapResult, {
         directory, generation: 'test', endpoint: 'mock', settingsFor: () => undefined,
         create: opts?.create ?? (async () => { throw new Error('Unexpected root creation'); }),
-        attached: opts?.attached, beforeSubscribe: opts?.beforeSubscribe, validateHistory: opts?.validateHistory,
+        attached: opts?.attached, desktop: opts?.desktop, beforeSubscribe: opts?.beforeSubscribe, validateHistory: opts?.validateHistory,
         end
     } satisfies RootHost);
     cleanups.push(async () => { await root.close(false); await rm(directory, { recursive: true, force: true }); });
     await root.prepare();
     if (opts?.turns) (root.client as unknown as { thread: { turns: NativeTurn[] } }).thread.turns = opts.turns;
-    await root.bind('thread', { model: 'mock', thread: { turns: [] }, ...opts?.resumeSettings }, opts?.attached ?? false);
+    await root.bind('thread', { ...(opts?.desktop === 'view' ? {} : { model: 'mock' }), thread: { turns: [] }, ...opts?.resumeSettings },
+        (opts?.attached ?? false) && opts?.desktop !== 'view');
     const native = root.client as unknown as {
         initialized: boolean;
         thread: { id: string; turns: NativeTurn[] };
@@ -743,7 +744,92 @@ it('keeps the active round measurable when only the hub reconnects', async () =>
         } finally { vi.useRealTimers(); }
     });
 
-    describe('shared permission modes', () => {
+describe('desktop controls', () => {
+    it('resumes on the first setting, renews the hold while viewed, and releases after input', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        const f = await fixture({ attached: true, desktop: 'view' });
+        const request = vi.spyOn(f.root.client, 'request');
+        await f.root.activate();
+        const keepWatching = f.rpc.get(RPC_METHODS.WatchCodexDesktop)!;
+        const setConfig = f.rpc.get(RPC_METHODS.SetSessionConfig)!;
+        await keepWatching({});
+        expect(request).not.toHaveBeenCalledWith('thread/resume', expect.anything());
+
+        await expect(setConfig({ collaborationMode: 'plan' })).resolves.toMatchObject({ applied: { collaborationMode: 'plan' } });
+        expect(request).toHaveBeenCalledWith('thread/resume', { threadId: 'thread', excludeTurns: true });
+        expect(request).toHaveBeenCalledWith('thread/settings/update', expect.objectContaining({
+            collaborationMode: { mode: 'plan', settings: { model: 'mock', reasoning_effort: null, developer_instructions: null } }
+        }));
+        expect(f.root.desktopMode).toBe('background');
+
+        const selectedAt = Date.now();
+        for (const elapsed of [20_000, 40_000, 60_000, 80_000, 100_000, 120_000]) {
+            vi.setSystemTime(selectedAt + elapsed);
+            await keepWatching({});
+            expect(await f.root.canReleaseDesktop()).toBe(false);
+        }
+        f.submit('hello', 'mobile-input');
+        await vi.waitFor(() => expect(f.native.queue).toHaveLength(1));
+        vi.setSystemTime(selectedAt + 121_000);
+        expect(await f.root.canReleaseDesktop()).toBe(false);
+        f.native.queue = [];
+        const turn = { id: 'next-turn', status: 'inProgress', items: [] };
+        f.native.thread.turns.push(turn);
+        f.native.notify('turn/started', { threadId: 'thread', turn });
+        f.native.notify('item/started', { threadId: 'thread', turnId: turn.id,
+            item: { id: 'user', type: 'userMessage', clientId: 'mobile-input', content: [] } });
+        await vi.waitFor(() => expect(f.consumed).toHaveBeenCalledWith(['mobile-input'], { steered: undefined }));
+        expect(await f.root.canReleaseDesktop()).toBe(false);
+        turn.status = 'completed';
+        f.native.notify('turn/completed', { threadId: 'thread', turn });
+        await f.drain();
+        expect(await f.root.canReleaseDesktop()).toBe(true);
+    });
+
+    it('releases an idle settings writer when the foreground lease expires', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        const idle = await fixture({ attached: true, desktop: 'view' });
+        await idle.root.activate();
+        await idle.rpc.get(RPC_METHODS.SetSessionConfig)!({ serviceTier: 'fast' });
+        vi.setSystemTime(Date.now() + 45_000);
+        expect(await idle.root.canReleaseDesktop()).toBe(true);
+    });
+
+    it('keeps a refused setting out of the queue and permits a later retry', async () => {
+        const f = await fixture({ attached: true, desktop: 'view' });
+        await f.root.activate();
+        const native = f.root.client.request.bind(f.root.client);
+        let busy = true;
+        const request = vi.spyOn(f.root.client, 'request').mockImplementation((method, params) => {
+            if (method === 'thread/resume' && busy) return Promise.reject(new Error('thread already has an active writer'));
+            return native(method, params);
+        });
+        const setConfig = f.rpc.get(RPC_METHODS.SetSessionConfig)!;
+        await expect(setConfig({ model: 'another' })).rejects.toMatchObject({ code: 'desktop_control_unavailable' });
+        expect(f.root.desktopMode).toBe('view');
+        expect(request.mock.calls.some(([method]) => method === 'thread/settings/update')).toBe(false);
+        busy = false;
+        await expect(setConfig({ model: 'another' })).resolves.toMatchObject({ applied: { model: 'another' } });
+    });
+
+    it('rejects a changed native permission before sending', async () => {
+        const f = await fixture({ attached: true, desktop: 'view' });
+        await f.root.activate();
+        const native = f.root.client.request.bind(f.root.client);
+        vi.spyOn(f.root.client, 'request').mockImplementation(async (method, params) => {
+            const result = await native(method, params);
+            return method === 'thread/resume'
+                ? { ...result as Record<string, unknown>, sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'on-request', approvalsReviewer: 'user' }
+                : result;
+        });
+        const verify = f.rpc.get(RPC_METHODS.CheckCodexDesktopPermission)!;
+        await expect(verify({ permissionMode: 'read-only' })).rejects.toMatchObject({ code: 'desktop_permission_changed' });
+        await expect(verify({ permissionMode: 'default' })).resolves.toEqual({ permissionMode: 'default' });
+        expect(f.native.queue).toHaveLength(0);
+    });
+});
+
+describe('shared permission modes', () => {
     it('switches native auto-review on and back to the human reviewer', async () => {
         const f = await fixture();
         expect((await f.root.applySettings({ permissionMode: 'autoReview' })).applied.permissionMode).toBe('autoReview');

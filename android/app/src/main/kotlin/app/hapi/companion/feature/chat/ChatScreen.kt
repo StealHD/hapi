@@ -164,6 +164,9 @@ internal fun ChatScreen(
     val codexPlanActions by viewModel.codexPlanActions.collectAsState()
     val queuedRows by viewModel.queuedRows.collectAsState()
     val configState by viewModel.config.collectAsState()
+    LaunchedEffect(viewModel, foreground, configState.canWatchDesktop) {
+        if (foreground && configState.canWatchDesktop) viewModel.watchDesktopWhileVisible()
+    }
     val cursorReopenGate by viewModel.cursorReopenGate.collectAsState()
     val cursorMigrationBanner by viewModel.cursorMigrationBanner.collectAsState()
     // Web `resolveCursorReopenGate` text mapping: the definitive-missing and
@@ -662,8 +665,11 @@ internal fun ChatScreen(
             onSetPermissionMode = viewModel::setPermissionMode,
             onSetModel = viewModel::setModel,
             onSetEffort = viewModel::setEffort,
-            onLoadModelOptions = viewModel::loadModelOptions,
+            onLoadModelOptions = { viewModel.loadModelOptions() },
+            onRetryModels = { viewModel.loadModelOptions(force = true) },
             onSetServiceTier = viewModel::setServiceTier,
+            onSetCollaborationMode = viewModel::setCollaborationMode,
+            onReconnectDesktop = viewModel::reconnectDesktop,
         )
     }
     if (outlineSheetOpen) {

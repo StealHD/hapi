@@ -739,6 +739,38 @@ describe('HappyComposer send-error atomic restore', () => {
     })
 })
 
+describe('HappyComposer shared conversation commands', () => {
+    afterEach(cleanup)
+
+    it.each(['none', 'replace', 'erase'])('preserves edits (%s) when a clear is rejected', async (edit) => {
+        let finish!: (sessionId: string | null) => void
+        const onClearConversation = vi.fn(() => new Promise<string | null>(resolve => { finish = resolve }))
+        const onConversationCleared = vi.fn()
+        render(<ComposerHarness initialText="/clear" controls={{ current: null }}
+            composerOverrides={{ onClearConversation, onConversationCleared }} />)
+
+        send()
+        expect(input()).toHaveValue('/clear')
+        if (edit !== 'none') fireEvent.change(input(), { target: { value: edit === 'replace' ? 'new draft' : '' } })
+        send()
+        expect(onClearConversation).toHaveBeenCalledTimes(1)
+        await act(async () => finish(null))
+
+        expect(onConversationCleared).not.toHaveBeenCalled()
+        expect(input()).toHaveValue(edit === 'none' ? '/clear' : edit === 'replace' ? 'new draft' : '')
+    })
+
+    it('clears a successful unchanged command before navigating', async () => {
+        const onClearConversation = vi.fn(async () => 'new-session')
+        const onConversationCleared = vi.fn()
+        render(<ComposerHarness initialText="/new" controls={{ current: null }}
+            composerOverrides={{ onClearConversation, onConversationCleared }} />)
+        send()
+        await waitFor(() => expect(onConversationCleared).toHaveBeenCalledWith('new-session'))
+        expect(input()).toHaveValue('')
+    })
+})
+
 describe('HappyComposer send intent gestures', () => {
     afterEach(() => {
         cleanup()

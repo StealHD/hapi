@@ -562,7 +562,7 @@ internal fun composerSendGate(state: ComposerUiState, attachments: List<Composer
         !state.isSending && !state.isImportingShare
     val action = when {
         state.isSending || state.isImportingShare -> ComposerPrimaryAction.Sending
-        state.canSteer && !hasDraft -> ComposerPrimaryAction.Stop
+        state.canAbort && !hasDraft -> ComposerPrimaryAction.Stop
         else -> ComposerPrimaryAction.Send
     }
     return ComposerSendGate(action, canSubmit)
@@ -1165,6 +1165,7 @@ private fun PrimaryActionButton(
             ComposerPrimaryAction.Stop -> ComposerFilledButton(
                 contentDescription = stringResource(R.string.chat_composer_abort),
                 onClick = onAbort,
+                enabled = !state.abortPending,
                 // Accent, not alarm red: stopping a turn is routine.
                 color = MaterialTheme.colorScheme.primary,
             ) {

@@ -6,6 +6,7 @@
  * - #4  Zod error details exposed in response body (issues field)
  */
 import { describe, expect, it } from 'bun:test'
+import { SessionControlError } from '@hapi/protocol/rpcMethods'
 import { Hono } from 'hono'
 import type { SyncEngine } from '../../sync/syncEngine'
 import type { WebAppEnv } from '../middleware/auth'
@@ -458,6 +459,22 @@ describe('POST /api/sessions/:id/messages — scheduledAt + attachments rejected
 // ---------------------------------------------------------------------------
 
 describe('POST /api/sessions/:id/messages — inactive session response shape', () => {
+    it('preserves the desktop permission change error for clients to restore the draft', async () => {
+        const { app } = createApp({
+            sendMessage: async () => {
+                throw new SessionControlError('desktop_permission_changed', 'Confirm the permission before sending')
+            }
+        })
+        const response = await app.request('/api/sessions/session-1/messages', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'my draft' })
+        })
+        expect(response.status).toBe(409)
+        expect(await response.json()).toEqual({
+            error: 'Confirm the permission before sending',
+            code: 'desktop_permission_changed'
+        })
+    })
+
     it('returns 409 with code "session_inactive" when sending to an inactive session', async () => {
         const { app, sentMessages } = createApp({ active: false })
 

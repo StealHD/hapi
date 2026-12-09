@@ -51,6 +51,7 @@ export const RPC_METHODS = {
     CodexDesktop: 'codexDesktop',
     CodexProjectIndex: 'codexProjectIndex',
     WatchCodexDesktop: 'watchCodexDesktop',
+    CheckCodexDesktopPermission: 'checkCodexDesktopPermission',
     ListLocalSessions: 'listLocalSessions',
     /** Cursor-only: ACP verify + legacy→ACP transplant before creating a HAPI row. */
     PrepareCursorImport: 'prepareCursorImport',
@@ -92,6 +93,18 @@ export const RPC_METHODS = {
 } as const
 
 export const RPC_TARGET_MISSING_ERROR_CODE = 'rpc_target_missing' as const
+
+export const SESSION_CONTROL_ERRORS = [
+    'desktop_control_unavailable', 'desktop_permission_changed', 'settings_unconfirmed',
+    'session_inactive', 'operation_rejected', 'operation_unconfirmed'
+] as const
+export type SessionControlErrorCode = typeof SESSION_CONTROL_ERRORS[number]
+
+export class SessionControlError extends Error {
+    constructor(readonly code: SessionControlErrorCode, message: string) {
+        super(message)
+    }
+}
 
 /** Select the exact machine/PID; the handler still validates the OS start marker. */
 export function getSessionStopPreparationMethod(machineId: string, pid: number): string {

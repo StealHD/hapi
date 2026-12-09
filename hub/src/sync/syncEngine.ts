@@ -16,7 +16,7 @@ import type { AbortChunkedUploadResponse, CursorChatStoreStatus, CursorMigrateOu
 import { FORK_PREVIEW_TAIL_ROWS, type ForkBoundary, type ForkBoundaryErrorCode, type ForkPreviewRequest, type ForkPreviewResponse, type ForkPreviewRow } from '@hapi/protocol/forkBoundary'
 import type { UsageQueryAgent, UsageQueryAgentSettings, UsageQueryResult, UsageQuerySettingsResponse, UsageQueryTemplate } from '@hapi/protocol/usageQuery'
 import type { SteerQueuedMessageResponse } from '@hapi/protocol/schemas'
-import type { SessionStopPreparationLease } from '@hapi/protocol/rpcMethods'
+import { RPC_METHODS, RPC_TARGET_MISSING_ERROR_CODE, SessionControlError, type SessionControlErrorCode, type SessionStopPreparationLease } from '@hapi/protocol/rpcMethods'
 import type { ListLocalSessionsRpcResponse, LocalSessionFlavor } from '@hapi/protocol/localTranscript'
 import type { CopilotReasoningEffortResponse, ImplementCodexPlanResult, KimiReasoningEffortResponse } from '@hapi/protocol/apiTypes'
 import type { AgentFlavor, BackgroundTask, CodexCollaborationMode, CopilotAgentMode, DecryptedMessage, ExternalRef, PermissionMode, Session, SyncEvent } from '@hapi/protocol/types'
@@ -359,6 +359,7 @@ export class SyncEngine {
      * Heartbeats retry persisted desired state until reconcile succeeds.
      */
     private readonly pendingAutoBridgeReconcile = new Set<string>()
+    private readonly desktopControlTails = new Map<string, Promise<unknown>>()
 
     constructor(
         private readonly store: Store,
@@ -1096,9 +1097,7 @@ export class SyncEngine {
                 && session.metadata?.flavor === 'cursor'
         )
         const results = await Promise.allSettled(
-            targets.map((session) => this.rpcGateway.requestSessionConfig(session.id, {
-                autoBridgeTransientModelErrors: enabled
-            }))
+            targets.map((session) => this.applyCursorAutoBridgeSetting(session.id, enabled))
         )
         results.forEach((result, index) => {
             const id = targets[index]!.id
@@ -1133,9 +1132,7 @@ export class SyncEngine {
                     return
                 }
                 const enabled = await readAutoBridgeTransientModelErrorsEnabled(dataDir)
-                await this.rpcGateway.requestSessionConfig(sessionId, {
-                    autoBridgeTransientModelErrors: enabled
-                })
+                await this.applyCursorAutoBridgeSetting(sessionId, enabled)
                 this.pendingAutoBridgeReconcile.delete(sessionId)
             })
         } catch (error) {
@@ -1144,6 +1141,17 @@ export class SyncEngine {
                 `[sync] failed to reconcile auto-bridge setting for session ${sessionId}`,
                 error
             )
+        }
+    }
+
+    private async applyCursorAutoBridgeSetting(sessionId: string, enabled: boolean): Promise<void> {
+        const reply = await this.rpcGateway.requestSessionConfig(sessionId, { autoBridgeTransientModelErrors: enabled }) as {
+            applied?: { autoBridgeTransientModelErrors?: boolean }
+            error?: unknown
+        } | null
+        if (typeof reply?.error === 'string') throw new SessionControlError('operation_rejected', reply.error)
+        if (reply?.applied?.autoBridgeTransientModelErrors !== enabled) {
+            throw new SessionControlError('operation_unconfirmed', 'Cursor did not confirm its auto-bridge setting.')
         }
     }
 
@@ -1999,7 +2007,7 @@ export class SyncEngine {
      */
     async restartMachineRunner(machineId: string, namespace: string): Promise<
         | { type: 'success'; message: string }
-        | { type: 'error'; message: string; code: 'machine_not_found' | 'machine_offline' | 'restart_unsupported' | 'restart_failed' }
+        | { type: 'error'; message: string; code: 'machine_not_found' | 'machine_offline' | 'restart_unsupported' | 'restart_failed' | SessionControlErrorCode | typeof RPC_TARGET_MISSING_ERROR_CODE }
     > {
         const machine = this.machineCache.getMachineByNamespace(machineId, namespace)
             ?? this.machineCache.refreshMachine(machineId)
@@ -2023,7 +2031,9 @@ export class SyncEngine {
             return {
                 type: 'error',
                 message: error instanceof Error ? error.message : 'Failed to restart runner',
-                code: 'restart_failed',
+                code: error instanceof SessionControlError ? error.code
+                    : error instanceof RpcTargetMissingError ? RPC_TARGET_MISSING_ERROR_CODE
+                        : 'restart_failed',
             }
         }
     }
@@ -2198,6 +2208,18 @@ export class SyncEngine {
         return this.machineCache.getOrCreateMachine(id, metadata, runnerState, namespace)
     }
 
+    private async withDesktopControl<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
+        if (!this.sessionCache.getSession(sessionId)?.metadata?.codexDesktop) return await operation()
+        const previous = this.desktopControlTails.get(sessionId) ?? Promise.resolve()
+        const next = previous.catch(() => undefined).then(operation)
+        this.desktopControlTails.set(sessionId, next)
+        try {
+            return await next
+        } finally {
+            if (this.desktopControlTails.get(sessionId) === next) this.desktopControlTails.delete(sessionId)
+        }
+    }
+
     async sendMessage(
         sessionId: string,
         payload: {
@@ -2216,8 +2238,23 @@ export class SyncEngine {
             deliveryMode?: MessageDeliveryMode | 'default'
         }
     ): Promise<void> {
+        await this.withDesktopControl(sessionId, () => this.sendMessageWithCurrentSettings(sessionId, payload))
+    }
+
+    private async sendMessageWithCurrentSettings(sessionId: string, payload: Parameters<SyncEngine['sendMessage']>[1]): Promise<void> {
         if (this.historyActionsInFlight.has(sessionId) || this.openCodeRewindPending(sessionId)) {
             throw new Error('Conversation history action already in progress')
+        }
+        const session = this.sessionCache.getSession(sessionId)
+        const expected = session?.metadata?.codexDesktopPermissionConfirmation
+        const alreadyInvoked = expected && payload.localId
+            && this.store.messages.getLocalMessageStates(sessionId, [payload.localId]).some(state => state.invokedAt !== null)
+        const requiresPermissionCheck = Boolean(expected && payload.scheduledAt == null && !alreadyInvoked)
+        if (expected && requiresPermissionCheck) {
+            if (!session?.active) throw new SessionControlError('session_inactive', 'Session is inactive')
+            // Keep the confirmed authority until the Runner accepts this input.
+            // Never overwrite changed native permissions as part of sending.
+            await this.rpcGateway.checkCodexDesktopPermission(sessionId, expected)
         }
         if (!this.sessionCache.getSession(sessionId)?.thinking) {
             this.automaticTitleSuggestionService.onTurnStarted(sessionId)
@@ -2227,6 +2264,9 @@ export class SyncEngine {
             ...payload,
             deliveryMode: steer || payload.deliveryMode === 'default' ? 'queue' : payload.deliveryMode
         })
+        if (requiresPermissionCheck && inserted) {
+            this.sessionCache.setCodexDesktopPermissionConfirmation(sessionId, null)
+        }
         // A replayed localId reuses its row, which an earlier steer may already have delivered.
         if (steer && inserted) this.steerFollowUp(actualSessionId, payload.localId!)
         const current = this.store.sessions.getSession(actualSessionId)
@@ -4399,9 +4439,13 @@ export class SyncEngine {
         if (!access.ok || !access.session.active || !access.session.metadata?.capabilities?.concurrentClients) {
             throw new Error('Clear requires an active shared session')
         }
+        const metadata = access.session.metadata
+        if (metadata.codexRuntime?.kind === 'attached' || (metadata.codexDesktop && metadata.capabilities?.terminal === false)) {
+            throw new SessionControlError('desktop_control_unavailable', 'Create a new conversation in the desktop client that owns this thread.')
+        }
         const result = await this.rpcGateway.clearConversation(access.sessionId)
         const child = await this.validateSharedChild(access.session, result.sessionId)
-        if (!child) throw new Error('Invalid shared-runtime clear binding')
+        if (!child) throw new SessionControlError('operation_unconfirmed', 'The Runner could not confirm the new conversation.')
         // No superseded-session redirect: only the initiating client navigates.
         return { sessionId: child.id }
     }
@@ -4536,20 +4580,21 @@ export class SyncEngine {
 
     async applySessionConfig(
         sessionId: string,
-        config: {
-            permissionMode?: PermissionMode
-            model?: { provider: string; modelId: string } | string | null
-            modelReasoningEffort?: string | null
-            effort?: string | null
-            serviceTier?: string | null
-            collaborationMode?: CodexCollaborationMode
-            copilotAgentMode?: CopilotAgentMode
-            autoBridgeTransientModelErrors?: boolean
-        }
+        config: Parameters<RpcGateway['requestSessionConfig']>[1]
+    ): Promise<void> {
+        await this.withDesktopControl(sessionId, () => this.applySessionConfigToRunner(sessionId, config))
+    }
+
+    private async applySessionConfigToRunner(
+        sessionId: string,
+        config: Parameters<RpcGateway['requestSessionConfig']>[1]
     ): Promise<void> {
         const session = this.sessionCache.getSession(sessionId)
         if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
         if (!session?.active) {
+            if (session?.metadata?.codexDesktop || session?.metadata?.codexRuntime?.kind === 'attached') {
+                throw new SessionControlError('session_inactive', 'Session is inactive')
+            }
             // For inactive sessions, update the in-memory cache directly without
             // an RPC call — the CLI is not running yet. The updated value will be
             // passed to the spawned process when the session is resumed.
@@ -4559,7 +4604,7 @@ export class SyncEngine {
 
         const result = await this.rpcGateway.requestSessionConfig(sessionId, config) as Record<string, unknown>
         if (!result || typeof result !== 'object') {
-            throw new Error('Invalid response from session config RPC')
+            throw new SessionControlError('operation_unconfirmed', 'Invalid response from session config RPC')
         }
         const obj = result as {
             error?: string
@@ -4571,23 +4616,37 @@ export class SyncEngine {
                 serviceTier?: Session['serviceTier']
                 collaborationMode?: Session['collaborationMode']
                 copilotAgentMode?: Session['copilotAgentMode']
+                autoBridgeTransientModelErrors?: boolean
             }
         }
         if (typeof obj.error === 'string' && obj.error.trim().length > 0) {
-            throw new Error(obj.error)
+            throw new SessionControlError('operation_rejected', obj.error)
         }
         const applied = obj.applied
         if (!applied || typeof applied !== 'object') {
-            throw new Error(`Missing applied session config, got: ${JSON.stringify(result)}`)
+            throw new SessionControlError('operation_unconfirmed', 'The Runner did not confirm the session settings.')
         }
 
         const requestedKeys = Object.keys(config) as Array<keyof typeof config>
         for (const key of requestedKeys) {
             if (!(key in applied)) {
-                throw new Error(`Session did not apply ${key}`)
+                throw new SessionControlError('operation_unconfirmed', `The Runner did not confirm ${key}.`)
             }
         }
+        if (config.autoBridgeTransientModelErrors !== undefined
+            && applied.autoBridgeTransientModelErrors !== config.autoBridgeTransientModelErrors) {
+            throw new SessionControlError('operation_unconfirmed', 'Cursor did not confirm its auto-bridge setting.')
+        }
 
+        if (session.metadata?.codexDesktop && config.permissionMode) {
+            const confirmation = MetadataSchema.shape.codexDesktopPermissionConfirmation.safeParse(applied.permissionMode)
+            if (!confirmation.success || !confirmation.data || confirmation.data !== config.permissionMode) {
+                throw new SessionControlError('settings_unconfirmed', 'Codex did not confirm the selected permission mode.')
+            }
+            if (!this.sessionCache.setCodexDesktopPermissionConfirmation(sessionId, confirmation.data)) {
+                throw new SessionControlError('settings_unconfirmed', 'The Hub could not save the permission confirmation.')
+            }
+        }
         this.sessionCache.applySessionConfig(sessionId, applied)
     }
 
@@ -5648,20 +5707,26 @@ export class SyncEngine {
     async watchCodexDesktop(sessionId: string, namespace: string): Promise<void> {
         const session = this.getSessionByNamespace(sessionId, namespace)
         const metadata = session?.metadata
-        const machine = metadata?.machineId && this.getMachineByNamespace(metadata.machineId, namespace)
         if (!session || !metadata?.codexDesktop || metadata.codexDesktop.projectIndex || metadata.codexDesktop.missing || metadata.conversationHistoryDiverged
-            || metadata.lifecycleState === 'archived' || !machine || !machine.active
-            || !machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)) {
-            throw new Error('Codex desktop cooperation unavailable')
+            || metadata.lifecycleState === 'archived') {
+            throw new SessionControlError('desktop_control_unavailable', 'Codex desktop cooperation unavailable')
+        }
+        const machine = metadata.machineId && this.getMachineByNamespace(metadata.machineId, namespace)
+        if (!machine || !machine.active) throw new RpcTargetMissingError(RPC_METHODS.WatchCodexDesktop, 'socket-disconnected')
+        if (!machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)) {
+            throw new SessionControlError('desktop_control_unavailable', 'Codex desktop cooperation is unavailable on this Runner')
         }
         if (session.active) {
-            if (metadata.codexDesktop.mode && metadata.codexDesktop.mode !== 'background') {
+            if (metadata.codexDesktop.mode) {
                 await this.rpcGateway.watchCodexDesktop(sessionId)
             }
             return
         }
         const result = await this.resumeSession(sessionId, namespace)
-        if (result.type === 'error') throw new Error(result.message)
+        if (result.type === 'error') {
+            if (result.code === 'no_machine_online') throw new RpcTargetMissingError(RPC_METHODS.WatchCodexDesktop, 'socket-disconnected')
+            throw new SessionControlError('operation_rejected', result.message)
+        }
     }
 
     async resumeSession(sessionId: string, namespace: string, opts?: { permissionMode?: PermissionMode }): Promise<ResumeSessionResult> {

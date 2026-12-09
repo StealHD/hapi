@@ -90,6 +90,7 @@ import app.hapi.protocol.wire.GrokReasoningEffortOption
 import app.hapi.protocol.wire.HapiJson
 import app.hapi.protocol.wire.Machine
 import app.hapi.protocol.wire.OpencodeReasoningEffortOption
+import app.hapi.protocol.wire.CodexDesktopState
 import app.hapi.protocol.wire.PiModelSummary
 import app.hapi.protocol.wire.SendMessageRequest
 import app.hapi.protocol.wire.Session
@@ -287,6 +288,8 @@ data class ComposerUiState(
      * the text can never go out without its attachments.
      */
     val isRestoringAttachments: Boolean = false,
+    val canAbort: Boolean = canSteer,
+    val abortPending: Boolean = false,
 )
 
 data class ShareImportFailure(val fileId: String, val status: SharedFileStatus)
@@ -351,7 +354,16 @@ data class SessionConfigUi(
     val serviceTier: String? = null,
     /** Fast mode section gate: the active codex model advertises a fast tier. */
     val fastModeAvailable: Boolean = false,
-)
+    val desktop: CodexDesktopState? = null,
+    val canWatchDesktop: Boolean = false,
+    val isApplying: Boolean = false,
+    val configError: String? = null,
+    val collaborationMode: String? = null,
+) {
+    val macOwnsControls get() = desktop?.macOwnsControls == true
+    val canChangeLiveSettings get() = active && !isApplying && !macOwnsControls
+    val canChangePermission get() = !isApplying && !macOwnsControls && (desktop == null || active)
+}
 
 /** One-shot side effects for the screen. */
 sealed interface ChatEvent {
@@ -829,6 +841,8 @@ class ChatViewModel(
     private val queuedOpPending = MutableStateFlow(false)
     private val permissionOverrides = MutableStateFlow<Map<String, PermissionRowOverride>>(emptyMap())
     private val configOpPending = MutableStateFlow(false)
+    private val configError = MutableStateFlow<String?>(null)
+    private val abortPending = MutableStateFlow(false)
     private val composerFocusRequest = MutableStateFlow(0L)
     private data class CodexPlanOperations(
         val pendingPlanId: String? = null,
@@ -1048,6 +1062,8 @@ class ChatViewModel(
         // is a chat message even while scratchlist mode is on, so the button
         // and banner must not promise a park (same condition as sendMessage).
         mutablePendingSchedule,
+        sessionStore.sessionDetail(sessionId),
+        abortPending,
     ) { values: Array<Any?> ->
         // Heterogeneous sources overflow the typed five-flow combine; the
         // samples pipeline above uses the same Array<Any?> unpacking.
@@ -1057,6 +1073,9 @@ class ChatViewModel(
             text = draft.text,
             isSending = values[1] as Boolean,
             canSteer = session.thinking && session.active,
+            canAbort = session.thinking && session.active &&
+                (values[8] as? Session)?.metadata?.codexDesktop?.canInterrupt != false,
+            abortPending = values[9] as Boolean,
             focusRequest = values[3] as Long,
             isImportingShare = values[4] as Boolean,
             caretPosition = draft.selectionEnd,
@@ -1119,8 +1138,9 @@ class ChatViewModel(
         summaryFlow(),
         catalogs,
         configOpPending,
-    ) { detail, summary, catalogs, _ ->
-        buildConfigUi(detail, summary, catalogs)
+        configError,
+    ) { detail, summary, catalogs, pending, error ->
+        buildConfigUi(detail, summary, catalogs).copy(isApplying = pending, configError = error)
     }.stateIn(scope, SharingStarted.Eagerly, buildConfigUi(null, null, ConfigCatalogs()))
 
     // ------------------------------------------------- conversation history --
@@ -2254,6 +2274,13 @@ class ChatViewModel(
             _events.tryEmit(ChatEvent.Notice(ChatNotice.ScheduleAttachmentConflict))
             return
         }
+        if (attachments.items.value.isEmpty() && scheduledAt == null &&
+            (text == "/clear" || text == "/new") &&
+            currentDetail()?.metadata?.capabilities?.concurrentClients == true
+        ) {
+            clearConversation()
+            return
+        }
         val attachmentMetadata = attachments.consume()
         if (text.isEmpty() && attachmentMetadata == null) return
         val deliveryMode = when {
@@ -2263,6 +2290,7 @@ class ChatViewModel(
             else -> "queue"
         }
         replaceComposerTextRaw("")
+        val emptyDraft = composerDraft.value
         // 分歧 (same intent as the web, Android-native restore): the web
         // clears the pick in SessionChat only after the send is accepted and
         // restores it on failure; the Android failed row already carries wire
@@ -2274,23 +2302,6 @@ class ChatViewModel(
         scope.launch {
             try {
                 drafts?.let { runCatching { it.clear(sessionId) } }
-                // A scheduled /clear|/new goes out as a queued message like any
-                // other scheduled text (web gates the shortcut the same way).
-                if (attachmentMetadata == null && scheduledAt == null &&
-                    (text == "/clear" || text == "/new") &&
-                    sessionStore.sessionDetail(sessionId).first()?.metadata?.capabilities?.concurrentClients == true) {
-                    sendInFlight.value = true
-                    try {
-                        val result = api.clearConversation(sessionId)
-                        emitSuperseded(result.sessionId)
-                    } catch (cancellation: CancellationException) {
-                        throw cancellation
-                    } catch (error: Exception) {
-                        replaceComposerTextRaw(text)
-                        _events.tryEmit(ChatEvent.Notice(ChatNotice.ReopenFailed(error.message)))
-                    } finally { sendInFlight.value = false }
-                    return@launch
-                }
                 performSend(
                     text = text,
                     localId = localIdGenerator(),
@@ -2299,8 +2310,38 @@ class ChatViewModel(
                     attachments = attachmentMetadata,
                     scheduledAt = scheduledAt,
                     isRetry = false,
+                    restoreDraft = {
+                        if (attachmentMetadata != null || scheduledAt != null || composerDraft.value !== emptyDraft) {
+                            false
+                        } else {
+                            setComposerText(text)
+                            true
+                        }
+                    },
                 )
             } finally { sendInFlight.value = false }
+        }
+    }
+
+    private fun clearConversation() {
+        val original = composerDraft.value
+        sendInFlight.value = true
+        scope.launch {
+            try {
+                val result = api.clearConversation(sessionId)
+                if (composerDraft.value === original) setComposerText("")
+                persistComposerDraft()
+                if (composerDraft.value.text.isNotEmpty()) {
+                    drafts?.let { runCatching { it.move(sessionId, result.sessionId) } }
+                }
+                emitSuperseded(result.sessionId)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                _events.tryEmit(ChatEvent.Notice(ChatNotice.ConfigUpdateFailed(error.message)))
+            } finally {
+                sendInFlight.value = false
+            }
         }
     }
 
@@ -2363,6 +2404,7 @@ class ChatViewModel(
         attachments: List<AttachmentMetadata>? = null,
         scheduledAt: Long? = null,
         isRetry: Boolean,
+        restoreDraft: (() -> Boolean)? = null,
     ): Boolean {
         // Wire constraint (SendMessageRequestSchema): scheduled sends exclude
         // attachments (and steer). No Android surface can produce the combo
@@ -2400,9 +2442,9 @@ class ChatViewModel(
                 throw cancellation
             } catch (error: Exception) {
                 if (error.isSessionInactive()) {
-                    resumeAndRetry(store, request, localId)
+                    resumeAndRetry(store, request, localId, restoreDraft)
                 } else {
-                    store.updateStatus(localId, MessageStatus.Failed)
+                    handleSendRejection(store, localId, error, restoreDraft)
                     false
                 }
             }
@@ -2426,6 +2468,7 @@ class ChatViewModel(
         store: MessageWindowStore,
         request: SendMessageRequest,
         localId: String,
+        restoreDraft: (() -> Boolean)?,
     ): Boolean {
         // Web `resolveSessionId` refuses the resume before the POST when the
         // session can't come back (cursor store gone — #1084). Same surface
@@ -2481,7 +2524,7 @@ class ChatViewModel(
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
-            targetStore.updateStatus(localId, MessageStatus.Failed)
+            handleSendRejection(targetStore, localId, error, restoreDraft)
         }
         if (targetSessionId != sessionId) {
             emitSuperseded(targetSessionId)
@@ -2489,8 +2532,28 @@ class ChatViewModel(
         return accepted
     }
 
-    /** `POST /abort` — confirm-free stop of the active turn. */
+    private suspend fun handleSendRejection(
+        store: MessageWindowStore,
+        localId: String,
+        error: Exception,
+        restoreDraft: (() -> Boolean)?,
+    ) {
+        val permissionChanged = error is ApiError && error.code == "desktop_permission_changed"
+        if (permissionChanged && restoreDraft?.invoke() == true) {
+            store.removeMessage(localId)
+        } else {
+            store.updateStatus(localId, MessageStatus.Failed)
+        }
+        if (permissionChanged) {
+            _events.tryEmit(ChatEvent.Notice(ChatNotice.ConfigUpdateFailed(error.message)))
+            sessionStore.scheduleRefresh()
+        }
+    }
+
+    /** Stop the active turn when remote control is available. */
     fun abortSession() {
+        if (currentDetail()?.metadata?.codexDesktop?.canInterrupt == false) return
+        if (!abortPending.compareAndSet(expect = false, update = true)) return
         scope.launch {
             try {
                 api.abortSession(sessionId)
@@ -2499,6 +2562,8 @@ class ChatViewModel(
                 throw cancellation
             } catch (error: Exception) {
                 _events.tryEmit(ChatEvent.Notice(ChatNotice.AbortFailed(error.message)))
+            } finally {
+                abortPending.value = false
             }
         }
     }
@@ -3173,26 +3238,56 @@ class ChatViewModel(
     private fun terminalControlled(detail: Session?): Boolean =
         detail?.agentState?.controlledByUser == true && detail?.metadata?.capabilities?.concurrentClients != true
 
-    /**
-     * `POST /permission-mode` with an optimistic detail flip; server truth on
-     * error. Inactive sessions stay switchable (web parity — the send path
-     * auto-resumes); only copilot sessions under local terminal control lose
-     * the switcher (web withholds the callback, SessionChat.tsx:2159-2163).
-     */
     fun setPermissionMode(mode: PermissionMode) {
-        if (currentFlavor() == "copilot" && terminalControlled(currentDetail())) return
-        runConfigChange(
-            optimistic = { it.copy(permissionMode = mode.wireId) },
-            call = { api.setPermissionMode(sessionId, mode.wireId) },
-        )
+        val detail = currentDetail()
+        val desktop = detail?.metadata?.codexDesktop
+        if (desktop != null && (detail?.active != true || desktop.macOwnsControls)) return
+        if (terminalControlled(detail) &&
+            (currentFlavor() == "copilot" || (currentFlavor() == "opencode" && mode.wireId == "plan"))
+        ) return
+        runConfigChange { api.setPermissionMode(sessionId, mode.wireId) }
+    }
+
+    /** Called by the foreground chat effect and cancelled on leave/background. */
+    suspend fun watchDesktopWhileVisible() {
+        while (true) {
+            refreshDesktopConnection(reportFailure = false)
+            delay(20_000)
+        }
+    }
+
+    fun reconnectDesktop() {
+        if (!sessionOpPending.compareAndSet(expect = false, update = true)) return
+        scope.launch {
+            try {
+                refreshDesktopConnection(reportFailure = true)
+            } finally {
+                sessionOpPending.value = false
+            }
+        }
+    }
+
+    private suspend fun refreshDesktopConnection(reportFailure: Boolean) {
+        try {
+            api.watchCodexDesktop(sessionId)
+            if (currentDetail()?.active != true || reportFailure) sessionStore.loadSessionDetail(sessionId)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            if (reportFailure) _events.tryEmit(ChatEvent.Notice(ChatNotice.ReopenFailed(error.message)))
+        }
+    }
+
+    private fun canChangeLiveConfig(allowLocal: Boolean = false): Boolean {
+        val detail = currentDetail() ?: return false
+        return detail.active && detail.metadata?.codexDesktop?.macOwnsControls != true
+            && (allowLocal || !terminalControlled(detail))
     }
 
     /** `POST /model` — null clears back to the agent default. */
     fun setModel(model: String?) {
-        runConfigChange(
-            optimistic = { it.copy(model = model) },
-            call = { api.setModel(sessionId, model) },
-        )
+        if (!canChangeLiveConfig()) return
+        runConfigChange { api.setModel(sessionId, model) }
     }
 
     /**
@@ -3202,18 +3297,11 @@ class ChatViewModel(
      */
     fun setEffort(effort: String?) {
         val usesReasoningEffort = currentFlavor() == "codex" || currentFlavor() == "opencode"
-        runConfigChange(
-            optimistic = {
-                if (usesReasoningEffort) it.copy(modelReasoningEffort = effort) else it.copy(effort = effort)
-            },
-            call = {
-                if (usesReasoningEffort) {
-                    api.setModelReasoningEffort(sessionId, effort)
-                } else {
-                    api.setEffort(sessionId, effort)
-                }
-            },
-        )
+        if (!canChangeLiveConfig(allowLocal = currentFlavor() == "pi")) return
+        runConfigChange {
+            if (usesReasoningEffort) api.setModelReasoningEffort(sessionId, effort)
+            else api.setEffort(sessionId, effort)
+        }
     }
 
     /**
@@ -3222,10 +3310,13 @@ class ChatViewModel(
      * session. Optimistic flip with the shared rollback.
      */
     fun setServiceTier(serviceTier: String) {
-        runConfigChange(
-            optimistic = { it.copy(serviceTier = serviceTier) },
-            call = { api.setServiceTier(sessionId, serviceTier) },
-        )
+        if (!canChangeLiveConfig()) return
+        runConfigChange { api.setServiceTier(sessionId, serviceTier) }
+    }
+
+    fun setCollaborationMode(mode: String) {
+        if (currentFlavor() != "codex" || !canChangeLiveConfig()) return
+        runConfigChange { api.setCollaborationMode(sessionId, mode) }
     }
 
     /** Flavors whose config sheet needs a dynamic catalog fetch. */
@@ -3245,7 +3336,7 @@ class ChatViewModel(
      * the section empty until the sheet is reopened. Other flavors are a
      * no-op (static/no catalog).
      */
-    fun loadModelOptions() {
+    fun loadModelOptions(force: Boolean = false) {
         val flavor = currentFlavor() ?: return
         if (flavor !in configCatalogFlavors) return
         val state = catalogs.value
@@ -3254,7 +3345,7 @@ class ChatViewModel(
             if (configLoadKey == key) return
             configLoadJob?.cancel()
         }
-        if (state.loadedFlavor == flavor && !state.loading) {
+        if (!force && state.loadedFlavor == flavor && !state.loading) {
             // Selection-keyed reuse for opencode: a cache fetched for another
             // selection is stale — refetch instead of serving it (web polls
             // the same RPC until the effective model's options land).
@@ -3452,19 +3543,25 @@ class ChatViewModel(
         )
     }
 
-    private fun runConfigChange(optimistic: (Session) -> Session, call: suspend () -> Unit) {
+    private fun runConfigChange(call: suspend () -> Unit) {
         if (!configOpPending.compareAndSet(expect = false, update = true)) return
-        sessionStore.updateDetailLocal(sessionId, optimistic)
+        configError.value = null
         scope.launch {
             try {
                 call()
+                sessionStore.loadSessionDetail(sessionId)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                // Roll back by rolling forward to server truth (an SSE patch
-                // may have moved other fields since the optimistic write).
-                runCatching { sessionStore.loadSessionDetail(sessionId) }
+                configError.value = error.message ?: ""
                 _events.tryEmit(ChatEvent.Notice(ChatNotice.ConfigUpdateFailed(error.message)))
+                try {
+                    sessionStore.loadSessionDetail(sessionId)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Exception) {
+                    sessionStore.scheduleRefresh()
+                }
             } finally {
                 configOpPending.value = false
             }
@@ -3577,6 +3674,11 @@ class ChatViewModel(
             effortOptions = effortOptions,
             serviceTier = serviceTier,
             fastModeAvailable = fastModeAvailable,
+            desktop = detail?.metadata?.codexDesktop,
+            collaborationMode = detail?.collaborationMode,
+            canWatchDesktop = detail?.metadata?.let {
+                it.codexDesktop?.canWatch == true && it.conversationHistoryDiverged != true && it.lifecycleState != "archived"
+            } == true,
         )
     }
 

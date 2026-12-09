@@ -799,6 +799,7 @@ export function ComposerButtons(props: {
     onTerminal: () => void
     showAbortButton: boolean
     abortDisabled: boolean
+    abortUnavailableReason?: string
     isAborting: boolean
     onAbort: () => void
     showSwitchButton: boolean
@@ -834,6 +835,7 @@ export function ComposerButtons(props: {
     modelValueOpen?: boolean
     onModelValueToggle?: () => void
     fastModeEnabled?: boolean
+    fastModeDisabled?: boolean
     onFastModeToggle?: () => void
     effortValueLabel?: string
     effortValueButtonRef?: Ref<HTMLButtonElement>
@@ -939,7 +941,7 @@ export function ComposerButtons(props: {
                         aria-label={t('misc.fastMode')}
                         aria-pressed={props.fastModeEnabled}
                         title={t('misc.fastMode')}
-                        disabled={props.controlsDisabled}
+                        disabled={props.fastModeDisabled ?? props.controlsDisabled}
                         onClick={props.onFastModeToggle}
                         className={`flex h-8 items-center rounded-full px-3 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                             props.fastModeEnabled
@@ -1009,7 +1011,7 @@ export function ComposerButtons(props: {
                     <button
                         type="button"
                         aria-label={t('composer.abort')}
-                        title={t('composer.abort')}
+                        title={props.abortUnavailableReason ?? t('composer.abort')}
                         disabled={props.abortDisabled}
                         className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-fg)]/60 transition-colors hover:bg-[var(--app-bg)] hover:text-red-500 disabled:cursor-not-allowed disabled:opacity-50"
                         onClick={props.onAbort}

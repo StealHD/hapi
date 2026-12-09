@@ -1,7 +1,21 @@
 import type { Context } from 'hono'
 import { FOLLOW_SESSION_REDIRECTS_HEADER } from '@hapi/protocol'
+import { RPC_TARGET_MISSING_ERROR_CODE, SessionControlError } from '@hapi/protocol/rpcMethods'
+import { RpcTargetMissingError } from '../../sync/rpcGateway'
 import type { Machine, Session, SyncEngine } from '../../sync/syncEngine'
 import type { WebAppEnv } from '../middleware/auth'
+
+export function sessionControlFailure(c: Context<WebAppEnv>, error: unknown, fallback: string): Response {
+    if (error instanceof RpcTargetMissingError) {
+        return c.json({ error: 'Runner connection unavailable. Reconnect and try again.', code: RPC_TARGET_MISSING_ERROR_CODE }, 503)
+    }
+    if (error instanceof SessionControlError) {
+        const status = error.code === 'operation_unconfirmed' ? 503 : 409
+        return c.json({ error: error.message, code: error.code }, status)
+    }
+    const message = error instanceof Error ? error.message : fallback
+    return c.json({ error: message, code: 'operation_rejected' }, 409)
+}
 
 export function requireSyncEngine(
     c: Context<WebAppEnv>,

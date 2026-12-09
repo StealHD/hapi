@@ -82,6 +82,9 @@ struct SessionConfigView: View {
             )
         )
         .onAppear { model.loadModels() }
+        .onChange(of: model.config.active) { _, active in
+            if active { model.loadModels(retry: true) }
+        }
         .sheet(isPresented: $modelPickerOpen) {
             let options = (model.config.modelOptions ?? []).map {
                 ModelPickerOption(value: $0.value, label: $0.label)
@@ -117,16 +120,25 @@ struct SessionConfigView: View {
 
     private var settingsForm: some View {
         Form {
-            if !model.config.active {
+            if !model.config.active, let desktop = model.config.desktop {
+                statusNotice("Reconnect to this desktop session before changing settings.")
+                if desktop.canWatch {
+                    Button("Reconnect") { model.reconnectDesktop() }
+                        .disabled(model.desktopReconnectPending)
+                }
+            } else if !model.config.active {
                 statusNotice("Session is offline — changes apply after it resumes or may be rejected.")
+            } else if model.config.macOwnsControls {
+                statusNotice("This conversation is controlled on the Mac.")
             } else if model.config.controlledByUser {
                 statusNotice("Session is controlled from the terminal — config changes will be rejected.")
             }
 
-            if model.showsModel || model.showsEffort {
+            if model.showsModel || model.showsEffort || model.config.fastModeAvailable {
                 Section {
                     if model.showsModel { modelRow }
                     if model.showsEffort { effortMenu }
+                    if model.config.fastModeAvailable { fastModeMenu }
                 }
                 .disabled(model.isApplying)
             }
@@ -151,18 +163,19 @@ struct SessionConfigView: View {
         SessionConfigMenu(
             title: "Permission mode", value: Text(verbatim: model.permission.label), tone: model.permission.tone
         ) {
-            Picker("Permission mode", selection: Binding(
-                get: { model.permission }, set: { model.selectPermission($0) }
-            )) {
-                if !model.config.permissionModes.contains(where: { $0.mode == model.permission }) {
-                    permissionOption(PermissionModeOption(mode: model.permission)).disabled(true)
+            ForEach(model.config.permissionModes, id: \.mode) { option in
+                Button { model.selectPermission(option.mode) } label: {
+                    if option.mode == model.permission {
+                        Label { permissionOption(option) } icon: { Image(systemName: "checkmark") }
+                    } else {
+                        permissionOption(option)
+                    }
                 }
-                ForEach(model.config.permissionModes, id: \.mode) { option in
-                    permissionOption(option)
-                }
+                .disabled(!model.config.canSelectPermission(option.mode))
+                .accessibilityIdentifier("session-config-permission-\(option.mode.rawValue)")
             }
-            .pickerStyle(.inline)
         }
+        .disabled(!model.config.canChangePermission)
         .accessibilityIdentifier("session-config-permission")
     }
 
@@ -178,8 +191,6 @@ struct SessionConfigView: View {
                 Text(verbatim: option.label)
             }
         }
-        .tag(option.mode)
-        .accessibilityIdentifier("session-config-permission-\(option.mode.rawValue)")
     }
 
     private var collaborationMenu: some View {
@@ -215,11 +226,26 @@ struct SessionConfigView: View {
             }
             .pickerStyle(.inline)
         }
+        .disabled(!model.canChangeEffort)
         .accessibilityIdentifier("session-config-effort")
     }
 
+    private var fastModeMenu: some View {
+        SessionConfigMenu(title: "Fast Mode", value: Text(model.config.serviceTier == .fast ? "Fast" : "Standard")) {
+            Picker("Fast Mode", selection: Binding(
+                get: { model.config.serviceTier }, set: { model.selectFastMode($0) }
+            )) {
+                Text("Standard").tag(ServiceTier.standard)
+                Text("Fast").tag(ServiceTier.fast)
+            }
+            .pickerStyle(.inline)
+        }
+        .disabled(!model.canChangeFastMode)
+        .accessibilityIdentifier("session-config-fast-mode")
+    }
+
     private var modelRow: some View {
-        let modelDisabled = model.config.modelOptionsLoading || model.modelLoadFailed || model.config.modelOptions?.isEmpty != false
+        let modelDisabled = !model.canChangeModel || model.config.modelOptionsLoading || model.modelLoadFailed || model.config.modelOptions?.isEmpty != false
         return VStack(alignment: .leading, spacing: 8) {
             Button {
                 modelPickerOpen = true
@@ -243,7 +269,7 @@ struct SessionConfigView: View {
             } else if model.modelLoadFailed {
                 Text("Failed to load models")
                     .foregroundStyle(.secondary)
-                Button("Retry") { model.loadModels() }
+                Button("Retry") { model.loadModels(retry: true) }
                     .buttonStyle(.borderless)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("session-config-model-retry")
@@ -251,6 +277,9 @@ struct SessionConfigView: View {
                 Text("Model list unavailable for this session.")
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("session-config-model-unavailable")
+                if model.config.active && model.config.flavor == "codex" {
+                    Button("Retry") { model.loadModels(retry: true) }.buttonStyle(.borderless)
+                }
             }
         }
     }

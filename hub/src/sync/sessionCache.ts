@@ -128,6 +128,11 @@ export function mergeSessionMetadataForSessionMerge(
         merged.preferredPermissionMode = oldObj.preferredPermissionMode
         changed = true
     }
+    if (newObj.codexDesktopPermissionConfirmation === undefined && oldObj.codexDesktopPermissionConfirmation !== undefined
+        && oldObj.codexSessionId === newObj.codexSessionId) {
+        merged.codexDesktopPermissionConfirmation = oldObj.codexDesktopPermissionConfirmation
+        changed = true
+    }
     if (typeof oldObj.preferredCopilotAgentMode === 'string' && typeof newObj.preferredCopilotAgentMode !== 'string') {
         merged.preferredCopilotAgentMode = oldObj.preferredCopilotAgentMode
         changed = true
@@ -1345,6 +1350,31 @@ export class SessionCache {
         }
 
         this.publisher.emit({ type: 'session-updated', sessionId, data: session })
+    }
+
+    setCodexDesktopPermissionConfirmation(
+        sessionId: string,
+        permissionMode: NonNullable<Session['metadata']>['codexDesktopPermissionConfirmation'] | null
+    ): boolean {
+        const session = this.sessions.get(sessionId) ?? this.refreshSession(sessionId)
+        if (!session) return false
+        for (let attempt = 0; attempt < METADATA_RETRY_ATTEMPTS; attempt += 1) {
+            const stored = this.store.sessions.getSessionByNamespace(sessionId, session.namespace)
+            const metadata = MetadataSchema.safeParse(stored?.metadata)
+            if (!stored || !metadata.success || !metadata.data.codexDesktop) return false
+            const result = this.store.sessions.updateSessionMetadata(
+                sessionId,
+                { ...(stored.metadata as Record<string, unknown>), codexDesktopPermissionConfirmation: permissionMode },
+                stored.metadataVersion,
+                session.namespace,
+                { touchUpdatedAt: false, preservePreallocation: true }
+            )
+            if (result.result === 'version-mismatch') continue
+            if (result.result === 'error') return false
+            this.refreshSession(sessionId)
+            return true
+        }
+        return false
     }
 
     private markRuntimeConfigUpdated(

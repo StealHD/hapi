@@ -13,7 +13,9 @@ export function useCodexModels(args: {
 }): {
     models: CodexModelSummary[]
     isLoading: boolean
+    isFetching: boolean
     error: string | null
+    reload: () => void
 } {
     const { api, sessionId, machineId } = args
     const enabled = Boolean(args.enabled && api && (sessionId || machineId))
@@ -71,6 +73,8 @@ export function useCodexModels(args: {
     return {
         models: query.data?.models ?? [],
         isLoading: query.isLoading,
+        isFetching: query.isFetching,
+        reload: () => { void query.refetch() },
         error: query.data?.success === false
             ? (query.data.error ?? 'Failed to load Codex models')
             : query.error instanceof Error

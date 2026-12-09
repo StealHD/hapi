@@ -1095,4 +1095,11 @@
     <string name="chat_warning_older_load_failed">加载历史消息失败，请点按重试</string>
     <string name="chat_warning_sync_failed">消息同步失败，请稍后重试</string>
     <string name="chat_attachment_uploading_percent">上传中 %1$d%%</string>
+    <string name="chat_config_desktop_offline">重新连接此桌面会话后再修改设置。</string>
+    <string name="chat_config_desktop_mac_control">此会话由 Mac 控制。</string>
+    <string name="chat_config_applying">正在应用设置…</string>
+    <string name="chat_config_retry_models">重试加载模型</string>
+    <string name="chat_config_collaboration">协作模式</string>
+    <string name="chat_config_collaboration_default">默认</string>
+    <string name="chat_config_collaboration_plan">计划</string>
 </resources>

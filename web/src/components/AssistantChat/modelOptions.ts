@@ -160,10 +160,9 @@ export function getModelOptionsForFlavor(
     if (flavor === 'gemini') {
         return getGeminiModelOptions(currentModel)
     }
-    // OpenCode discovers models dynamically via the listOpencodeModels RPC. Until
-    // those options arrive, render an empty list rather than the Claude fallback —
-    // the latter would surface unrelated Claude models in an OpenCode session.
-    if (flavor === 'opencode') {
+    // Codex and OpenCode expose their own model catalogs. An empty catalog
+    // has no selectable models.
+    if (flavor === 'opencode' || flavor === 'codex') {
         return []
     }
     // DSH is the same shape: its catalog arrives via the session's ACP model
@@ -233,12 +232,8 @@ export function getNextModelForFlavor(
     if (flavor === 'gemini') {
         return getNextGeminiModel(currentModel)
     }
-    // OpenCode discovers models dynamically via the listOpencodeModels RPC. Until
-    // those options arrive, pressing the Ctrl/Cmd+M shortcut must not fall through
-    // to the Claude preset cycler — that would post `sonnet`/`opus` into an
-    // OpenCode session and the next turn would attempt `session/set_model` with a
-    // Claude id. Keep the current model unchanged instead.
-    if (flavor === 'opencode') {
+    // The shortcut follows the same catalog availability as the picker.
+    if (flavor === 'opencode' || flavor === 'codex') {
         return normalizeCurrentModel(currentModel)
     }
     // DSH: same guard for the Ctrl/Cmd+M cycler — without the catalog the

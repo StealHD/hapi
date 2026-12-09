@@ -63,8 +63,17 @@ the connection after app updates. The older daemon setup below is separate.
 | ChatGPT loaded the chat through the launcher | Both clients share the official server. You can approve, deny or stop a running turn from the phone. |
 | An independent app or CLI owns the writer | The phone uses the native queue. Execution may wait for the owner. Use that owner for approvals and stop. |
 
-Wait for a mobile turn to finish before switching writers. Opening history alone
-does not acquire a cold writer. New Web chats are created in the same Codex
+Opening history or the settings panel leaves the native thread in browse mode.
+Selecting a setting can resume the same thread. HAPI waits for Codex to confirm
+the change and, while the chat stays open in the foreground, holds the writer
+through the first submitted turn. About 45 seconds after the foreground chat
+stops renewing its lease, an idle writer can release. If an independent Mac
+client holds the writer, change settings or stop the turn in that client.
+Reconnect to edit permissions on an offline desktop session. If Codex reports
+different permissions after a reconnect, select the desired permissions again
+before sending the saved draft.
+
+Wait for a mobile turn to finish before switching writers. New Web chats are created in the same Codex
 home. If an acknowledgment is lost, inspect the queue and history before
 resending. The local delivery record is keyed by the original message ID.
 

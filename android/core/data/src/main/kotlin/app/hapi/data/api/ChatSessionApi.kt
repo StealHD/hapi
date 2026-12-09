@@ -71,6 +71,16 @@ interface ChatSessionApi : MessagesApi, AttachmentUploadApi {
     /** Shared root creation; only the initiating client navigates. */
     suspend fun clearConversation(sessionId: String): ResumeSessionResponse
 
+    /** Codex collaboration mode is independent of sandbox permissions. */
+    suspend fun setCollaborationMode(sessionId: String, mode: String) {
+        throw UnsupportedOperationException("Collaboration mode is unavailable")
+    }
+
+    /** Renew the desktop history subscription while its chat is visible. */
+    suspend fun watchCodexDesktop(sessionId: String) {
+        throw UnsupportedOperationException("Desktop history is unavailable")
+    }
+
     /** Shared Codex client action, separate from permissions. Never auto-retry an unconfirmed result. */
     suspend fun implementCodexPlan(sessionId: String, planId: String)
 

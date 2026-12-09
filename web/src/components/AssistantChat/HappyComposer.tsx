@@ -46,6 +46,7 @@ import { supportsEffort, supportsModelChange, usesModelReasoningEffort, PI_THINK
 import type { PiThinkingLevel } from '@hapi/protocol'
 import { markSkillUsed } from '@/lib/recent-skills'
 import { useComposerDraft } from '@/hooks/useComposerDraft'
+import { clearDraft } from '@/lib/composer-drafts'
 import type { AttachmentDraftInput } from '@/lib/composer-attachment-drafts'
 import { persistInactiveComposerAttachments, setComposerDraftSnapshot, updateComposerDraftTextSnapshot, attachmentDraftRevision, resetInactiveComposerAttachmentVisibility } from '@/lib/composer-draft-transfer'
 import { useComposerEnterBehavior } from '@/hooks/useComposerEnterBehavior'
@@ -121,6 +122,7 @@ export type ComposerSendError = {
     id: number
     text: string
     message: string
+    code?: string | null
     scheduledAt: number | null
     /** False for guards that reject before the underlying message mutation starts. */
     mutationStarted: boolean
@@ -365,6 +367,14 @@ export function HappyComposer(props: {
     serviceTier?: string | null
     /** When provided, a Fast-mode toggle renders (Codex GPT-5.5 / GPT-5.4 only). */
     onServiceTierChange?: (serviceTier: string | null) => void
+    hideOpenCodePlan?: boolean
+    configurationPending?: boolean
+    settingsNotice?: { message: string; action?: { label: string; onClick: () => void; pending?: boolean } }
+    modelCatalogNotice?: { message: string; retry?: () => void }
+    controlError?: string | null
+    abortUnavailableReason?: string
+    onClearConversation?: () => Promise<string | null>
+    onConversationCleared?: (sessionId: string) => void
     onSwitchToRemote?: () => void
     onTerminal?: () => void
     terminalUnsupported?: boolean
@@ -482,6 +492,14 @@ export function HappyComposer(props: {
         serviceTier: rawServiceTier,
         onServiceTierChange,
         onSwitchToRemote,
+        configurationPending,
+        hideOpenCodePlan,
+        settingsNotice,
+        modelCatalogNotice,
+        controlError,
+        abortUnavailableReason,
+        onClearConversation,
+        onConversationCleared,
         onTerminal,
         terminalUnsupported = false,
         autocompletePrefixes = ['@', '/', '$'],
@@ -609,6 +627,7 @@ export function HappyComposer(props: {
 
     const configurationControlsDisabled = (!active && !allowSendWhenInactive) || isParkingScratchlist
     const controlsDisabled = disabled || threadIsDisabled || configurationControlsDisabled
+    const settingsControlsDisabled = controlsDisabled || configurationPending === true
     const trimmed = composerText.trim()
     const hasText = trimmed.length > 0
     const hasAttachments = attachments.length > 0
@@ -1048,18 +1067,12 @@ export function HappyComposer(props: {
         haptic('light')
     }, [api, suggestions, inputState, autocompletePrefixes, autocompleteSkillNames, haptic, richMentionsEnabled, handleUserEdit])
 
-    const abortDisabled = controlsDisabled || isAborting || !threadIsRunning
-    const switchDisabled = controlsDisabled || isSwitching || !controlledByUser
+    const abortDisabled = controlsDisabled || isAborting || !threadIsRunning || Boolean(abortUnavailableReason)
+    const switchDisabled = settingsControlsDisabled || isSwitching || !controlledByUser
     const showSwitchButton = Boolean(controlledByUser && onSwitchToRemote)
     const showTerminalButton = Boolean(onTerminal || terminalUnsupported)
     const terminalDisabled = controlsDisabled || terminalUnsupported
     const terminalLabel = terminalUnsupported ? t('terminal.unsupportedWindows') : t('composer.terminal')
-
-    useEffect(() => {
-        if (!isSwitching) return
-        if (controlledByUser) return
-        setIsSwitching(false)
-    }, [isSwitching, controlledByUser])
 
     const handleAbort = useCallback(() => {
         if (abortDisabled) return
@@ -1074,13 +1087,15 @@ export function HappyComposer(props: {
         try {
             await onSwitchToRemote()
         } catch {
+            // SessionChat displays the rejection next to the composer.
+        } finally {
             setIsSwitching(false)
         }
     }, [switchDisabled, onSwitchToRemote, haptic])
 
     const permissionModeOptions = useMemo(
-        () => getPermissionModeOptionsForFlavor(agentFlavor),
-        [agentFlavor]
+        () => getPermissionModeOptionsForFlavor(agentFlavor).filter((option) => !hideOpenCodePlan || option.mode !== 'plan'),
+        [agentFlavor, hideOpenCodePlan]
     )
     const collaborationModeOptions = useMemo(
         () => agentFlavor === 'codex' ? getCodexCollaborationModeOptions() : [],
@@ -1200,7 +1215,9 @@ export function HappyComposer(props: {
         if (pendingSendIntentRef) pendingSendIntentRef.current = 'default'
     }, [pendingSendIntentRef])
 
+    const clearInFlight = useRef(false)
     const handleSend = useCallback(async (intent: ComposerSendIntent = 'default') => {
+        if (configurationPending || clearInFlight.current) return
         if (dictationActive && (dictation.status === 'connected' || dictation.status === 'connecting')) {
             const canDirectSend = dictation.status === 'connected'
                 && dictationDirectSendEligible({
@@ -1293,6 +1310,26 @@ export function HappyComposer(props: {
             }
             return
         }
+        const snapshot = api.composer().getState()
+        if (onClearConversation && onConversationCleared && !props.scratchlistMode
+            && pendingSchedule == null && snapshot.attachments.length === 0 && /^\/(clear|new)$/.test(snapshot.text.trim())) {
+            if (!canSend) return
+            clearInFlight.current = true
+            const editGeneration = userEditGenerationRef.current
+            try {
+                const sessionId = await onClearConversation()
+                if (sessionId) {
+                    if (userEditGenerationRef.current === editGeneration && api.composer().getState().text === snapshot.text) {
+                        api.composer().setText('')
+                        if (props.sessionId) clearDraft(props.sessionId)
+                    }
+                    onConversationCleared(sessionId)
+                }
+            } finally {
+                clearInFlight.current = false
+            }
+            return
+        }
         // A retry intentionally clears composer state synchronously. It is
         // neither a replacement draft nor a dismissal: route onSuccess/onError
         // owns the inline-error transition for this new attempt. Drop the old
@@ -1341,6 +1378,9 @@ export function HappyComposer(props: {
         canSend,
         blocksScheduling,
         draftHydration.hasStoredAttachments,
+        configurationPending,
+        onClearConversation,
+        onConversationCleared,
         hasAttachments,
         hasText,
         onSuppressSendErrorRestore,
@@ -1583,14 +1623,14 @@ export function HappyComposer(props: {
     }, [haptic, showSettings, settingsSection])
 
     const handleModelChange = useCallback((nextModel: { provider: string; modelId: string } | string | null) => {
-        if (!onModelChange || configurationControlsDisabled) return
+        if (!onModelChange || configurationControlsDisabled || configurationPending) return
         onModelChange(nextModel)
         dismissSettings()
         haptic('light')
-    }, [onModelChange, configurationControlsDisabled, haptic, dismissSettings])
+    }, [onModelChange, configurationControlsDisabled, configurationPending, haptic, dismissSettings])
 
     const handleCursorModelRowClick = useCallback((nextModel: string | null) => {
-        if (!onModelChange || controlsDisabled) return
+        if (!onModelChange || settingsControlsDisabled) return
 
         const variants = nextModel && nextModel !== 'auto' && resolveModelVariantsForBase
             ? resolveModelVariantsForBase(nextModel)
@@ -1613,7 +1653,7 @@ export function HappyComposer(props: {
         haptic('light')
     }, [
         onModelChange,
-        controlsDisabled,
+        settingsControlsDisabled,
         resolveModelVariantsForBase,
         selectedModelBase,
         haptic,
@@ -1622,11 +1662,11 @@ export function HappyComposer(props: {
 
     const handleModelEffortChange = useCallback((nextWireId: string | null) => {
         const handler = onModelEffortChange ?? onModelChange
-        if (!handler || controlsDisabled) return
+        if (!handler || settingsControlsDisabled) return
         handler(nextWireId)
         dismissSettings()
         haptic('light')
-    }, [onModelEffortChange, onModelChange, controlsDisabled, haptic, dismissSettings])
+    }, [onModelEffortChange, onModelChange, settingsControlsDisabled, haptic, dismissSettings])
 
     useEffect(() => {
         if (!showSettings) return
@@ -1666,46 +1706,46 @@ export function HappyComposer(props: {
     }, [attachmentsReady])
 
     const handlePermissionChange = useCallback((mode: PermissionMode) => {
-        if (!onPermissionModeChange || controlsDisabled) return
+        if (!onPermissionModeChange || settingsControlsDisabled) return
         onPermissionModeChange(mode)
         dismissSettings()
         haptic('light')
-    }, [onPermissionModeChange, controlsDisabled, haptic, dismissSettings])
+    }, [onPermissionModeChange, settingsControlsDisabled, haptic, dismissSettings])
 
     const handleCollaborationChange = useCallback((mode: CodexCollaborationMode) => {
-        if (!onCollaborationModeChange || controlsDisabled) return
+        if (!onCollaborationModeChange || settingsControlsDisabled) return
         onCollaborationModeChange(mode)
         dismissSettings()
         haptic('light')
-    }, [onCollaborationModeChange, controlsDisabled, haptic, dismissSettings])
+    }, [onCollaborationModeChange, settingsControlsDisabled, haptic, dismissSettings])
 
     const handleCopilotAgentModeChange = useCallback((mode: CopilotAgentMode) => {
-        if (!onCopilotAgentModeChange || controlsDisabled) return
+        if (!onCopilotAgentModeChange || settingsControlsDisabled) return
         onCopilotAgentModeChange(mode)
         dismissSettings()
         haptic('light')
-    }, [onCopilotAgentModeChange, controlsDisabled, haptic, dismissSettings])
+    }, [onCopilotAgentModeChange, settingsControlsDisabled, haptic, dismissSettings])
 
     const handleModelReasoningEffortChange = useCallback((nextModelReasoningEffort: string | null) => {
-        if (!onModelReasoningEffortChange || controlsDisabled) return
+        if (!onModelReasoningEffortChange || settingsControlsDisabled) return
         onModelReasoningEffortChange(nextModelReasoningEffort)
         dismissSettings()
         haptic('light')
-    }, [onModelReasoningEffortChange, controlsDisabled, haptic, dismissSettings])
+    }, [onModelReasoningEffortChange, settingsControlsDisabled, haptic, dismissSettings])
 
     const handleEffortChange = useCallback((nextEffort: string | null) => {
-        if (!onEffortChange || configurationControlsDisabled) return
+        if (!onEffortChange || configurationControlsDisabled || configurationPending) return
         onEffortChange(nextEffort)
         dismissSettings()
         haptic('light')
-    }, [onEffortChange, configurationControlsDisabled, haptic, dismissSettings])
+    }, [onEffortChange, configurationControlsDisabled, configurationPending, haptic, dismissSettings])
 
     const handleServiceTierChange = useCallback((nextServiceTier: string | null) => {
-        if (!onServiceTierChange || controlsDisabled) return
+        if (!onServiceTierChange || settingsControlsDisabled) return
         onServiceTierChange(nextServiceTier)
         dismissSettings()
         haptic('light')
-    }, [onServiceTierChange, controlsDisabled, haptic, dismissSettings])
+    }, [onServiceTierChange, settingsControlsDisabled, haptic, dismissSettings])
 
     // 'standard' (not null) is the explicit Fast-off choice so it persists
     // distinctly from an untouched/account-default session.
@@ -1743,7 +1783,8 @@ export function HappyComposer(props: {
     const showModelAreaSettings = showModelSettings || showModelEffortSettings || showModelReasoningEffortSettings || showEffortSettings
     const showOtherSettings = showFastModeSettings || showCollaborationSettings || showCopilotAgentModeSettings
     const showSettingsButton = Boolean(
-        showCollaborationSettings
+        settingsNotice || modelCatalogNotice
+        || showCollaborationSettings
         || showCopilotAgentModeSettings
         || showPermissionSettings
         || showModelSettings
@@ -1801,7 +1842,7 @@ export function HappyComposer(props: {
     // Pi turns run for minutes with thread.isDisabled set the whole time, so
     // Pi keeps its model/effort controls live mid-turn (#1442) — the generic
     // disable rule (controlsDisabled) would lock them for the entire turn.
-    const modelEffortControlsDisabled = agentFlavor === 'pi' ? configurationControlsDisabled : controlsDisabled
+    const modelEffortControlsDisabled = agentFlavor === 'pi' ? configurationControlsDisabled || configurationPending === true : settingsControlsDisabled
 
     useEffect(() => {
         const handleGlobalKeyDown = (event: KeyboardEvent) => {
@@ -1809,14 +1850,14 @@ export function HappyComposer(props: {
                 || isDictateHotkeyBlockedTarget(event.target)) return
 
             if (matchesChatShortcut(event, shortcuts.planMode)) {
-                if (controlsDisabled) return
+                if (settingsControlsDisabled) return
                 if (showCollaborationSettings) {
                     event.preventDefault()
                     handleCollaborationChange(collaborationMode === 'plan' ? 'default' : 'plan')
                 } else if (showCopilotAgentModeSettings) {
                     event.preventDefault()
                     handleCopilotAgentModeChange(copilotAgentMode === 'plan' ? 'interactive' : 'plan')
-                } else if (showPermissionSettings && permissionModes.includes('plan')) {
+                } else if (showPermissionSettings && !hideOpenCodePlan && permissionModes.includes('plan')) {
                     const nextMode = permissionMode === 'plan' ? permissionModes.find((mode) => mode !== 'plan') : 'plan'
                     if (!nextMode) return
                     event.preventDefault()
@@ -1828,9 +1869,13 @@ export function HappyComposer(props: {
             // Pi requires provider-qualified IDs. Its model picker handles that selection.
             if (matchesChatShortcut(event, shortcuts.model) && agentFlavor !== 'pi'
                 && onModelChange && supportsModelChange(agentFlavor)) {
+                if (modelEffortControlsDisabled || modelOptions.length === 0) return
                 event.preventDefault()
-                onModelChange(getNextModelForFlavor(agentFlavor, model, availableModelOptions))
-                haptic('light')
+                const next = getNextModelForFlavor(agentFlavor, model, availableModelOptions)
+                if (next !== (model ?? null)) {
+                    onModelChange(next)
+                    haptic('light')
+                }
                 return
             }
             if (modelEffortControlsDisabled) return
@@ -1873,10 +1918,10 @@ export function HappyComposer(props: {
 
         window.addEventListener('keydown', handleGlobalKeyDown)
         return () => window.removeEventListener('keydown', handleGlobalKeyDown)
-    }, [shortcuts, agentFlavor, onModelChange, model, availableModelOptions, haptic, modelEffortControlsDisabled,
-        controlsDisabled, showCollaborationSettings, collaborationMode, handleCollaborationChange,
+    }, [shortcuts, agentFlavor, onModelChange, model, availableModelOptions, modelOptions, haptic, modelEffortControlsDisabled,
+        settingsControlsDisabled, showCollaborationSettings, collaborationMode, handleCollaborationChange,
         showCopilotAgentModeSettings, copilotAgentMode, handleCopilotAgentModeChange,
-        showPermissionSettings, permissionModes, permissionMode, handlePermissionChange,
+        showPermissionSettings, permissionModes, permissionMode, hideOpenCodePlan, handlePermissionChange,
         showModelReasoningEffortSettings, codexReasoningEffortOptions, modelReasoningEffort, defaultModelReasoningEffort, handleModelReasoningEffortChange,
         showEffortSettings, effort, selectedPiModel, claudeEffortOptions, handleEffortChange,
         showModelEffortSettings, modelEffortOptions, selectedModelVariant, handleModelEffortChange])
@@ -1961,10 +2006,32 @@ export function HappyComposer(props: {
         const sheetCopilotAgentModeSettings = showCopilotAgentModeSettings && sheetOthersOn
         const sheetModelAreaSettings = sheetModelSettings || sheetModelEffortSettings || sheetModelReasoningEffortSettings || sheetEffortSettings
         const sheetOtherSettings = sheetFastModeSettings || sheetCollaborationSettings || sheetCopilotAgentModeSettings
-        if (showSettings && (sheetCollaborationSettings || sheetCopilotAgentModeSettings || sheetPermissionSettings || sheetModelSettings || sheetModelEffortSettings || sheetModelReasoningEffortSettings || sheetEffortSettings || sheetFastModeSettings)) {
+        if (showSettings && (sheetCollaborationSettings || sheetCopilotAgentModeSettings || sheetPermissionSettings || sheetModelSettings || sheetModelEffortSettings || sheetModelReasoningEffortSettings || sheetEffortSettings || sheetFastModeSettings || settingsNotice || (modelCatalogNotice && sheetModelAreaOn))) {
             return (
                 <div ref={settingsOverlayRef} className={`${overlayPositionClass} w-full`}>
                     <FloatingOverlay maxHeight={320}>
+                        {settingsNotice ? (
+                            <div className="flex items-center justify-between gap-3 px-3 py-2 text-sm text-[var(--app-hint)]">
+                                <span>{settingsNotice.message}</span>
+                                {settingsNotice.action ? (
+                                    <button type="button" onClick={settingsNotice.action.onClick} disabled={settingsNotice.action.pending}
+                                        className="shrink-0 rounded border border-[var(--app-divider)] px-2 py-1 text-[var(--app-fg)]">
+                                        {settingsNotice.action.label}
+                                    </button>
+                                ) : null}
+                            </div>
+                        ) : null}
+                        {modelCatalogNotice && sheetModelAreaOn ? (
+                            <div role="status" className="flex items-center justify-between gap-3 px-3 py-2 text-sm text-[var(--app-hint)]">
+                                <span>{modelCatalogNotice.message}</span>
+                                {modelCatalogNotice.retry ? (
+                                    <button type="button" onClick={modelCatalogNotice.retry}
+                                        className="shrink-0 rounded border border-[var(--app-divider)] px-2 py-1 text-[var(--app-fg)]">
+                                        {t('button.retry')}
+                                    </button>
+                                ) : null}
+                            </div>
+                        ) : null}
                         {sheetModelSettings ? (
                             <div className="py-2">
                                 <div className="px-3 pb-1 text-xs font-semibold text-[var(--app-hint)]">
@@ -2077,7 +2144,7 @@ export function HappyComposer(props: {
                                     selectedModelVariant,
                                     model
                                 })}
-                                controlsDisabled={controlsDisabled}
+                                controlsDisabled={settingsControlsDisabled}
                                 onChange={handleModelEffortChange}
                                 title={cursorVariantDrillDownActive && cursorDrillDownBase
                                     ? cursorDrillDownBase
@@ -2099,9 +2166,9 @@ export function HappyComposer(props: {
                                     <button
                                         key={option.value ?? 'default'}
                                         type="button"
-                                        disabled={controlsDisabled}
+                                        disabled={settingsControlsDisabled}
                                         className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                                            controlsDisabled
+                                            settingsControlsDisabled
                                                 ? 'cursor-not-allowed opacity-50'
                                                 : 'cursor-pointer hover:bg-[var(--app-secondary-bg)]'
                                         }`}
@@ -2183,9 +2250,9 @@ export function HappyComposer(props: {
                                     <button
                                         key={option.mode}
                                         type="button"
-                                        disabled={controlsDisabled}
+                                        disabled={settingsControlsDisabled}
                                         className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                                            controlsDisabled
+                                            settingsControlsDisabled
                                                 ? 'cursor-not-allowed opacity-50'
                                                 : 'cursor-pointer hover:bg-[var(--app-secondary-bg)]'
                                         }`}
@@ -2224,9 +2291,9 @@ export function HappyComposer(props: {
                                     <button
                                         key={option.value ?? 'standard'}
                                         type="button"
-                                        disabled={controlsDisabled}
+                                        disabled={settingsControlsDisabled}
                                         className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                                            controlsDisabled
+                                            settingsControlsDisabled
                                                 ? 'cursor-not-allowed opacity-50'
                                                 : 'cursor-pointer hover:bg-[var(--app-secondary-bg)]'
                                         }`}
@@ -2265,9 +2332,9 @@ export function HappyComposer(props: {
                                     <button
                                         key={option.mode}
                                         type="button"
-                                        disabled={controlsDisabled}
+                                        disabled={settingsControlsDisabled}
                                         className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                                            controlsDisabled
+                                            settingsControlsDisabled
                                                 ? 'cursor-not-allowed opacity-50'
                                                 : 'cursor-pointer hover:bg-[var(--app-secondary-bg)]'
                                         }`}
@@ -2302,9 +2369,9 @@ export function HappyComposer(props: {
                                     <button
                                         key={option.mode}
                                         type="button"
-                                        disabled={controlsDisabled}
+                                        disabled={settingsControlsDisabled}
                                         className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                                            controlsDisabled
+                                            settingsControlsDisabled
                                                 ? 'cursor-not-allowed opacity-50'
                                                 : 'cursor-pointer hover:bg-[var(--app-secondary-bg)]'
                                         }`}
@@ -2353,6 +2420,8 @@ export function HappyComposer(props: {
     }, [
         showSettings,
         settingsSection,
+        settingsNotice,
+        modelCatalogNotice,
         agentFlavor,
         piModels,
         piSelectedModel,
@@ -2380,7 +2449,7 @@ export function HappyComposer(props: {
         fastModeOptions,
         suggestions,
         selectedIndex,
-        controlsDisabled,
+        settingsControlsDisabled,
         collaborationMode,
         permissionMode,
         model,
@@ -2463,6 +2532,13 @@ export function HappyComposer(props: {
                     {dictationActive && dictation.error ? (
                         <div role="alert" className="mb-2 rounded-md bg-[var(--app-subtle-bg)] px-3 py-2 text-sm text-red-600">
                             {dictation.error}
+                        </div>
+                    ) : null}
+
+                    {configurationPending || controlError ? (
+                        <div role={controlError ? 'alert' : 'status'}
+                            className="mb-2 rounded-md bg-[var(--app-subtle-bg)] px-3 py-2 text-sm text-[var(--app-fg)]">
+                            {controlError ?? t('composer.controlPending')}
                         </div>
                     ) : null}
 
@@ -2604,7 +2680,7 @@ export function HappyComposer(props: {
                             ) : null}
 
                             <ComposerButtons
-                                canSend={canSend}
+                                canSend={canSend && !configurationPending}
                                 controlsDisabled={controlsDisabled}
                                 showSettingsButton={showSettingsButton}
                                 settingsButtonRef={settingsButtonRef}
@@ -2620,6 +2696,7 @@ export function HappyComposer(props: {
                                 onTerminal={onTerminal ?? (() => {})}
                                 showAbortButton={showAbortButton}
                                 abortDisabled={abortDisabled}
+                                abortUnavailableReason={abortUnavailableReason}
                                 isAborting={isAborting}
                                 onAbort={handleAbort}
                                 showSwitchButton={showSwitchButton}
@@ -2645,6 +2722,7 @@ export function HappyComposer(props: {
                                 modelValueOpen={showSettings && settingsSection !== 'effort'}
                                 onModelValueToggle={handleModelValueToggle}
                                 fastModeEnabled={displayedServiceTier === 'fast'}
+                                fastModeDisabled={settingsControlsDisabled}
                                 onFastModeToggle={onServiceTierChange
                                     ? () => handleServiceTierChange(displayedServiceTier === 'fast' ? 'standard' : 'fast')
                                     : undefined}
@@ -2668,7 +2746,7 @@ export function HappyComposer(props: {
                             }
                         >
                             <UnifiedButton
-                                canSend={canSend}
+                                canSend={canSend && !configurationPending}
                                 voiceStatus={effectiveVoiceStatus}
                                 voiceEnabled={voiceEnabled}
                                 dictationEnabled={dictationActive}

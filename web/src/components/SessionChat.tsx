@@ -684,6 +684,8 @@ type SessionChatProps = {
     cursorChatOnDisk?: boolean
     reopenDisabledReason?: string
     reopenHint?: string
+    onSettingsReconnect?: () => void
+    settingsReconnecting?: boolean
     messages: DecryptedMessage[]
     messagesWarning: string | null
     hasMoreMessages: boolean
@@ -777,6 +779,14 @@ function SessionChatInner(props: SessionChatProps) {
     const { conciseChatMode, setConciseChatMode } = useConciseChatMode()
     const { groupingMode: toolGroupingMode } = getToolCardDisplayPresentation(toolCardDisplayMode)
     const [historyActionPending, setHistoryActionPending] = useState(false)
+    const [configurationPending, setConfigurationPending] = useState(false)
+    const controlInFlight = useRef(false)
+    const [controlError, setControlError] = useState<string | null>(null)
+    const isChatMounted = useRef(false)
+    useEffect(() => {
+        isChatMounted.current = true
+        return () => { isChatMounted.current = false }
+    }, [])
     const [branchPoint, setBranchPoint] = useState<{ messageLocalId?: string; messageId?: string } | null>(null)
     const [rewindForkFallback, setRewindForkFallback] = useState<string | null>(null)
     const forkFlow = useForkFlow({
@@ -1174,15 +1184,9 @@ function SessionChatInner(props: SessionChatProps) {
                 }
                 return accepted
             }
-            if (!scratchlistMode && scheduledAt == null && !attachments?.length
-                && props.session.metadata?.capabilities?.concurrentClients && /^\/(clear|new)\s*$/.test(text.trim())) {
-                const result = await props.api.clearConversation(props.session.id)
-                await navigate({ to: '/sessions/$sessionId', params: { sessionId: result.sessionId }, ...PRESERVE_SESSION_SIDEBAR_SCROLL })
-                return { attemptId: null }
-            }
             return props.onSend(text, attachments, scheduledAt, deliveryMode)
         },
-        [props.onSend, props.api, props.session.id, props.session.metadata?.capabilities?.concurrentClients, navigate, scratchlist, scratchlistMode],
+        [props.onSend, props.api, props.session.id, scratchlist, scratchlistMode],
     )
     const agentFlavor = props.session.metadata?.flavor ?? null
     const supportsModelReasoningEffort = agentFlavor === 'codex' || agentFlavor === 'opencode' || agentFlavor === 'dsh'
@@ -1203,6 +1207,10 @@ function SessionChatInner(props: SessionChatProps) {
         void queryClient.resetQueries({ queryKey: effortInvalidationKey, exact: true })
     }, [agentFlavor, sessionId, sessionModel, queryClient])
     const controlledByUser = props.session.agentState?.controlledByUser === true && !props.session.metadata?.capabilities?.concurrentClients
+    const desktopMode = props.session.metadata?.codexDesktop?.mode
+    const desktopControlUnavailable = props.session.active && desktopMode === 'queue'
+    const desktopAbortUnavailable = desktopMode === 'view' || desktopControlUnavailable
+    const canEditLiveSettings = props.session.active && !desktopControlUnavailable
     const codexCollaborationModeSupported = agentFlavor === 'codex' && !controlledByUser
     const codexModelsState = useCodexModels({
         api: props.api,
@@ -1942,39 +1950,53 @@ function SessionChatInner(props: SessionChatProps) {
         [reconciled.blocks]
     )
 
-    // Permission mode change handler
+    const reportControlError = useCallback((error: unknown) => {
+        haptic.notification('error')
+        const message = error instanceof ApiError && error.code === 'desktop_permission_changed'
+            ? t('composer.permissionChanged')
+            : apiErrorMessage(error, error instanceof ApiError
+                ? `${t('dialog.error.default')} (HTTP ${error.status})`
+                : t('dialog.error.default'))
+        setControlError(message)
+    }, [haptic, t])
+
+    const runSessionControl = useCallback(async <Result,>(request: () => Promise<Result>) => {
+        if (controlInFlight.current) return null
+        controlInFlight.current = true
+        setConfigurationPending(true)
+        setControlError(null)
+        try {
+            const result = await request()
+            haptic.notification('success')
+            return { result }
+        } catch (error) {
+            reportControlError(error)
+            return null
+        } finally {
+            try {
+                await props.onRefresh()
+            } catch {
+                // The operation outcome is authoritative even if the refresh fails.
+            }
+            controlInFlight.current = false
+            setConfigurationPending(false)
+        }
+    }, [haptic, props.onRefresh, reportControlError])
+
+    const needsPermissionConfirmation = props.sendError?.code === 'desktop_permission_changed'
     const handlePermissionModeChange = useCallback(async (mode: PermissionMode) => {
-        try {
-            await setPermissionMode(mode)
-            haptic.notification('success')
-            props.onRefresh()
-        } catch (e) {
-            haptic.notification('error')
-            console.error('Failed to set permission mode:', e)
-        }
-    }, [setPermissionMode, props.onRefresh, haptic])
+        if (controlledByUser && agentFlavor === 'opencode' && mode === 'plan') return
+        const result = await runSessionControl(() => setPermissionMode(mode))
+        if (result && needsPermissionConfirmation) props.onClearSendError?.()
+    }, [agentFlavor, controlledByUser, needsPermissionConfirmation, props.onClearSendError, runSessionControl, setPermissionMode])
 
-    const handleCollaborationModeChange = useCallback(async (mode: CodexCollaborationMode) => {
-        try {
-            await setCollaborationMode(mode)
-            haptic.notification('success')
-            props.onRefresh()
-        } catch (e) {
-            haptic.notification('error')
-            console.error('Failed to set collaboration mode:', e)
-        }
-    }, [setCollaborationMode, props.onRefresh, haptic])
+    const handleCollaborationModeChange = useCallback((mode: CodexCollaborationMode) => {
+        void runSessionControl(() => setCollaborationMode(mode))
+    }, [runSessionControl, setCollaborationMode])
 
-    const handleCopilotAgentModeChange = useCallback(async (mode: CopilotAgentMode) => {
-        try {
-            await setCopilotAgentMode(mode)
-            haptic.notification('success')
-            props.onRefresh()
-        } catch (e) {
-            haptic.notification('error')
-            console.error('Failed to set Copilot agent mode:', e)
-        }
-    }, [setCopilotAgentMode, props.onRefresh, haptic])
+    const handleCopilotAgentModeChange = useCallback((mode: CopilotAgentMode) => {
+        void runSessionControl(() => setCopilotAgentMode(mode))
+    }, [runSessionControl, setCopilotAgentMode])
 
     // Model mode change handler
     const handleModelChange = useCallback(async (model: SessionModelSelection) => {
@@ -2000,20 +2022,13 @@ function SessionChatInner(props: SessionChatProps) {
                 claudeModels: claudeModelsState.availableModels
             })
 
-        try {
-            await applyModelChangeWithReasoningRollback({
-                model,
-                previousModelReasoningEffort,
-                shouldClearReasoningEffort,
-                setModel: (nextModel) => setModel(nextModel, effortChange),
-                setModelReasoningEffort
-            })
-            haptic.notification('success')
-            props.onRefresh()
-        } catch (e) {
-            haptic.notification('error')
-            console.error('Failed to set model:', e)
-        }
+        await runSessionControl(() => applyModelChangeWithReasoningRollback({
+            model,
+            previousModelReasoningEffort,
+            shouldClearReasoningEffort,
+            setModel: (nextModel) => setModel(nextModel, effortChange),
+            setModelReasoningEffort
+        }))
     }, [
         agentFlavor,
         codexModelsState.models,
@@ -2022,10 +2037,9 @@ function SessionChatInner(props: SessionChatProps) {
         agyCurrentEffort,
         props.session.effort,
         props.session.modelReasoningEffort,
+        runSessionControl,
         setModelReasoningEffort,
         setModel,
-        props.onRefresh,
-        haptic
     ])
 
     const handleCursorBaseModelChange = useCallback(async (baseKey: string | null) => {
@@ -2068,66 +2082,47 @@ function SessionChatInner(props: SessionChatProps) {
         await enqueueCursorModelApply(() => handleModelChange(plan.wireId))
     }, [cursorPicker, cursorSelectedBase, enqueueCursorModelApply, handleModelChange, props.session.model])
 
-    const handleModelReasoningEffortChange = useCallback(async (modelReasoningEffort: string | null) => {
-        try {
-            await setModelReasoningEffort(modelReasoningEffort)
-            haptic.notification('success')
-            props.onRefresh()
-        } catch (e) {
-            haptic.notification('error')
-            console.error('Failed to set model reasoning effort:', e)
-            addToast?.({
-                title: t('dialog.error.default'),
-                body: apiErrorMessage(e, e instanceof ApiError
-                    ? `${t('dialog.error.default')} (HTTP ${e.status})`
-                    : t('dialog.error.default')),
-                sessionId: props.session.id,
-                url: `/sessions/${props.session.id}`
-            })
-        }
-    }, [setModelReasoningEffort, props.onRefresh, haptic, addToast, props.session.id, t])
+    const handleModelReasoningEffortChange = useCallback((effort: string | null) => {
+        void runSessionControl(() => setModelReasoningEffort(effort))
+    }, [runSessionControl, setModelReasoningEffort])
 
-    const handleEffortChange = useCallback(async (effort: string | null) => {
-        try {
-            if (agentFlavor === 'agy') {
-                await setModel(agyCurrentModel, { effort })
-            } else {
-                await setEffort(effort)
-            }
-            haptic.notification('success')
-            props.onRefresh()
-        } catch (e) {
-            haptic.notification('error')
-            console.error('Failed to set effort:', e)
-        }
-    }, [agentFlavor, agyCurrentModel, setModel, setEffort, props.onRefresh, haptic])
+    const handleEffortChange = useCallback((effort: string | null) => {
+        void runSessionControl(() => agentFlavor === 'agy'
+            ? setModel(agyCurrentModel, { effort })
+            : setEffort(effort))
+    }, [agentFlavor, agyCurrentModel, runSessionControl, setModel, setEffort])
 
-    const handleServiceTierChange = useCallback(async (serviceTier: string | null) => {
-        try {
-            await setServiceTier(serviceTier)
-            haptic.notification('success')
-            props.onRefresh()
-        } catch (e) {
-            haptic.notification('error')
-            console.error('Failed to set service tier:', e)
-        }
-    }, [setServiceTier, props.onRefresh, haptic])
+    const handleServiceTierChange = useCallback((serviceTier: string | null) => {
+        void runSessionControl(() => setServiceTier(serviceTier))
+    }, [runSessionControl, setServiceTier])
 
-    // Abort handler
     const handleAbort = useCallback(async () => {
-        await abortSession()
-        // Abort cancels pending/in-flight Bridge without recovered/failed/superseded
-        // metadata, and the session stays active — drop the local latch so Bridge
-        // is not stuck as "Bridging…" until remount.
-        setPendingBridgeEventId(null)
-        props.onRefresh()
-    }, [abortSession, props.onRefresh])
+        setControlError(null)
+        try {
+            await abortSession()
+            // Only an accepted abort cancels a pending Bridge and releases its latch.
+            setPendingBridgeEventId(null)
+        } catch (error) {
+            reportControlError(error)
+        } finally {
+            await Promise.resolve().then(props.onRefresh).catch(() => {})
+        }
+    }, [abortSession, props.onRefresh, reportControlError])
 
-    // Switch to remote handler
     const handleSwitchToRemote = useCallback(async () => {
-        await switchSession()
-        props.onRefresh()
-    }, [switchSession, props.onRefresh])
+        const applied = await runSessionControl(switchSession)
+        if (!applied) throw new Error('Remote control switch was not confirmed')
+    }, [runSessionControl, switchSession])
+
+    const handleClearConversation = useCallback(async () => {
+        const applied = await runSessionControl(() => props.api.clearConversation(props.session.id))
+        return applied?.result.sessionId ?? null
+    }, [props.api, props.session.id, runSessionControl])
+
+    const handleConversationCleared = useCallback((sessionId: string) => {
+        if (!isChatMounted.current) return
+        void navigate({ to: '/sessions/$sessionId', params: { sessionId }, ...PRESERVE_SESSION_SIDEBAR_SCROLL })
+    }, [navigate])
 
     const filesPanel = useSessionFilesPanel()
     const filesPanelOpen = filesPanel?.open ?? false
@@ -2221,6 +2216,7 @@ function SessionChatInner(props: SessionChatProps) {
         scheduledAt?: number | null,
         intent: ComposerSendIntent = 'default',
     ) => {
+        setControlError(null)
         // Route through the scratchlist-aware wrapper. When scratchlistMode
         // is on AND the payload is pure text, this turns into
         // addScratchlistEntry; otherwise it goes to props.onSend (the chat
@@ -2331,6 +2327,7 @@ function SessionChatInner(props: SessionChatProps) {
                 {props.session.active
                     ? t(('sessions.desktop.' + (props.session.metadata.codexDesktop.mode ?? 'view')) as 'sessions.desktop.view')
                     : t('sessions.desktop.idle')}
+                {props.session.thinking && desktopMode === 'view' ? ` · ${t('composer.stopOnMac')}` : null}
             </div>}
             <SessionHeader
                 session={props.session}
@@ -2546,14 +2543,6 @@ function SessionChatInner(props: SessionChatProps) {
                     </div>
 
                     <div className={outlineOpen ? 'max-sm:hidden' : undefined}>
-                        {codexCollaborationModeSupported && codexModelsState.error ? (
-                            <div className="px-3 pb-2">
-                                <div className="mx-auto w-full max-w-content rounded-md bg-[var(--app-subtle-bg)] p-3 text-sm text-red-600">
-                                    {t('session.codexModelsLoadFailed')}: {codexModelsState.error}
-                                </div>
-                            </div>
-                        ) : null}
-
                         {/*
                          * tiann/hapi#893: one-time banner shown on first
                          * v2-load when localStorage entries got migrated to
@@ -2716,18 +2705,49 @@ function SessionChatInner(props: SessionChatProps) {
                         contextWindow={reduced.latestUsage?.contextWindow ?? piContextWindow}
                         contextModel={reduced.latestUsage?.model ?? props.session.model}
                         controlledByUser={controlledByUser}
+                        configurationPending={configurationPending}
+                        controlError={controlError}
+                        abortUnavailableReason={desktopAbortUnavailable ? t('composer.stopOnMac') : undefined}
+                        onClearConversation={props.session.metadata?.capabilities?.concurrentClients ? handleClearConversation : undefined}
+                        onConversationCleared={handleConversationCleared}
+                        settingsNotice={
+                            desktopControlUnavailable
+                                ? { message: t('composer.settingsOnMac') }
+                                : !props.session.active
+                                    ? {
+                                        message: t('composer.settingsOffline'),
+                                        action: props.onSettingsReconnect ? {
+                                            label: t('chat.sendError.sessionInactive.action'),
+                                            onClick: props.onSettingsReconnect,
+                                            pending: props.settingsReconnecting,
+                                        } : undefined,
+                                    }
+                                    : controlledByUser ? { message: t('composer.settingsTerminal') } : undefined
+                        }
+                        modelCatalogNotice={canEditLiveSettings && codexCollaborationModeSupported
+                            && (codexModelsState.error || codexModelsState.models.length === 0)
+                            ? {
+                                message: codexModelsState.isFetching ? t('composer.modelsLoading')
+                                    : codexModelsState.error
+                                        ? `${t('session.codexModelsLoadFailed')} · ${codexModelsState.error}`
+                                        : t('composer.modelsUnavailable'),
+                                retry: codexModelsState.isFetching ? undefined : codexModelsState.reload,
+                            }
+                            : undefined}
+                        hideOpenCodePlan={agentFlavor === 'opencode' && controlledByUser}
                         onCollaborationModeChange={
-                            codexCollaborationModeSupported && props.session.active && !controlledByUser
+                            codexCollaborationModeSupported && canEditLiveSettings
                                 ? handleCollaborationModeChange
                                 : undefined
                         }
                         onCopilotAgentModeChange={
-                            agentFlavor === 'copilot' && props.session.active && !controlledByUser
+                            agentFlavor === 'copilot' && canEditLiveSettings && !controlledByUser
                                 ? handleCopilotAgentModeChange
                                 : undefined
                         }
                         onPermissionModeChange={
-                            agentFlavor === 'copilot' && controlledByUser
+                            desktopControlUnavailable || (!props.session.active && Boolean(props.session.metadata?.codexDesktop))
+                                || (agentFlavor === 'copilot' && controlledByUser)
                                 ? undefined
                                 : handlePermissionModeChange
                         }
@@ -2757,9 +2777,9 @@ function SessionChatInner(props: SessionChatProps) {
                         }
                         onModelChange={
                             agentFlavor === 'codex'
-                                ? (props.session.active && !controlledByUser && !codexModelsState.error ? handleModelChange : undefined)
+                                ? (canEditLiveSettings && !controlledByUser && !codexModelsState.error ? handleModelChange : undefined)
                                 : agentFlavor === 'cursor'
-                                    ? (props.session.active
+                                    ? (canEditLiveSettings
                                         && !controlledByUser
                                         && !cursorCatalogPending
                                         && !cursorModelsState.error
@@ -2768,32 +2788,32 @@ function SessionChatInner(props: SessionChatProps) {
                                         ? ((model) => handleCursorBaseModelChange(typeof model === 'string' ? model : model?.modelId ?? null))
                                         : undefined)
                                     : agentFlavor === 'pi'
-                                        ? (props.session.active && !piModelsState.error ? handleModelChange : undefined)
+                                        ? (canEditLiveSettings && !piModelsState.error ? handleModelChange : undefined)
                                         : agentFlavor === 'grok'
-                                            ? (props.session.active && !controlledByUser && !grokModelsState.error
+                                            ? (canEditLiveSettings && !controlledByUser && !grokModelsState.error
                                                 ? handleModelChange
                                                 : undefined)
                                         : agentFlavor === 'copilot'
-                                            ? (props.session.active && !controlledByUser
+                                            ? (canEditLiveSettings && !controlledByUser
                                                 ? handleModelChange
                                                 : undefined)
                                         : agentFlavor === 'claude'
-                                            ? (props.session.active && controlledByUser
-                                                ? undefined
-                                                : handleModelChange)
+                                            ? (canEditLiveSettings && !controlledByUser
+                                                ? handleModelChange
+                                                : undefined)
                                         : agentFlavor === 'kimi'
-                                            ? (props.session.active && controlledByUser
-                                                ? undefined
-                                                : handleModelChange)
+                                            ? (canEditLiveSettings && !controlledByUser
+                                                ? handleModelChange
+                                                : undefined)
                                         : agentFlavor === 'opencode'
-                                            ? (props.session.active && controlledByUser
-                                                ? undefined
-                                                : handleModelChange)
-                                        : handleModelChange
+                                            ? (canEditLiveSettings && !controlledByUser
+                                                ? handleModelChange
+                                                : undefined)
+                                        : canEditLiveSettings ? handleModelChange : undefined
                         }
                         onModelEffortChange={
                             agentFlavor === 'cursor'
-                                && props.session.active
+                                && canEditLiveSettings
                                 && !controlledByUser
                                 && !cursorCatalogPending
                                 && !cursorModelsState.error
@@ -2802,7 +2822,7 @@ function SessionChatInner(props: SessionChatProps) {
                         }
                         onModelReasoningEffortChange={
                             supportsModelReasoningEffort
-                                && props.session.active
+                                && canEditLiveSettings
                                 && !controlledByUser
                                 && (agentFlavor !== 'opencode' || opencodeReasoningEffortState.options.length > 0)
                                 ? handleModelReasoningEffortChange
@@ -2810,31 +2830,31 @@ function SessionChatInner(props: SessionChatProps) {
                         }
                         onEffortChange={
                             agentFlavor === 'agy'
-                                ? (props.session.active && !controlledByUser && agyEffortOptions.length > 0
+                                ? (canEditLiveSettings && !controlledByUser && agyEffortOptions.length > 0
                                     ? handleEffortChange
                                     : undefined)
                                 : agentFlavor === 'grok'
-                                ? (props.session.active && !controlledByUser && grokEffortState.options.length > 0
+                                ? (canEditLiveSettings && !controlledByUser && grokEffortState.options.length > 0
                                     ? handleEffortChange
                                     : undefined)
                                 : agentFlavor === 'copilot'
-                                ? (props.session.active && !controlledByUser && copilotEffortOptions.length > 0
+                                ? (canEditLiveSettings && !controlledByUser && copilotEffortOptions.length > 0
                                     ? handleEffortChange
                                     : undefined)
                                 : agentFlavor === 'kimi'
-                                ? (props.session.active && !controlledByUser && kimiEffortOptions.length > 0
+                                ? (canEditLiveSettings && !controlledByUser && kimiEffortOptions.length > 0
                                     ? handleEffortChange
                                     : undefined)
                                 : agentFlavor === 'claude'
-                                ? (props.session.active && controlledByUser
-                                    ? undefined
-                                    : handleEffortChange)
-                                : handleEffortChange
+                                ? (canEditLiveSettings && !controlledByUser
+                                    ? handleEffortChange
+                                    : undefined)
+                                : canEditLiveSettings ? handleEffortChange : undefined
                         }
                         serviceTier={effectiveCodexServiceTier}
                         onServiceTierChange={
                             agentFlavor === 'codex'
-                                && props.session.active
+                                && canEditLiveSettings
                                 && !controlledByUser
                                 && !codexModelsState.error
                                 && codexModelAdvertisesFastTier(props.session.model, codexModelsState.models)

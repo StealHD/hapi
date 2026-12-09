@@ -3,7 +3,7 @@ import HapiProtocol
 import Observation
 
 /// App-only selection state. The interactor remains the source of
-/// truth, including optimistic updates, capability gates and server reloads.
+/// truth, including capability gates and server reloads.
 @MainActor @Observable
 final class SessionConfigModel {
     let interactor: ChatInteractor
@@ -18,7 +18,11 @@ final class SessionConfigModel {
     var showsModel: Bool { config.modelOptions != nil || config.modelOptionsLoading }
     var showsEffort: Bool { config.effortOptions?.isEmpty == false }
     var showsCollaborationMode: Bool { config.flavor == "codex" }
-    var hasSettings: Bool { !config.permissionModes.isEmpty || showsModel || showsEffort || showsCollaborationMode }
+    var hasSettings: Bool { !config.permissionModes.isEmpty || showsModel || showsEffort || showsCollaborationMode || config.fastModeAvailable }
+    var canChangeModel: Bool { config.canChangeLiveSettings && (!config.controlledByUser || config.flavor == "pi") }
+    var canChangeEffort: Bool { config.canChangeLiveSettings && (!config.controlledByUser || config.flavor == "pi") }
+    var canChangeFastMode: Bool { config.canChangeLiveSettings && !config.controlledByUser }
+    var desktopReconnectPending: Bool { interactor.sessionOpPending }
 
     var permission: PermissionMode { config.permissionMode ?? .default }
     var collaborationMode: CodexCollaborationMode { config.collaborationMode ?? .default }
@@ -65,12 +69,13 @@ final class SessionConfigModel {
     }
 
     func selectPermission(_ mode: PermissionMode) {
-        guard !isApplying, config.permissionModes.contains(where: { $0.mode == mode }) else { return }
-        if mode != permission { interactor.setPermissionMode(mode) }
+        guard !isApplying, config.canSelectPermission(mode),
+              config.permissionModes.contains(where: { $0.mode == mode }) else { return }
+        if mode != permission || config.desktop != nil { interactor.setPermissionMode(mode) }
     }
 
     func selectModel(_ value: String?) {
-        guard !isApplying, config.modelOptions?.contains(where: { $0.value == value }) == true else { return }
+        guard !isApplying, canChangeModel, config.modelOptions?.contains(where: { $0.value == value }) == true else { return }
         if value != currentModel { interactor.setModel(value) }
     }
 
@@ -80,12 +85,21 @@ final class SessionConfigModel {
     }
 
     func selectEffort(_ value: String?) {
-        guard !isApplying, value != currentEffort, canSelectEffort(value) else { return }
+        guard !isApplying, canChangeEffort, value != currentEffort, canSelectEffort(value) else { return }
         interactor.setEffort(value)
     }
 
-    func loadModels() {
-        interactor.loadModelOptions()
+    func loadModels(retry: Bool = false) {
+        interactor.loadModelOptions(force: retry)
+    }
+
+    func selectFastMode(_ tier: ServiceTier) {
+        guard !isApplying, canChangeFastMode else { return }
+        interactor.setServiceTier(tier)
+    }
+
+    func reconnectDesktop() {
+        interactor.reconnectDesktop()
     }
 
     /// Sequentially applies a local `AgentProfile`'s model, effort, and permission

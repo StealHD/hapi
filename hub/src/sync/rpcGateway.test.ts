@@ -4,7 +4,7 @@ import { getSessionStopPreparationMethod, PERMISSION_REQUEST_NOT_FOUND_MESSAGE, 
 import { RpcRegistry } from '../socket/rpcRegistry'
 import { PermissionRequestNotFoundError, RpcGateway, RpcTargetMissingError } from './rpcGateway'
 
-function createGateway() {
+function createGateway(reply?: () => unknown) {
     const timeouts: number[] = []
     const calls: Array<{ method: string; params: string }> = []
     const socket = {
@@ -13,6 +13,7 @@ function createGateway() {
             return {
                 async emitWithAck(_event: string, payload: { method: string; params: string }) {
                     calls.push(payload)
+                    if (reply) return reply()
                     if (payload.method.endsWith(':stop-session')) return JSON.stringify({ status: 'already_gone' })
                     if (payload.method.endsWith(':cursor-chat-store-status')) {
                         return JSON.stringify({ onDisk: false, store: null })
@@ -174,6 +175,47 @@ describe('RpcGateway RPC timeouts', () => {
             filePath: 'src/index.ts',
             staged: false
         })
+    })
+})
+
+describe('RpcGateway control acknowledgements', () => {
+    it('rejects resolved Runner errors on every affected operation', async () => {
+        const { gateway } = createGateway(() => JSON.stringify({
+            error: 'Run this action on the Mac',
+            code: 'desktop_control_unavailable'
+        }))
+        for (const invoke of [
+            () => gateway.abortSession('session-1'),
+            () => gateway.switchSession('session-1', 'remote'),
+            () => gateway.watchCodexDesktop('session-1'),
+            () => gateway.stopRunner('machine-1'),
+            () => gateway.clearConversation('session-1'),
+            () => gateway.requestSessionConfig('session-1', { permissionMode: 'read-only' }),
+            () => gateway.checkCodexDesktopPermission('session-1', 'read-only')
+        ]) {
+            await expect(invoke()).rejects.toMatchObject({ code: 'desktop_control_unavailable', message: 'Run this action on the Mac' })
+        }
+    })
+
+    it('accepts legacy empty abort and switch success, requiring acknowledgement for desktop watch, restart and clear', async () => {
+        const { gateway } = createGateway(() => undefined)
+        await expect(gateway.abortSession('session-1')).resolves.toBeUndefined()
+        await expect(gateway.switchSession('session-1', 'remote')).resolves.toBeUndefined()
+        await expect(gateway.watchCodexDesktop('session-1')).rejects.toMatchObject({ code: 'operation_unconfirmed' })
+        await expect(gateway.stopRunner('machine-1')).rejects.toMatchObject({ code: 'operation_unconfirmed' })
+        await expect(gateway.clearConversation('session-1')).rejects.toMatchObject({ code: 'operation_unconfirmed' })
+    })
+
+    it('reports a missing handler and an uncertain transport result separately', async () => {
+        const missing = createGateway(() => JSON.stringify({ error: 'Method not found' })).gateway
+        const uncertain = createGateway(() => { throw new Error('timeout') }).gateway
+        await expect(missing.watchCodexDesktop('session-1')).rejects.toBeInstanceOf(RpcTargetMissingError)
+        await expect(uncertain.stopRunner('machine-1')).rejects.toMatchObject({ code: 'operation_unconfirmed' })
+    })
+
+    it('recognizes the Runner stop acknowledgement', async () => {
+        const { gateway } = createGateway(() => JSON.stringify({ message: 'Runner stop request acknowledged' }))
+        await expect(gateway.stopRunner('machine-1')).resolves.toBeUndefined()
     })
 })
 

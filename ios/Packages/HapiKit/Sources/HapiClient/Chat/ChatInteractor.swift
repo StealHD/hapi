@@ -63,6 +63,7 @@ public final class ChatInteractor {
 
     /// Composer text (owned here so drafts and edit-prefill flow through it).
     public private(set) var composerText = ""
+    @ObservationIgnored private var composerEdit = 0
     /// A send (or its resume recovery) is in flight.
     public private(set) var isSending = false
     /// Latest window state (feeds ``queuedRows``).
@@ -80,6 +81,7 @@ public final class ChatInteractor {
     /// One config POST at a time (compare-and-set, like the Android
     /// `configOpPending`); exposed so the sheet can render a busy state.
     public private(set) var configOpPending = false
+    public private(set) var abortPending = false
     /// One delete/reopen at a time (the Android `sessionOpPending`).
     public private(set) var sessionOpPending = false
     /// One fork/rewind at a time (web `historyActionPending`).
@@ -366,6 +368,7 @@ public final class ChatInteractor {
             loadSlashCommands()
         }
         composerText = text
+        composerEdit += 1
         draftTask?.cancel()
         guard let drafts else { return }
         let sessionId = scratchlistSendTarget ?? sessionId
@@ -407,9 +410,15 @@ public final class ChatInteractor {
             return
         }
         let text = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if attachments.items.isEmpty && (text == "/clear" || text == "/new"),
+           sessionStore.detail(for: sessionId)?.metadata?.capabilities?.concurrentClients == true {
+            clearConversation()
+            return
+        }
         let attachmentMetadata = attachments.consume()
         guard !text.isEmpty || attachmentMetadata != nil else { return }
         composerText = ""
+        let edit = composerEdit
         draftTask?.cancel()
         draftTask = nil
         isSending = true
@@ -419,19 +428,6 @@ public final class ChatInteractor {
             guard let self else { return }
             self.drafts?.clear(sessionId: self.sessionId)
             if let target = self.scratchlistSendTarget { self.drafts?.clear(sessionId: target) }
-            if attachmentMetadata == nil && (text == "/clear" || text == "/new")
-                && self.sessionStore.detail(for: self.sessionId)?.metadata?.capabilities?.concurrentClients == true {
-                defer { self.isSending = false }
-                do {
-                    let result = try await self.api.clearConversation(id: self.sessionId)
-                    self.sessionStore.scheduleRefresh()
-                    self.emit(.sessionSuperseded(sessionId: result.sessionId))
-                } catch {
-                    self.setComposerText(text)
-                    self.emit(.notice(Self.errorMessage(error, fallback: "Failed to create conversation")))
-                }
-                return
-            }
             await self.performSend(
                 text: text,
                 localId: localId,
@@ -439,8 +435,34 @@ public final class ChatInteractor {
                 deliveryMode: deliveryMode,
                 attachments: attachmentMetadata,
                 scheduledAt: nil,
-                isRetry: false
+                isRetry: false,
+                restoreDraft: {
+                    guard attachmentMetadata == nil, self.composerEdit == edit, self.composerText.isEmpty else { return false }
+                    self.setComposerText(text)
+                    return true
+                }
             )
+        }
+    }
+
+    private func clearConversation() {
+        let edit = composerEdit
+        isSending = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.isSending = false }
+            do {
+                let result = try await self.api.clearConversation(id: self.sessionId)
+                if self.composerEdit == edit { self.setComposerText("") }
+                self.flushPendingDraft()
+                if !self.composerText.isEmpty {
+                    self.drafts?.move(fromSessionId: self.sessionId, toSessionId: result.sessionId)
+                }
+                self.sessionStore.scheduleRefresh()
+                self.emit(.sessionSuperseded(sessionId: result.sessionId))
+            } catch {
+                self.emit(.notice(Self.errorMessage(error, fallback: "Failed to create conversation")))
+            }
         }
     }
 
@@ -519,10 +541,18 @@ public final class ChatInteractor {
         }
     }
 
-    /// `POST /abort` — confirm-free stop of the active turn.
+    public var canAbort: Bool {
+        let metadata = sessionStore.detail(for: sessionId)?.metadata
+        return composer.canSteer && metadata?.codexDesktop?.canInterrupt != false
+    }
+
+    /// Stop the active turn, when this client has the necessary control.
     public func abortSession() {
+        guard canAbort, !abortPending else { return }
+        abortPending = true
         Task { [weak self] in
             guard let self else { return }
+            defer { self.abortPending = false }
             do {
                 try await self.api.abortSession(id: self.sessionId)
             } catch {
@@ -561,7 +591,8 @@ public final class ChatInteractor {
         attachments: [AttachmentMetadata]?,
         scheduledAt: Int?,
         isRetry: Bool,
-        targetSessionId: String? = nil
+        targetSessionId: String? = nil,
+        restoreDraft: (() -> Bool)? = nil
     ) async -> String? {
         defer { isSending = false }
         let target = targetSessionId ?? scratchlistSendTarget ?? sessionId
@@ -596,10 +627,11 @@ public final class ChatInteractor {
             await store.updateStatus(localId: localId, status: successStatus(), onlyFrom: .sending)
             return target
         } catch let error as APIError where error.status == 409 && error.code == "session_inactive" {
-            return await resumeAndRetry(store: store, request: request, localId: localId, fromSessionId: target)
+            return await resumeAndRetry(
+                store: store, request: request, localId: localId, fromSessionId: target, restoreDraft: restoreDraft
+            )
         } catch {
-            // SSE can already have echoed/consumed the message before the HTTP request fails/times out.
-            await store.updateStatus(localId: localId, status: .failed, onlyFrom: .sending)
+            await handleSendRejection(store: store, localId: localId, error: error, restoreDraft: restoreDraft)
             return nil
         }
     }
@@ -633,7 +665,8 @@ public final class ChatInteractor {
         store: MessageWindowController,
         request: SendMessageRequest,
         localId: String,
-        fromSessionId: String
+        fromSessionId: String,
+        restoreDraft: (() -> Bool)?
     ) async -> String? {
         let targetSessionId: String
         do {
@@ -672,12 +705,28 @@ public final class ChatInteractor {
             await targetStore.updateStatus(localId: localId, status: successStatus(), onlyFrom: .sending)
             accepted = true
         } catch {
-            await targetStore.updateStatus(localId: localId, status: .failed, onlyFrom: .sending)
+            await handleSendRejection(store: targetStore, localId: localId, error: error, restoreDraft: restoreDraft)
         }
         if targetSessionId != sessionId {
             emit(.sessionSuperseded(sessionId: targetSessionId))
         }
         return accepted ? targetSessionId : nil
+    }
+
+    private func handleSendRejection(
+        store: MessageWindowController, localId: String, error: any Error, restoreDraft: (() -> Bool)?
+    ) async {
+        let permissionChanged = (error as? APIError)?.code == "desktop_permission_changed"
+        if permissionChanged, restoreDraft?() == true {
+            await store.removeMessage(localIdOrId: localId)
+        } else {
+            // An SSE event can settle a message before a transport failure.
+            await store.updateStatus(localId: localId, status: .failed, onlyFrom: .sending)
+        }
+        if permissionChanged {
+            emit(.notice(Self.errorMessage(error, fallback: "Confirm the desktop session permission before sending")))
+            sessionStore.scheduleRefresh()
+        }
     }
 
     // MARK: - Queued bar
@@ -967,6 +1016,45 @@ public final class ChatInteractor {
 
     // MARK: - Session config
 
+    public var canWatchDesktop: Bool {
+        let metadata = sessionStore.detail(for: sessionId)?.metadata
+        return metadata?.codexDesktop?.canWatch == true
+            && metadata?.conversationHistoryDiverged != true && metadata?.lifecycleState != "archived"
+    }
+
+    /// Called from the selected chat's foreground task, which owns cancellation.
+    public func watchDesktopWhileVisible() async {
+        while !Task.isCancelled {
+            await refreshDesktopConnection(reportFailure: false)
+            do { try await Task.sleep(for: .seconds(20)) }
+            catch { return }
+        }
+    }
+
+    public func reconnectDesktop() {
+        guard !sessionOpPending else { return }
+        sessionOpPending = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.sessionOpPending = false }
+            await self.refreshDesktopConnection(reportFailure: true)
+        }
+    }
+
+    private func refreshDesktopConnection(reportFailure: Bool) async {
+        do {
+            try await api.watchCodexDesktop(id: sessionId)
+            try Task.checkCancellation()
+            if reportFailure || sessionStore.detail(for: sessionId)?.active != true {
+                _ = try await sessionStore.loadSessionDetail(sessionId)
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            if reportFailure { emit(.notice(Self.errorMessage(error, fallback: "Failed to reopen session"))) }
+        }
+    }
+
     /// Session config sheet model (catalog-driven per flavor).
     public var config: SessionConfigState {
         buildSessionConfigState(
@@ -978,15 +1066,12 @@ public final class ChatInteractor {
         )
     }
 
-    /// `POST /permission-mode` with an optimistic detail flip; server truth
-    /// on error.
+    /// Apply the permission to the runtime before refreshing the session.
     public func setPermissionMode(_ mode: PermissionMode) {
+        guard config.canSelectPermission(mode) else { return }
         let api = api
         let sessionId = sessionId
-        runConfigChange(
-            optimistic: { $0.permissionMode = mode },
-            call: { try await api.setPermissionMode(sessionId: sessionId, mode: mode) }
-        )
+        runConfigChange(call: { try await api.setPermissionMode(sessionId: sessionId, mode: mode) })
     }
 
     /// Codex `POST /collaboration-mode`; shared terminals can edit too.
@@ -995,10 +1080,7 @@ public final class ChatInteractor {
         guard config.canChangeCollaborationMode, mode != (config.collaborationMode ?? .default) else { return }
         let api = api
         let sessionId = sessionId
-        runConfigChange(
-            optimistic: { $0.collaborationMode = mode },
-            call: { try await api.setCollaborationMode(sessionId: sessionId, mode: mode) }
-        )
+        runConfigChange(call: { try await api.setCollaborationMode(sessionId: sessionId, mode: mode) })
     }
 
     /// `POST /model` — nil clears back to the agent default. Pi switches
@@ -1009,23 +1091,14 @@ public final class ChatInteractor {
         let sessionId = sessionId
         let agent = currentFlavor().map(AgentFlavor.init(rawValue:))
         var selection = model.map(ModelSelection.id)
-        var reference: PiModelReference?
+        guard config.canChangeLiveSettings, !config.controlledByUser || agent == .pi else { return }
         if agent == .pi, let model, case .loaded(let response) = agentModels,
            let row = AgentModelCatalog.selectedModel(response, flavor: .pi, value: model),
            let provider = row.provider {
-            reference = PiModelReference(provider: provider, modelId: row.modelId)
             selection = .catalogReference(provider: provider, modelId: row.modelId)
         }
         let wireSelection = selection
         runConfigChange(
-            optimistic: { session in
-                if let reference {
-                    session.model = reference.modelId
-                    session.metadata?.piSelectedModel = reference
-                } else {
-                    session.model = model
-                }
-            },
             call: { try await api.setModel(sessionId: sessionId, model: wireSelection) },
             onSuccess: { [weak self] in
                 if agent == .grok || agent == .opencode { self?.loadEffortOptions(force: true) }
@@ -1040,14 +1113,8 @@ public final class ChatInteractor {
         let usesReasoningEffort = flavor == "codex" || flavor == "opencode"
         let api = api
         let sessionId = sessionId
+        guard config.canChangeLiveSettings, !config.controlledByUser || flavor == "pi" else { return }
         runConfigChange(
-            optimistic: { session in
-                if usesReasoningEffort {
-                    session.modelReasoningEffort = effort
-                } else {
-                    session.effort = effort
-                }
-            },
             call: {
                 if usesReasoningEffort {
                     try await api.setModelReasoningEffort(
@@ -1065,18 +1132,14 @@ public final class ChatInteractor {
     /// discovered agents per session (agy per machine), plus grok/opencode
     /// effort options. Live sessions only for discovered agents; grok and
     /// copilot also skip terminal-controlled ones (web query gates).
-    public func loadModelOptions() {
+    public func loadModelOptions(force: Bool = false) {
         if let flavor = currentFlavor(), flavor != "codex" {
             loadAgentModels(AgentFlavor(rawValue: flavor))
             return
         }
-        guard currentFlavor() == "codex" else { return }
-        switch codexModels {
-        case .loading, .loaded:
-            return
-        case .idle, .failed:
-            break
-        }
+        guard currentFlavor() == "codex", config.active else { return }
+        if case .loading = codexModels { return }
+        if case .loaded = codexModels, !force { return }
         codexModels = .loading
         Task { [weak self] in
             guard let self else { return }
@@ -1153,25 +1216,29 @@ public final class ChatInteractor {
         return !(controlledByUser && (agent == .grok || agent == .copilot))
     }
 
+    public func setServiceTier(_ tier: ServiceTier) {
+        guard config.canChangeLiveSettings, !config.controlledByUser, config.fastModeAvailable else { return }
+        let api = api
+        let sessionId = sessionId
+        runConfigChange(call: { try await api.setServiceTier(sessionId: sessionId, serviceTier: tier) })
+    }
+
     private func runConfigChange(
-        optimistic: (inout Session) -> Void,
         call: @escaping @Sendable () async throws -> Void,
         onSuccess: (@MainActor () -> Void)? = nil
     ) {
         guard !configOpPending else { return }
         configOpPending = true
-        sessionStore.updateDetailLocal(sessionId, optimistic)
         Task { [weak self] in
             guard let self else { return }
             defer { self.configOpPending = false }
             do {
                 try await call()
+                _ = try await self.sessionStore.loadSessionDetail(self.sessionId)
                 onSuccess?()
             } catch {
-                // Roll back by rolling forward to server truth (an SSE patch
-                // may have moved other fields since the optimistic write).
-                _ = try? await self.sessionStore.loadSessionDetail(self.sessionId)
                 self.emit(.notice(Self.errorMessage(error, fallback: "Failed to update session")))
+                _ = try? await self.sessionStore.loadSessionDetail(self.sessionId)
             }
         }
     }

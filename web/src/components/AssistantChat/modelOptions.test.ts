@@ -162,9 +162,10 @@ describe('getModelOptionsForFlavor', () => {
         ])
     })
 
-    it('returns an empty list for opencode flavor before models are discovered (no claude fallback)', () => {
-        const options = getModelOptionsForFlavor('opencode', null)
-        expect(options).toEqual([])
+    it.each(['codex', 'opencode'])('omits unrelated presets before %s model discovery', (flavor) => {
+        expect(getModelOptionsForFlavor(flavor, null)).toEqual([])
+        expect(getModelOptionsForFlavor(flavor, 'current-model', [])).toEqual([])
+        expect(getNextModelForFlavor(flavor, 'current-model', [])).toBe('current-model')
     })
 
     it('returns an empty list for dsh flavor before the ACP catalog arrives (no claude fallback)', () => {

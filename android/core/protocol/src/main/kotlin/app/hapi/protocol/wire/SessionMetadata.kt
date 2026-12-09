@@ -48,6 +48,7 @@ data class SessionMetadata(
     val copilotSessionId: String? = null,
     val piSessionId: String? = null,
     val dshSessionId: String? = null,
+    val codexDesktop: CodexDesktopState? = null,
     /**
      * Hub-owned "translate my messages to English" toggle; written only via
      * `PATCH /api/sessions/:id {translateInput}`. Absent ⇒ off.
@@ -109,6 +110,17 @@ data class MetadataSummary(
     val text: String,
     val updatedAt: Long,
 )
+
+@Serializable
+data class CodexDesktopState(
+    val mode: String? = null,
+    val projectIndex: Boolean = false,
+    val missing: Boolean = false,
+) {
+    val macOwnsControls: Boolean get() = mode == "queue"
+    val canInterrupt: Boolean get() = mode != "view" && mode != "queue"
+    val canWatch: Boolean get() = !projectIndex && !missing
+}
 
 /** `WorktreeMetadataSchema`. */
 @Serializable

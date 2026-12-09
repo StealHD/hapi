@@ -1171,7 +1171,7 @@ describe('session model', () => {
 
             await expect(
                 engine.applySessionConfig(session.id, { modelReasoningEffort: 'high' })
-            ).rejects.toThrow('Session did not apply modelReasoningEffort')
+            ).rejects.toMatchObject({ code: 'operation_unconfirmed' })
             expect(engine.getSession(session.id)?.modelReasoningEffort).toBeNull()
         } finally {
             engine.stop()

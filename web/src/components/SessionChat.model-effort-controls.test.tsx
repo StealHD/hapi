@@ -175,20 +175,20 @@ describe('SessionChat locally driven model and effort controls', () => {
         expect(props.piModels).toBeDefined()
     })
 
-    it('keeps the model and effort controls for an inactive Claude session', () => {
+    it('hides the model and effort controls for an inactive Claude session', () => {
         renderChat(makeSession({ flavor: 'claude', controlledByUser: true, active: false }))
         const props = capturedProps()
-        expect(props.onModelChange).toBeTypeOf('function')
-        expect(props.onEffortChange).toBeTypeOf('function')
+        expect(props.onModelChange).toBeUndefined()
+        expect(props.onEffortChange).toBeUndefined()
     })
 
-    it('keeps the model control for an inactive Kimi session', () => {
+    it('hides the model control for an inactive Kimi session', () => {
         renderChat(makeSession({ flavor: 'kimi', controlledByUser: true, active: false }))
-        expect(capturedProps().onModelChange).toBeTypeOf('function')
+        expect(capturedProps().onModelChange).toBeUndefined()
     })
 
-    it('keeps the model control for an inactive OpenCode session', () => {
+    it('hides the model control for an inactive OpenCode session', () => {
         renderChat(makeSession({ flavor: 'opencode', controlledByUser: true, active: false }))
-        expect(capturedProps().onModelChange).toBeTypeOf('function')
+        expect(capturedProps().onModelChange).toBeUndefined()
     })
 })

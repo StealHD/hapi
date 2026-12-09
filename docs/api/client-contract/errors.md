@@ -40,6 +40,10 @@ When no `code` is present, branch on status alone and treat the failure generica
 | 409 | `metadata_conflict` | `sessions.ts` reopen result mapping | Refetch session, retry once at most |
 | 409 | `runner_upgrade_required` | `machines.ts` Agent availability | Upgrade and restart the runner; disable session creation |
 | 409 | `control_mode_not_applicable` | `sessions.ts` switch | Concurrent clients do not use ownership switching; hide takeover controls |
+| 409 | `desktop_control_unavailable` | Desktop session controls | Open the owning Mac client or reconnect after it releases the thread |
+| 409 | `desktop_permission_changed` | Immediate desktop send | Keep the draft and ask the user to select the desired permission again |
+| 409 | `settings_unconfirmed`, `operation_rejected` | Configuration and session controls | Show the error and refresh the session |
+| 503 | `operation_unconfirmed`, `rpc_target_missing` | Session and Runner controls | Refresh the state before retrying an action whose outcome could be uncertain |
 | 409 | — (version conflict) | `sessions.ts` PATCH rename/summary, `machines.ts` PATCH rename — message mentions `version`/`concurrently`; **no code** | Concurrent edit — refetch and reapply |
 | 409 | — | `sessions.ts` delete-while-active, archive of plain inactive row, fork/rewind refusals, remote-only config on terminal-controlled sessions (`controlledByUser`) | Surface message; refresh session state |
 | 413 | — | `sessions.ts` upload (> 50 MB decoded), export too large (`{error, count, limit}`); `voice.ts` transcription (`Audio file too large`, 25 MB audio / ~26 MB body) | Reduce payload |

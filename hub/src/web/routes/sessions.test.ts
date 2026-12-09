@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { MACHINE_CAPABILITIES } from '@hapi/protocol'
+import { SessionControlError } from '@hapi/protocol/rpcMethods'
 import { Hono } from 'hono'
 import type { Session, SyncEngine } from '../../sync/syncEngine'
 import type { WebAppEnv } from '../middleware/auth'
@@ -78,6 +79,9 @@ function createApp(session: Session, opts?: {
     forkConversation?: SyncEngine['forkConversation']
     forkPreview?: SyncEngine['forkPreview']
     clearConversation?: SyncEngine['clearConversation']
+    abortSession?: SyncEngine['abortSession']
+    switchSession?: SyncEngine['switchSession']
+    watchCodexDesktop?: SyncEngine['watchCodexDesktop']
     implementCodexPlan?: SyncEngine['implementCodexPlan']
     rewindConversation?: SyncEngine['rewindConversation']
     suggestSessionTitle?: SyncEngine['suggestSessionTitle']
@@ -216,6 +220,9 @@ function createApp(session: Session, opts?: {
             }
         })),
         clearConversation: opts?.clearConversation,
+        abortSession: opts?.abortSession,
+        switchSession: opts?.switchSession,
+        watchCodexDesktop: opts?.watchCodexDesktop,
         implementCodexPlan: opts?.implementCodexPlan,
         rewindConversation: opts?.rewindConversation ?? (async () => ({ type: 'success' })),
         suggestSessionTitle: opts?.suggestSessionTitle ?? (async () => 'Generated title'),
@@ -473,6 +480,40 @@ describe('sessions routes', () => {
         expect(response.status).toBe(503)
         expect(await response.json()).toEqual({ error: 'No Runner online', code: 'no_machine_online' })
         expect(clears).toBe(0)
+    })
+
+    it('rejects clear and offline permission changes on an external desktop thread before starting a Runner', async () => {
+        const { app, applySessionConfigCalls } = createApp(createSession({ active: false, metadata: {
+            path: '/tmp', host: 'test', flavor: 'codex', capabilities: { concurrentClients: true, terminal: false },
+            codexDesktop: { home: 'a'.repeat(64), createdAt: 0, updatedAt: 0, mode: 'view' }
+        } }), { resumeSession: async () => { throw new Error('unexpected resume') } })
+        const clear = await app.request('/api/sessions/session-1/clear', { method: 'POST' })
+        expect(clear.status).toBe(409)
+        expect(await clear.json()).toMatchObject({ code: 'desktop_control_unavailable' })
+        const config = await app.request('/api/sessions/session-1/permission-mode', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'read-only' })
+        })
+        expect(config.status).toBe(409)
+        expect(await config.json()).toMatchObject({ code: 'session_inactive' })
+        expect(applySessionConfigCalls).toEqual([])
+    })
+
+    it('surfaces abort and switch refusals and an unavailable desktop Runner over HTTP', async () => {
+        const refusals = {
+            abortSession: async () => { throw new SessionControlError('desktop_control_unavailable', 'Stop the turn on the Mac') },
+            switchSession: async () => { throw new SessionControlError('operation_rejected', 'Cannot switch an active local turn') },
+            watchCodexDesktop: async () => { throw new RpcTargetMissingError('watchCodexDesktop', 'handler-not-registered') }
+        }
+        const { app } = createApp(createSession(), refusals)
+        for (const [path, status, code] of [
+            ['abort', 409, 'desktop_control_unavailable'],
+            ['switch', 409, 'operation_rejected'],
+            ['desktop/open', 503, 'rpc_target_missing']
+        ] as const) {
+            const response = await app.request(`/api/sessions/session-1/${path}`, { method: 'POST' })
+            expect(response.status).toBe(status)
+            expect(await response.json()).toMatchObject({ code })
+        }
     })
     it('accepts a lock-only save without converting a generated title to a manual name', async () => {
         const calls: unknown[] = []
@@ -1751,7 +1792,8 @@ describe('sessions routes', () => {
 
         expect(response.status).toBe(409)
         expect(await response.json()).toEqual({
-            error: 'OpenCode plan mode is only supported for remote sessions'
+            error: 'OpenCode plan mode is only supported for remote sessions',
+            code: 'operation_rejected'
         })
         expect(applySessionConfigCalls).toEqual([])
     })

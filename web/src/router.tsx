@@ -52,7 +52,7 @@ import { createDeferredSuggestions } from '@/lib/deferredSuggestions'
 import type { Suggestion, SuggestionRequestContext } from '@/hooks/useActiveSuggestions'
 import { useSendMessage, type SendErrorInfo } from '@/hooks/mutations/useSendMessage'
 import type { ComposerSendError } from '@/components/AssistantChat/HappyComposer'
-import { ApiError } from '@/api/client'
+import { ApiError, apiErrorMessage } from '@/api/client'
 import type { MessageDeliveryMode } from '@hapi/protocol'
 import { queryKeys } from '@/lib/query-keys'
 import { useAddToast } from '@/lib/toast-context'
@@ -426,6 +426,13 @@ function classifySendError(
     if (error instanceof ApiError && error.status === 409 && error.code === 'session_inactive') {
         return { message: t('chat.sendError.sessionInactive'), code: 'session_inactive' }
     }
+    if (error instanceof ApiError) {
+        const fallback = t('chat.sendError.fallback')
+        const message = error.code === 'desktop_permission_changed'
+            ? t('composer.permissionChanged')
+            : apiErrorMessage(error, fallback)
+        return { message, code: error.code ?? null }
+    }
     if (error instanceof Error && error.message) {
         return { message: error.message, code: null }
     }
@@ -652,6 +659,7 @@ function SessionPage() {
             id: rawSendError.id,
             text: rawSendError.text,
             message: rawSendError.message,
+            code: rawSendError.code,
             scheduledAt: rawSendError.scheduledAt,
             deliveryMode: rawSendError.deliveryMode,
             mutationStarted: rawSendError.mutationStarted,
@@ -792,7 +800,7 @@ function SessionPage() {
                     scheduledAt: info.scheduledAt,
                     deliveryMode: info.deliveryMode,
                     mutationStarted: info.mutationStarted,
-                    restoreSuppressed: false,
+                    restoreSuppressed: info.restoreSuppressed ?? false,
                 }
             }))
         },
@@ -924,6 +932,26 @@ function SessionPage() {
         getSlashSuggestions,
     ])
 
+    const reconnectForSettings = useCallback(() => {
+        if (!api || reopeningSessionId === sessionId) return
+        if (!session?.metadata?.codexDesktop) {
+            reopenFromErrorAffordance(sessionId)
+            return
+        }
+        setReopeningSessionId(sessionId)
+        void (async () => {
+            try {
+                await api.watchCodexDesktop(sessionId)
+                setDesktopError(null)
+                await refetchSession()
+            } catch (error) {
+                setDesktopError(apiErrorMessage(error, t('resume.failed.title')))
+            } finally {
+                setReopeningSessionId(current => current === sessionId ? null : current)
+            }
+        })()
+    }, [api, reopenFromErrorAffordance, reopeningSessionId, refetchSession, session?.metadata?.codexDesktop, sessionId, t])
+
     const refreshSelectedSession = useCallback(async () => {
         await Promise.all([
             refetchSession(),
@@ -1036,6 +1064,8 @@ function SessionPage() {
             tailRevision={tailRevision}
             onBack={goBack}
             onRefresh={refreshSelectedSession}
+            onSettingsReconnect={canOfferInactiveReopen || desktopOpenKey ? reconnectForSettings : undefined}
+            settingsReconnecting={reopeningSessionId === sessionId}
             onLoadMore={loadMoreMessages}
             onLoadNewer={handleLoadNewerMessages}
             onCancelLoadMore={cancelLoadMoreMessages}

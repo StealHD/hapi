@@ -51,3 +51,26 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   ]
 }
 ```
+
+```json
+{
+  "control_topics": [
+    "architecture",
+    "capabilities",
+    "interface",
+    "verification"
+  ],
+  "recorded_on": "2026-12-09",
+  "result": "修复手机会话设置、中止和清空对话的回执。Codex 桌面会话在用户点选设置时接手原线程，校验实际权限并保留待发草稿。Web、iOS 和 Android 展示可用操作与失败原因。",
+  "status": "completed",
+  "task_id": "2026-12-09-hapi-mobile-session-controls",
+  "unresolved": [
+    "本机缺少完整 iOS 和 Android 测试工具链，原生设备验收待运行。"
+  ],
+  "validation": [
+    "仓库类型检查、19 项真实 Codex 集成测试及手机尺寸 WebKit 验收通过。WebKit 验证了快速档双向切换、模型空目录、权限重新确认和失败保留草稿。",
+    "Hub 全量 2497 项、Shared 全量 648 项、Relay 全量 118 项通过。Web 全量 5228 项通过，存储键登记用例在基线复现失败。CLI 全量有一项 macOS 上的 Linux 平台用例失败和一项并发超时，并发用例单独复跑通过。",
+    "iOS HapiClient 模块构建通过。"
+  ]
+}
+```

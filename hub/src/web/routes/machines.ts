@@ -781,7 +781,8 @@ export function createMachinesRoutes(
         const result = await engine.restartMachineRunner(machineId, c.get('namespace'))
         if (result.type === 'error') {
             const status = result.code === 'machine_not_found' ? 404
-                : result.code === 'machine_offline' ? 503
+                : result.code === 'machine_offline' || result.code === RPC_TARGET_MISSING_ERROR_CODE || result.code === 'operation_unconfirmed' ? 503
+                    : result.code === 'operation_rejected' || result.code === 'restart_unsupported' ? 409
                     : 500
             return c.json({ error: result.message, code: result.code }, status)
         }

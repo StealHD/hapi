@@ -267,6 +267,17 @@ public struct SessionConfigState: Equatable, Sendable {
     public let effort: String?
     /// nil → hide the effort section.
     public let effortOptions: [CatalogOption]?
+    public let desktop: CodexDesktopState?
+    public let fastModeAvailable: Bool
+    public let serviceTier: ServiceTier
+
+    public var macOwnsControls: Bool { desktop?.macOwnsControls == true }
+    public var canChangeLiveSettings: Bool { active && !macOwnsControls }
+    public var canChangePermission: Bool { !macOwnsControls && (desktop == nil || active) }
+
+    public func canSelectPermission(_ mode: PermissionMode) -> Bool {
+        canChangePermission && !(controlledByUser && (flavor == "copilot" || (flavor == "opencode" && mode.rawValue == "plan")))
+    }
 
     public init(
         flavor: String?,
@@ -281,7 +292,10 @@ public struct SessionConfigState: Equatable, Sendable {
         modelOptionsLoading: Bool,
         modelLoadFailed: Bool = false,
         effort: String?,
-        effortOptions: [CatalogOption]?
+        effortOptions: [CatalogOption]?,
+        desktop: CodexDesktopState? = nil,
+        fastModeAvailable: Bool = false,
+        serviceTier: ServiceTier = .standard
     ) {
         self.flavor = flavor
         self.active = active
@@ -296,6 +310,9 @@ public struct SessionConfigState: Equatable, Sendable {
         self.modelLoadFailed = modelLoadFailed
         self.effort = effort
         self.effortOptions = effortOptions
+        self.desktop = desktop
+        self.fastModeAvailable = fastModeAvailable
+        self.serviceTier = serviceTier
     }
 }
 
@@ -318,6 +335,8 @@ public func buildSessionConfigState(
     var modelLoadFailed = false
     var effort: String?
     var effortOptions: [CatalogOption]?
+    var fastModeAvailable = false
+    var serviceTier: ServiceTier = .standard
 
     switch flavor {
     case "claude":
@@ -335,6 +354,13 @@ public func buildSessionConfigState(
             }
             let selected = models.first { $0.id == model } ?? models.first { $0.isDefault }
             let efforts = selected?.supportedReasoningEfforts ?? []
+            fastModeAvailable = selected?.serviceTiers?.contains { tier in
+                ["fast", "priority"].contains(tier.lowercased())
+            } == true
+            if let tier = detail?.serviceTier ?? selected?.defaultServiceTier,
+               ["fast", "priority"].contains(tier.lowercased()) {
+                serviceTier = .fast
+            }
             if !efforts.isEmpty {
                 effort = detail?.modelReasoningEffort
                 effortOptions = [CatalogOption(value: nil, label: "Default")] + efforts.map { level in
@@ -409,13 +435,17 @@ public func buildSessionConfigState(
         permissionMode: detail?.permissionMode,
         permissionModes: permissionModeOptions(forFlavor: flavor),
         collaborationMode: detail?.collaborationMode,
-        canChangeCollaborationMode: detail != nil && flavor == "codex" && active && !controlledByUser,
+        canChangeCollaborationMode: detail != nil && flavor == "codex" && active && !controlledByUser
+            && detail?.metadata?.codexDesktop?.macOwnsControls != true,
         model: model,
         modelOptions: modelOptions,
         modelOptionsLoading: modelOptionsLoading,
         modelLoadFailed: modelLoadFailed,
         effort: effort,
-        effortOptions: effortOptions
+        effortOptions: effortOptions,
+        desktop: detail?.metadata?.codexDesktop,
+        fastModeAvailable: fastModeAvailable,
+        serviceTier: serviceTier
     )
 }
 

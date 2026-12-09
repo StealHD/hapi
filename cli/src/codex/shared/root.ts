@@ -9,7 +9,7 @@ import { withRetry } from '@/utils/time';
 import { listSlashCommands } from '@/modules/common/slashCommands';
 import { normalizeCodexModel } from '@/modules/common/codexModels';
 import { formatMessageWithAttachments } from '@/utils/attachmentFormatter';
-import { RPC_METHODS } from '@hapi/protocol/rpcMethods';
+import { RPC_METHODS, SessionControlError } from '@hapi/protocol/rpcMethods';
 import { ImplementCodexPlanRequestSchema, type ImplementCodexPlanResult } from '@hapi/protocol/apiTypes';
 import { CodexAppServerClient, isIndeterminateError } from '../codexAppServerClient';
 import { buildHapiMcpBridge, type HapiMcpBridge } from '../utils/buildHapiMcpBridge';
@@ -46,6 +46,11 @@ const SettingsSchema = z.object({
     personality: z.enum(['friendly', 'pragmatic', 'none']).optional()
 });
 
+function nativePermissionSettings(mode: NonNullable<z.infer<typeof SettingsSchema>['permissionMode']>) {
+    const { approvalPolicy, sandboxPolicy } = resolveCodexPermissionModeConfig(mode);
+    return { approvalPolicy, sandboxPolicy, approvalsReviewer: mode === 'autoReview' ? 'auto_review' : 'user' };
+}
+
 /** One immutable HAPI identity + independent subscription for one root. */
 export class SharedCodexRoot {
     readonly client: CodexAppServerClient;
@@ -64,11 +69,14 @@ export class SharedCodexRoot {
     private currentTurn: string | undefined;
     private desktopState?: RootHost['desktop'] | 'queue';
     private lastInput = 0;
+    private lastViewed = Date.now();
+    private holdingForInput = false;
     private lastNativeUpdate?: number;
     private verifySameSecond = false;
     private lastWriterCheck = 0;
     get desktopMode() { return this.desktopState; }
     get hasDesktopInput() { return this.lastInput > 0; }
+    get desktopViewExpired() { return Date.now() - this.lastViewed >= 45_000; }
     // Ephemeral observations only: dequeue/compaction never prove acceptance.
     private readonly dequeuedInputs = new Set<string>();
     private deliveryTurn?: string;
@@ -175,6 +183,7 @@ export class SharedCodexRoot {
                 });
                 await this.queue.enqueue(id, buildUserInputFromMessage(resolved), this.interrupted,
                     this.desktopState || text.trim().startsWith('/') || message.meta?.isNativeQueuedMessage ? undefined : batchKey);
+                this.holdingForInput = false;
             }).catch(error => this.notice(`Message not confirmed: ${error instanceof Error ? error.message : error}. Inspect the queue before retrying.`));
         });
         this.session.onCancelQueuedMessage(async id => { await this.bound; return this.stopping ? 'indeterminate' : this.queue.cancel(id); });
@@ -212,18 +221,36 @@ export class SharedCodexRoot {
             ? { ...meta, codexDesktop: { ...meta.codexDesktop, mode } } : meta);
     }
 
-    private async acquireForInput(): Promise<void> {
+    private async acquireForInput(queueWhenOwned = true): Promise<void> {
         try {
+            const revision = this.settingsRevision;
             const response = record(await this.client.request('thread/resume', { threadId: this.threadId, excludeTurns: true }));
-            this.acceptSettings(response);
+            // A newer notification is a fuller snapshot than the resume response.
+            if (this.settingsRevision === revision) this.acceptSettings(response);
             this.desktopState = 'background';
         } catch (error) {
             // Only this explicit native rejection proves another writer owns the thread.
             // Never repeat an uncertain resume or enqueue to a different thread.
             if (!(error instanceof Error) || !error.message.includes('already has an active writer')) throw error;
+            if (!queueWhenOwned) throw new SessionControlError('desktop_control_unavailable', 'Another Mac client controls this thread. Change settings there or retry after it releases the thread.');
             this.desktopState = 'queue';
         }
         this.publishDesktopMode();
+    }
+
+    private async prepareDesktopSettings(): Promise<void> {
+        if (this.desktopState === 'view') await this.acquireForInput(false);
+        if (this.desktopState === 'queue') {
+            throw new SessionControlError('desktop_control_unavailable', 'Another Mac client controls this thread. Change settings there or reconnect after it releases the thread.');
+        }
+        if (this.stopping || this.closed || this.reconnecting) throw new Error('Codex is reconnecting or stopping');
+    }
+
+    private holdDesktopForInput(): void {
+        if (this.desktopState === 'background') {
+            this.lastViewed = Date.now();
+            this.holdingForInput = true;
+        }
     }
 
     async pollDesktop(): Promise<void> {
@@ -236,8 +263,13 @@ export class SharedCodexRoot {
         // Resume only an outstanding, positively identified mobile queue entry.
         if (this.desktopState === 'queue' && this.queue.hasUnsettled && Date.now() - this.lastWriterCheck > 5000) {
             this.lastWriterCheck = Date.now();
-            const pending = await this.queue.list();
-            if (pending.some(item => this.queue.submittedHere(item.clientUserMessageId))) await this.acquireForInput();
+            const retry = this.work.catch(() => {}).then(async () => {
+                if (this.desktopState !== 'queue' || this.stopping) return;
+                const pending = await this.queue.list();
+                if (pending.some(item => this.queue.submittedHere(item.clientUserMessageId))) await this.acquireForInput();
+            });
+            this.work = retry;
+            await retry;
         }
     }
 
@@ -246,6 +278,7 @@ export class SharedCodexRoot {
         await work.catch(() => {});
         await this.notifications;
         const idle = () => !this.stopping && !this.closed && work === this.work && !this.currentTurn
+            && (!this.holdingForInput || this.desktopViewExpired)
             && !this.compactingTurn && !this.submittingPlan && !this.controls.size && !this.permissions.hasPending
             && !this.asyncQuestions.hasPending && !this.queue.hasUnsettled && !this.refreshing && Date.now() - this.lastInput >= 500;
         if (!idle() || (await this.queue.list()).length) return false;
@@ -455,12 +488,15 @@ export class SharedCodexRoot {
         this.settingsRevision++;
         if ('collaborationMode' in value && 'sandboxPolicy' in value) this.settingsNotification = value;
         this.settingsNative = { ...this.settingsNative, ...value };
+        // Resume and settings/updated use different names for the same fields.
+        if ('reasoningEffort' in value && !('effort' in value)) this.settingsNative.effort = value.reasoningEffort;
+        if ('sandbox' in value && !('sandboxPolicy' in value)) this.settingsNative.sandboxPolicy = value.sandbox;
         const sandbox = record(value.sandboxPolicy ?? value.sandbox).type;
         this.settings = { ...this.settings, model: value.model,
             modelReasoningEffort: string(value.effort ?? value.reasoningEffort) ?? null,
             ...(sandbox ? { permissionMode: sandbox === 'dangerFullAccess' ? 'yolo' : sandbox === 'readOnly' ? 'read-only'
                 : this.settingsNative.approvalsReviewer === 'auto_review' ? 'autoReview' : 'default' } : {}),
-            ...('serviceTier' in value ? { serviceTier: value.serviceTier === 'priority' ? 'fast' : 'standard' } : {}),
+            ...('serviceTier' in value ? { serviceTier: value.serviceTier === 'priority' ? 'fast' : value.serviceTier == null ? null : 'standard' } : {}),
             ...('collaborationMode' in value ? { collaborationMode: record(value.collaborationMode).mode === 'plan' ? 'plan' as const : 'default' as const } : {})
         };
         for (const listener of this.settingsListeners) listener();
@@ -678,6 +714,10 @@ export class SharedCodexRoot {
     async applySettings(raw: unknown): Promise<{ applied: RuntimeSettings }> {
         const config = SettingsSchema.parse(raw);
         if (Object.keys(config).length === 0) return { applied: this.settings };
+        await this.prepareDesktopSettings();
+        if (config.collaborationMode && !(config.model ?? this.settings.model)) {
+            throw new SessionControlError('settings_unconfirmed', 'Codex has not reported the current model. Reconnect before changing modes.');
+        }
         if (typeof config.modelReasoningEffort === 'string') config.modelReasoningEffort = parseReasoningEffortValue(config.modelReasoningEffort);
         if (config.modelReasoningEffort === null) {
             // Native public null means "leave effort alone", not reset. Resolve
@@ -692,33 +732,52 @@ export class SharedCodexRoot {
             if (config.modelReasoningEffort === null) throw new Error('Codex did not report a default reasoning effort; choose an explicit effort');
         }
         const revision = this.settingsRevision;
-        const permission = config.permissionMode && resolveCodexPermissionModeConfig(config.permissionMode);
         const params = { threadId: this.threadId,
             ...(config.model ? { model: config.model } : {}),
             ...(config.personality ? { personality: config.personality } : {}),
             ...(config.modelReasoningEffort !== undefined ? { effort: config.modelReasoningEffort } : {}),
             ...(config.serviceTier !== undefined ? { serviceTier: config.serviceTier === 'fast' ? 'priority' : null } : {}),
-            ...(permission ? { approvalPolicy: permission.approvalPolicy, sandboxPolicy: permission.sandboxPolicy,
-                approvalsReviewer: config.permissionMode === 'autoReview' ? 'auto_review' : 'user' } : {}),
+            ...(config.permissionMode ? nativePermissionSettings(config.permissionMode) : {}),
             ...(config.collaborationMode ? { collaborationMode: { mode: config.collaborationMode, settings: {
                 model: config.model ?? this.settings.model, reasoning_effort: config.modelReasoningEffort ?? this.settings.modelReasoningEffort,
                 developer_instructions: null
             } } } : {})
         };
+        // Codex acknowledges a no-op without emitting a new revision. A null
+        // resume tier alone does not prove an explicit Standard selection.
+        if (this.settingsRevision > 0 && settingsMatch(this.settingsNative, params)
+            && !(config.serviceTier === 'standard' && this.settings.serviceTier == null)) {
+            this.alive();
+            return { applied: this.settings };
+        }
         let changed!: () => void;
         let timer: ReturnType<typeof setTimeout> | undefined;
         const accepted = new Promise<void>((resolve, reject) => {
             changed = () => { if (this.settingsRevision > revision && settingsMatch(this.settingsNative, params)) resolve(); };
             this.settingsListeners.add(changed);
-            timer = setTimeout(() => reject(new Error('Native settings update is not confirmed; reconnect before retrying')), 15_000);
+            timer = setTimeout(() => reject(new SessionControlError('settings_unconfirmed', 'Native settings update is not confirmed; reconnect before retrying')), 15_000);
         });
         void accepted.catch(() => {});
         try {
-            await this.client.request('thread/settings/update', params);
+            try {
+                await this.client.request('thread/settings/update', params);
+            } catch (error) {
+                if (isIndeterminateError(error)) {
+                    throw new SessionControlError('settings_unconfirmed', 'Codex did not confirm the settings update. Reconnect and check the current settings.');
+                }
+                throw error;
+            }
             // The RPC only acknowledges queueing the settings operation. The
             // native notification, not our submitted candidate, establishes state.
-            await accepted; this.alive(); return { applied: this.settings };
-        } finally { clearTimeout(timer); this.settingsListeners.delete(changed); }
+            await accepted;
+            return { applied: this.settings };
+        } finally {
+            clearTimeout(timer);
+            this.settingsListeners.delete(changed);
+            // If a notification showed a different effective value, publish it
+            // as well so a rejected mutation can refresh to the native state.
+            if (this.settingsRevision > revision) this.alive();
+        }
     }
     async initialSettings(options: SharedLaunchOptions): Promise<void> {
         const mode = options.collaborationMode;
@@ -748,6 +807,7 @@ export class SharedCodexRoot {
             if (this.turnRevision !== revision || this.currentTurn || this.latestTurn?.planId !== planId
                 || this.settings.collaborationMode !== 'default' || queued.length) return stale();
             await this.queue.enqueue(localId, buildUserInputFromMessage('Implement the plan.'));
+            this.holdingForInput = false;
             return { ok: true };
         } catch (error) {
             const detail = error instanceof Error ? error.message : String(error);
@@ -781,7 +841,7 @@ export class SharedCodexRoot {
         rpc.registerHandler(RPC_METHODS.Switch, async () => { throw new Error('control_mode_not_applicable'); });
         rpc.registerHandler(RPC_METHODS.HandoffLocal, async () => { throw new Error('control_mode_not_applicable'); });
         rpc.registerHandler(RPC_METHODS.Abort, async () => {
-            if (this.desktopState === 'queue' || this.desktopState === 'view') throw new Error('Open ChatGPT with hapi codex-desktop launch to interrupt desktop turns');
+            if (this.desktopState === 'queue' || this.desktopState === 'view') throw new SessionControlError('desktop_control_unavailable', 'Stop this turn on the Mac that owns it.');
             const turnId = this.currentTurn;
             if (turnId) await this.client.request('turn/interrupt', { threadId: this.threadId, turnId });
         });
@@ -798,7 +858,26 @@ export class SharedCodexRoot {
             exitFromHubArchive();
         }
         this.session.on('hub-archived', exitFromHubArchive);
-        rpc.registerHandler(RPC_METHODS.SetSessionConfig, raw => this.applySettings(raw));
+        if (this.desktopState) {
+            this.session.rpcHandlerManager.registerHandler(RPC_METHODS.WatchCodexDesktop, async () => {
+                if (this.stopping || this.closed) throw new Error('Desktop session is closing');
+                this.lastViewed = Date.now();
+                return true;
+            });
+            rpc.registerHandler(RPC_METHODS.CheckCodexDesktopPermission, raw => this.serializeSettings(async () => {
+                const { permissionMode } = SettingsSchema.required({ permissionMode: true }).parse(raw);
+                await this.prepareDesktopSettings();
+                if (!this.settings.permissionMode) {
+                    throw new SessionControlError('settings_unconfirmed', 'Codex has not confirmed the current permission.');
+                }
+                if (!settingsMatch(this.settingsNative, nativePermissionSettings(permissionMode))) {
+                    this.alive();
+                    throw new SessionControlError('desktop_permission_changed', 'Codex permissions changed. Select the desired permission before sending.');
+                }
+                return { permissionMode: this.settings.permissionMode };
+            }));
+        }
+        rpc.registerHandler(RPC_METHODS.SetSessionConfig, raw => this.serializeSettings(() => this.applySettings(raw)));
         rpc.registerHandler(RPC_METHODS.ImplementCodexPlan, raw => {
             const { planId } = ImplementCodexPlanRequestSchema.parse(raw);
             const work = this.work.catch(() => {}).then(() => this.implementPlan(planId));
@@ -962,6 +1041,18 @@ export class SharedCodexRoot {
         const child = await this.host.create('thread/start', this.freshParams());
         await child.initialSettings({ collaborationMode: this.settings.collaborationMode }); return child;
     }
+    // Serialize external settings with input. Slash commands and plan execution
+    // already run inside this.work and must never wait on themselves.
+    private serializeSettings<T>(apply: () => Promise<T>): Promise<T> {
+        const work = this.work.catch(() => {}).then(async () => {
+            const result = await apply();
+            this.holdDesktopForInput();
+            return result;
+        });
+        this.work = work;
+        return work;
+    }
+
     private async command(text: string): Promise<string | null> {
         const command = text.trim();
         if (command === '/clear' || command === '/new') {
