@@ -2,6 +2,7 @@ import { compareSessionSummaries } from '@hapi/protocol'
 import {
     ATTACHED_JOB_STALE_MS,
     MACHINE_CAPABILITIES,
+    AbortSessionRequestSchema,
     AcknowledgeModelErrorRequestSchema,
     AttachedJobPatchSchema,
     AttachedJobSchema,
@@ -1041,8 +1042,20 @@ export function createSessionsRoutes(
             return sessionResult
         }
 
+        const rawBody = await c.req.text()
+        let body: unknown = {}
+        if (rawBody.trim()) {
+            try {
+                body = JSON.parse(rawBody)
+            } catch {
+                return c.json({ error: 'Invalid abort request' }, 400)
+            }
+        }
+        const parsed = AbortSessionRequestSchema.safeParse(body)
+        if (!parsed.success) return c.json({ error: 'Invalid abort request' }, 400)
+
         try {
-            await engine.abortSession(sessionResult.sessionId)
+            await engine.abortSession(sessionResult.sessionId, parsed.data.expectedTurnId)
             return c.json({ ok: true })
         } catch (error) {
             return sessionControlFailure(c, error, 'Cannot stop the session')

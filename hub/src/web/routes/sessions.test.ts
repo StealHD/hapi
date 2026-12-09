@@ -498,6 +498,18 @@ describe('sessions routes', () => {
         expect(applySessionConfigCalls).toEqual([])
     })
 
+    it('forwards an optional abort target and rejects malformed targets', async () => {
+        const targets: Array<string | undefined> = []
+        const { app } = createApp(createSession(), {
+            abortSession: async (_id, expectedTurnId) => { targets.push(expectedTurnId) }
+        })
+        const url = '/api/sessions/session-1/abort'
+        expect((await app.request(url, { method: 'POST' })).status).toBe(200)
+        expect((await app.request(url, { method: 'POST', body: JSON.stringify({ expectedTurnId: 'native-turn' }) })).status).toBe(200)
+        expect((await app.request(url, { method: 'POST', body: JSON.stringify({ expectedTurnId: '' }) })).status).toBe(400)
+        expect(targets).toEqual([undefined, 'native-turn'])
+    })
+
     it('surfaces abort and switch refusals and an unavailable desktop Runner over HTTP', async () => {
         const refusals = {
             abortSession: async () => { throw new SessionControlError('desktop_control_unavailable', 'Stop the turn on the Mac') },

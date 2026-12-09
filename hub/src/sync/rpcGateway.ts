@@ -256,8 +256,8 @@ export class RpcGateway {
             && 'ok' in reply && reply.ok === true)
     }
 
-    async abortSession(sessionId: string): Promise<void> {
-        const reply = await this.controlSessionRpc(sessionId, RPC_METHODS.Abort, { reason: 'User aborted' })
+    async abortSession(sessionId: string, expectedTurnId?: string): Promise<void> {
+        const reply = await this.controlSessionRpc(sessionId, RPC_METHODS.Abort, { reason: 'User aborted', expectedTurnId })
         requireControlAcknowledgement(isActionAck(reply))
     }
 

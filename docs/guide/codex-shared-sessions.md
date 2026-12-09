@@ -73,6 +73,12 @@ Reconnect to edit permissions on an offline desktop session. If Codex reports
 different permissions after a reconnect, select the desired permissions again
 before sending the saved draft.
 
+In the phone composer, an empty draft shows the stop button when a turn is running.
+With a draft, use **More → Stop current turn** to keep the draft and attachments.
+HAPI checks the current native turn and writer when you request an interrupt.
+An independent writer conflict directs you to the Mac. The interrupt targets
+one turn and leaves queued messages available for subsequent turns.
+
 Wait for a mobile turn to finish before switching writers. New Web chats are created in the same Codex
 home. If an acknowledgment is lost, inspect the queue and history before
 resending. The local delivery record is keyed by the original message ID.

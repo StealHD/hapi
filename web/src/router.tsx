@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { NativeAppPromoButton, NativeAppPromoSheet } from '@/components/NativeAppPromo'
+import { NativeAppPromoButton } from '@/components/NativeAppPromo'
 import { useQueryClient } from '@tanstack/react-query'
 import {
     Outlet,
@@ -412,7 +412,6 @@ function SessionsPage() {
                 </div>
             </div>
             </div>
-            <NativeAppPromoSheet enabled={isSessionsIndex} />
         </QuickProjectSessionContext.Provider>
     )
 }

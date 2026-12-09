@@ -2464,9 +2464,9 @@ export class SyncEngine {
         await this.rpcGateway.checkPermissionControl(sessionId, requestId)
     }
 
-    async abortSession(sessionId: string): Promise<void> {
+    async abortSession(sessionId: string, expectedTurnId?: string): Promise<void> {
         if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
-        await this.rpcGateway.abortSession(sessionId)
+        await this.rpcGateway.abortSession(sessionId, expectedTurnId)
     }
 
     private assertConversationHistoryIdle(session: Session, allowRunningHistoricalFork = false, requireActive = true): void {

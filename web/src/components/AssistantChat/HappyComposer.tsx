@@ -372,7 +372,7 @@ export function HappyComposer(props: {
     settingsNotice?: { message: string; action?: { label: string; onClick: () => void; pending?: boolean } }
     modelCatalogNotice?: { message: string; retry?: () => void }
     controlError?: string | null
-    abortUnavailableReason?: string
+    phoneLayout?: boolean
     onClearConversation?: () => Promise<string | null>
     onConversationCleared?: (sessionId: string) => void
     onSwitchToRemote?: () => void
@@ -497,7 +497,7 @@ export function HappyComposer(props: {
         settingsNotice,
         modelCatalogNotice,
         controlError,
-        abortUnavailableReason,
+        phoneLayout = false,
         onClearConversation,
         onConversationCleared,
         onTerminal,
@@ -1067,7 +1067,7 @@ export function HappyComposer(props: {
         haptic('light')
     }, [api, suggestions, inputState, autocompletePrefixes, autocompleteSkillNames, haptic, richMentionsEnabled, handleUserEdit])
 
-    const abortDisabled = controlsDisabled || isAborting || !threadIsRunning || Boolean(abortUnavailableReason)
+    const abortDisabled = (agentFlavor === 'codex' ? !active : controlsDisabled) || isAborting || !threadIsRunning
     const switchDisabled = settingsControlsDisabled || isSwitching || !controlledByUser
     const showSwitchButton = Boolean(controlledByUser && onSwitchToRemote)
     const showTerminalButton = Boolean(onTerminal || terminalUnsupported)
@@ -1793,7 +1793,6 @@ export function HappyComposer(props: {
         || showEffortSettings
         || showFastModeSettings
     )
-    const showAbortButton = true
     const voiceEnabled = Boolean(effectiveVoiceToggle)
     const routesToScratchlist = (props.scratchlistMode ?? false) && pendingSchedule == null
     const primaryFillHeight = isComposerPrimaryFillHeight({
@@ -2694,9 +2693,8 @@ export function HappyComposer(props: {
                                 terminalDisabled={terminalDisabled}
                                 terminalLabel={terminalLabel}
                                 onTerminal={onTerminal ?? (() => {})}
-                                showAbortButton={showAbortButton}
+                                showAbortButton={!phoneLayout}
                                 abortDisabled={abortDisabled}
-                                abortUnavailableReason={abortUnavailableReason}
                                 isAborting={isAborting}
                                 onAbort={handleAbort}
                                 showSwitchButton={showSwitchButton}
@@ -2737,16 +2735,23 @@ export function HappyComposer(props: {
                                 omitPrimaryButton
                             />
                         </div>
-                        {/* Collapsed card: fill-height primary (empty → voice; draft → Send). Expanded: compact. */}
+                        {/* Phones keep send and stop in the same compact control. */}
                         <div
                             className={
-                                primaryFillHeight
-                                    ? 'flex shrink-0 self-stretch items-stretch'
-                                    : 'flex shrink-0 items-end self-stretch py-3 pr-3'
+                                phoneLayout
+                                    ? 'flex shrink-0 self-end items-center pb-2 pr-2'
+                                    : primaryFillHeight
+                                        ? 'flex shrink-0 self-stretch items-stretch'
+                                        : 'flex shrink-0 items-end self-stretch py-3 pr-3'
                             }
                         >
                             <UnifiedButton
                                 canSend={canSend && !configurationPending}
+                                hasDraft={phoneLayout ? hasText || hasAnyAttachments || hiddenAttachmentStatePending : undefined}
+                                phoneLayout={phoneLayout}
+                                abort={phoneLayout && ((active && threadIsRunning) || isAborting)
+                                    ? { onClick: handleAbort, disabled: abortDisabled, pending: isAborting }
+                                    : undefined}
                                 voiceStatus={effectiveVoiceStatus}
                                 voiceEnabled={voiceEnabled}
                                 dictationEnabled={dictationActive}

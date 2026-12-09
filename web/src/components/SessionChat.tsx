@@ -110,6 +110,7 @@ import { TeamPanel } from '@/components/TeamPanel'
 import { SessionStatusPanel } from '@/components/SessionStatusPanel'
 import { buildSessionStatusData } from '@/chat/sessionStatus'
 import { usePlatform } from '@/hooks/usePlatform'
+import { usePhoneLayout } from '@/hooks/useNarrowViewport'
 import { getToolCardDisplayPresentation, useToolCardDisplayMode } from '@/hooks/useToolCardDisplayMode'
 import { useConciseChatMode } from '@/hooks/useConciseChatMode'
 import { useSessionActions } from '@/hooks/mutations/useSessionActions'
@@ -664,6 +665,14 @@ function hasAbortableAgentRun(blocks: readonly ChatBlock[]): boolean {
     return false
 }
 
+const ABORT_ERROR_MESSAGES: Partial<Record<string, string>> = {
+    desktop_control_unavailable: 'composer.stopOnMac',
+    turn_not_active: 'composer.abortTurnEnded',
+    operation_unconfirmed: 'composer.abortUnconfirmed',
+    session_inactive: 'composer.abortDisconnected',
+    rpc_target_missing: 'composer.abortDisconnected',
+}
+
 type PendingRequestNavigation = {
     requestId: string
     version: number
@@ -773,6 +782,7 @@ export function SessionChat(props: SessionChatProps) {
 
 function SessionChatInner(props: SessionChatProps) {
     const { haptic } = usePlatform()
+    const phoneLayout = usePhoneLayout()
     const { t } = useTranslation()
     const { codexExplorationCollapsed } = useCodexExplorationCollapse()
     const navigate = useNavigate()
@@ -783,6 +793,7 @@ function SessionChatInner(props: SessionChatProps) {
     const [configurationPending, setConfigurationPending] = useState(false)
     const controlInFlight = useRef(false)
     const [controlError, setControlError] = useState<string | null>(null)
+    const abortInFlight = useRef(false)
     const isChatMounted = useRef(false)
     useEffect(() => {
         isChatMounted.current = true
@@ -1210,7 +1221,10 @@ function SessionChatInner(props: SessionChatProps) {
     const controlledByUser = props.session.agentState?.controlledByUser === true && !props.session.metadata?.capabilities?.concurrentClients
     const desktopMode = props.session.metadata?.codexDesktop?.mode
     const desktopControlUnavailable = props.session.active && desktopMode === 'queue'
-    const desktopAbortUnavailable = desktopMode === 'view' || desktopControlUnavailable
+    const canCheckDesktopTurn = props.session.active && (desktopMode === 'view' || desktopMode === 'queue')
+    const codexTurnId = agentFlavor === 'codex' && props.session.active
+        ? props.session.agentState?.codexActiveTurnId ?? undefined
+        : undefined
     const canEditLiveSettings = props.session.active && !desktopControlUnavailable
     const codexCollaborationModeSupported = agentFlavor === 'codex' && !controlledByUser
     const codexModelsState = useCodexModels({
@@ -1855,6 +1869,8 @@ function SessionChatInner(props: SessionChatProps) {
         [reduced.blocks]
     )
 
+    const isTurnRunning = props.session.thinking || hasRunningChildAgent || Boolean(codexTurnId)
+
     useEffect(() => {
         blocksByIdRef.current = reconciled.byId
     }, [reconciled.byId])
@@ -1951,8 +1967,12 @@ function SessionChatInner(props: SessionChatProps) {
         [reconciled.blocks]
     )
 
-    const reportControlError = useCallback((error: unknown) => {
+    const reportControlError = useCallback((error: unknown, messageOverride?: string) => {
         haptic.notification('error')
+        if (messageOverride) {
+            setControlError(messageOverride)
+            return
+        }
         const message = error instanceof ApiError && error.code === 'desktop_permission_changed'
             ? t('composer.permissionChanged')
             : apiErrorMessage(error, error instanceof ApiError
@@ -2098,17 +2118,21 @@ function SessionChatInner(props: SessionChatProps) {
     }, [runSessionControl, setServiceTier])
 
     const handleAbort = useCallback(async () => {
+        if (abortInFlight.current) return
+        abortInFlight.current = true
         setControlError(null)
         try {
-            await abortSession()
+            await abortSession(codexTurnId)
             // Only an accepted abort cancels a pending Bridge and releases its latch.
             setPendingBridgeEventId(null)
         } catch (error) {
-            reportControlError(error)
+            const key = error instanceof ApiError ? ABORT_ERROR_MESSAGES[error.code ?? ''] : undefined
+            reportControlError(error, key ? t(key) : undefined)
         } finally {
-            await Promise.resolve().then(props.onRefresh).catch(() => {})
+            abortInFlight.current = false
+            void Promise.resolve().then(props.onRefresh).catch(() => {})
         }
-    }, [abortSession, props.onRefresh, reportControlError])
+    }, [abortSession, codexTurnId, props.onRefresh, reportControlError, t])
 
     const handleSwitchToRemote = useCallback(async () => {
         const applied = await runSessionControl(switchSession)
@@ -2312,7 +2336,7 @@ function SessionChatInner(props: SessionChatProps) {
         isSyncingTail: props.isSyncingTail,
         isLoadingMore: props.isLoadingMoreMessages,
         isSending: props.isSending,
-        isRunning: props.session.thinking || hasRunningChildAgent,
+        isRunning: isTurnRunning,
         onSendMessage: handleSend,
         attachmentOrderRef,
         onAbort: handleAbort,
@@ -2328,7 +2352,6 @@ function SessionChatInner(props: SessionChatProps) {
                 {props.session.active
                     ? t(('sessions.desktop.' + (props.session.metadata.codexDesktop.mode ?? 'view')) as 'sessions.desktop.view')
                     : t('sessions.desktop.idle')}
-                {props.session.thinking && desktopMode === 'view' ? ` · ${t('composer.stopOnMac')}` : null}
             </div>}
             <SessionHeader
                 session={props.session}
@@ -2342,6 +2365,13 @@ function SessionChatInner(props: SessionChatProps) {
                 conciseViewActive={conciseChatMode}
                 onToggleTerminal={canViewAgentTerminal ? () => setTerminalVisible(v => !v) : undefined}
                 terminalActive={terminalVisible}
+                abortAction={phoneLayout && props.api && props.session.active && (isTurnRunning || canCheckDesktopTurn)
+                    ? {
+                        label: t(isAborting ? 'composer.abortingTurn' : isTurnRunning ? 'composer.abortTurn' : 'composer.checkAndAbortTurn'),
+                        pending: isAborting,
+                        run: () => void handleAbort(),
+                    }
+                    : undefined}
                 api={props.api}
                 titleSuggestionAvailable={props.titleSuggestionAvailable}
                 canReopen={inactiveCanResume}
@@ -2718,7 +2748,7 @@ function SessionChatInner(props: SessionChatProps) {
                         controlledByUser={controlledByUser}
                         configurationPending={configurationPending}
                         controlError={controlError}
-                        abortUnavailableReason={desktopAbortUnavailable ? t('composer.stopOnMac') : undefined}
+                        phoneLayout={phoneLayout}
                         onClearConversation={props.session.metadata?.capabilities?.concurrentClients ? handleClearConversation : undefined}
                         onConversationCleared={handleConversationCleared}
                         settingsNotice={

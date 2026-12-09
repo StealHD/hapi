@@ -3128,9 +3128,9 @@ export function SessionList(props: {
             : null
         const fullDisplayName = machineLabel ? `${projectTitle} · ${machineLabel}` : projectTitle
         return (
-            <div key={group.key} data-session-scroll-anchor className="pt-1 first:pt-0">
+            <div key={group.key} data-session-scroll-anchor className="split:pt-1 split:first:pt-0">
                 <ProjectGroupRow
-                    className="group/project sticky top-0 z-10 flex min-w-0 w-full select-none items-center gap-1.5 rounded-lg bg-[var(--app-bg)] px-2 py-1.5 text-left transition-colors hover:bg-[var(--app-secondary-bg)]"
+                    className="group/project sticky top-0 z-10 flex min-h-11 min-w-0 w-full select-none items-center gap-1.5 rounded-lg bg-[var(--app-bg)] px-2 split:min-h-0 split:py-1.5 text-left transition-colors hover:bg-[var(--app-secondary-bg)]"
                     directory={group.directory}
                     displayName={fullDisplayName}
                     sessions={projectSessionsByKey.get(group.key) ?? group.sessions}
@@ -3318,9 +3318,9 @@ export function SessionList(props: {
         }
 
         return (
-            <div key={group.key} data-session-scroll-anchor className="pt-1 first:pt-0">
+            <div key={group.key} data-session-scroll-anchor className="split:pt-1 split:first:pt-0">
                 <ProjectGroupRow
-                    className="group/project sticky top-0 z-10 flex min-w-0 w-full select-none cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--app-bg)] px-2 py-1.5 text-left transition-colors hover:bg-[var(--app-secondary-bg)]"
+                    className="group/project sticky top-0 z-10 flex min-h-11 min-w-0 w-full select-none cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--app-bg)] px-2 split:min-h-0 split:py-1.5 text-left transition-colors hover:bg-[var(--app-secondary-bg)]"
                     directory={group.directory}
                     displayName={fullDisplayName}
                     sessions={projectSessionsByKey.get(group.key) ?? group.sessions}

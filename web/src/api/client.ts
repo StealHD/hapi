@@ -955,10 +955,10 @@ export class ApiClient {
         )
     }
 
-    async abortSession(sessionId: string): Promise<void> {
+    async abortSession(sessionId: string, expectedTurnId?: string): Promise<void> {
         await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/abort`, {
             method: 'POST',
-            body: JSON.stringify({})
+            body: JSON.stringify({ expectedTurnId })
         })
     }
 

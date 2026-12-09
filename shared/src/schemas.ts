@@ -552,6 +552,8 @@ export type AgentStateCompletedRequest = z.infer<typeof AgentStateCompletedReque
 
 export const AgentStateSchema = z.object({
     controlledByUser: z.boolean().nullish(),
+    // Last native Codex turn observed by the active Runner connection.
+    codexActiveTurnId: z.string().min(1).nullish(),
     // Current actionable shared Codex proposal; content remains in the transcript.
     codexPlanProposalId: z.string().nullish(),
     // Observed dequeue during live context compaction; not a consumption ACK.

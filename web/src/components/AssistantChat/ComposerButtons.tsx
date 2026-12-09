@@ -557,12 +557,12 @@ function TerminalButton(props: {
     )
 }
 
-function StopIcon() {
+function StopIcon({ size = 14 }: { size?: number }) {
     return (
         <svg
             xmlns="http://www.w3.org/2000/svg"
-            width="14"
-            height="14"
+            width={size}
+            height={size}
             viewBox="0 0 24 24"
             fill="currentColor"
         >
@@ -591,6 +591,9 @@ function LoadingIcon() {
 
 export function UnifiedButton(props: {
     canSend: boolean
+    hasDraft?: boolean
+    phoneLayout?: boolean
+    abort?: { onClick: () => void; disabled: boolean; pending: boolean }
     voiceStatus: ConversationStatus
     voiceEnabled: boolean
     dictationEnabled?: boolean
@@ -624,17 +627,23 @@ export function UnifiedButton(props: {
     const isConnected = props.voiceStatus === 'connected'
     const isVoiceActive = isConnecting || isConnected
     const isDictation = props.dictationEnabled ?? false
-    const hasText = props.canSend
+    const canSend = props.canSend
+    const hasDraft = props.hasDraft ?? canSend
+    const abort = !isVoiceActive && !hasDraft ? props.abort : undefined
     const routesToScratchlist = props.routesToScratchlist ?? false
-    const fillHeight = props.fillHeight ?? true
+    const fillHeight = !props.phoneLayout && (props.fillHeight ?? true)
+    const sizeClass = props.phoneLayout ? 'h-11 w-11 rounded-full' : unifiedButtonSizeClass(fillHeight)
+    const activeClass = props.phoneLayout ? 'bg-[var(--app-button)] text-[var(--app-button-text)]' : 'bg-black text-white'
     const iconSize = fillHeight ? 28 : 18
 
     const handleClick = () => {
         if (isVoiceActive) {
             props.onVoiceToggle() // Stop voice
-        } else if (hasText) {
+        } else if (abort) {
+            abort.onClick()
+        } else if (canSend) {
             props.onSend('default') // Send message (or scratchlist add — wrapper decides)
-        } else if (props.voiceEnabled && !routesToScratchlist) {
+        } else if (!hasDraft && props.voiceEnabled && !routesToScratchlist) {
             props.onVoiceToggle() // Start voice (suppressed in scratchlist mode)
         }
     }
@@ -645,12 +654,16 @@ export function UnifiedButton(props: {
 
     if (isConnecting) {
         icon = <LoadingIcon />
-        className = 'bg-black text-white'
+        className = activeClass
         ariaLabel = t('voice.connecting')
     } else if (isConnected) {
         icon = <StopIcon />
-        className = 'bg-black text-white'
-        ariaLabel = t('composer.stop')
+        className = activeClass
+        ariaLabel = t(props.phoneLayout && isDictation ? 'composer.stopDictation' : 'composer.stop')
+    } else if (abort) {
+        icon = abort.pending ? <LoadingIcon /> : <StopIcon size={24} />
+        className = activeClass
+        ariaLabel = t(abort.pending ? 'composer.abortingTurn' : 'composer.abortTurn')
     } else if (routesToScratchlist) {
         // Amber send button - matches the scratchlist drawer accent.
         // Single visual signal carries the "this goes to the scratchlist"
@@ -658,13 +671,13 @@ export function UnifiedButton(props: {
         icon = <SendIcon />
         className = 'bg-amber-500 text-white hover:bg-amber-600'
         ariaLabel = t('scratchlist.sendToScratchlist')
-    } else if (hasText) {
+    } else if (hasDraft) {
         icon = <SendIcon />
-        className = 'bg-black text-white'
+        className = activeClass
         ariaLabel = t('composer.send')
     } else if (props.voiceEnabled) {
         icon = <VoiceAssistantIcon size={iconSize} />
-        className = 'bg-black text-white'
+        className = activeClass
         ariaLabel = props.voiceLabel ?? t('composer.voice')
     } else {
         icon = <SendIcon />
@@ -677,10 +690,10 @@ export function UnifiedButton(props: {
     // there is text - we deliberately do NOT fall back to voice-toggle-on-
     // empty-text. (When attachments / schedule force a chat fallback the
     // normal chat-send disable rules apply.)
-    const isDisabled = props.controlsDisabled || (
-        routesToScratchlist
-            ? !hasText
-            : !hasText && !props.voiceEnabled && !isVoiceActive
+    const isDisabled = abort ? abort.disabled : props.controlsDisabled || (
+        routesToScratchlist || (hasDraft && !isVoiceActive)
+            ? !canSend
+            : !canSend && !props.voiceEnabled && !isVoiceActive
     )
 
     return (
@@ -693,7 +706,8 @@ export function UnifiedButton(props: {
                 title={ariaLabel}
                 data-testid="composer-unified-button"
                 data-size={fillHeight ? 'fill' : 'compact'}
-                className={`flex ${unifiedButtonSizeClass(fillHeight)} items-center justify-center transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+                aria-busy={abort?.pending || undefined}
+                className={`flex ${sizeClass} items-center justify-center transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
             >
                 {icon}
             </button>
@@ -799,7 +813,6 @@ export function ComposerButtons(props: {
     onTerminal: () => void
     showAbortButton: boolean
     abortDisabled: boolean
-    abortUnavailableReason?: string
     isAborting: boolean
     onAbort: () => void
     showSwitchButton: boolean
@@ -1011,7 +1024,7 @@ export function ComposerButtons(props: {
                     <button
                         type="button"
                         aria-label={t('composer.abort')}
-                        title={props.abortUnavailableReason ?? t('composer.abort')}
+                        title={t('composer.abort')}
                         disabled={props.abortDisabled}
                         className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-fg)]/60 transition-colors hover:bg-[var(--app-bg)] hover:text-red-500 disabled:cursor-not-allowed disabled:opacity-50"
                         onClick={props.onAbort}

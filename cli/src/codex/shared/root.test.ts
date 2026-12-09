@@ -1149,7 +1149,7 @@ describe('shared steering availability', () => {
     });
 });
 
-describe('shared root Abort retains the native queue (control: no drain/resume policy change)', () => {
+describe('shared Codex turn interruption', () => {
     it('turn/interrupts only the active turn and leaves native queued entries intact', async () => {
         const f = await fixture();
         await f.root.activate();
@@ -1171,7 +1171,9 @@ describe('shared root Abort retains the native queue (control: no drain/resume p
         requests.length = 0;
 
         const abort = f.rpc.get(RPC_METHODS.Abort)!;
-        await abort({});
+        expect(f.state().codexActiveTurnId).toBe('turn-1');
+        await expect(abort({ expectedTurnId: 'turn-1' })).resolves.toEqual({ ok: true });
+        await abort({ expectedTurnId: 'turn-1' });
 
         // Abort must call exactly one method — turn/interrupt for the active
         // turn — and must not drain, reset or replay the native queue.
@@ -1179,6 +1181,7 @@ describe('shared root Abort retains the native queue (control: no drain/resume p
         expect(f.native.queue.length).toBe(1);
 
         f.native.notify('turn/completed', { threadId: 'thread', turn: { id: 'turn-1', status: 'interrupted' } });
+        expect(f.state().codexActiveTurnId).toBeNull();
     });
 
     it('does not call turn/interrupt when no turn is active, and leaves the queue untouched', async () => {
@@ -1194,13 +1197,65 @@ describe('shared root Abort retains the native queue (control: no drain/resume p
         };
 
         const abort = f.rpc.get(RPC_METHODS.Abort)!;
-        await abort({});
+        await expect(abort({})).rejects.toMatchObject({ code: 'turn_not_active' });
 
         expect(requests.filter((r) => r.method === 'turn/interrupt')).toEqual([]);
         expect(f.native.queue.length).toBe(0);
     });
-});
 
+    it('checks a real writer refusal again after the owner releases the thread', async () => {
+        const f = await fixture({ attached: true, desktop: 'view' });
+        await f.root.activate();
+        const native = f.root.client.request.bind(f.root.client);
+        let occupied = true;
+        const request = vi.spyOn(f.root.client, 'request').mockImplementation(async (method, params) => {
+            if (method === 'thread/resume' && occupied) throw new Error('thread already has an active writer');
+            if (method === 'turn/interrupt') return {};
+            return native(method, params);
+        });
+        const abort = f.rpc.get(RPC_METHODS.Abort)!;
+        await expect(abort({})).rejects.toMatchObject({ code: 'desktop_control_unavailable' });
+        expect(f.root.desktopMode).toBe('queue');
+        expect(request.mock.calls.some(([method]) => method === 'turn/interrupt')).toBe(false);
+
+        occupied = false;
+        f.native.thread.turns = [{ id: 'active-turn', status: 'inProgress', items: [] }];
+        await expect(abort({})).resolves.toEqual({ ok: true });
+        expect(f.root.desktopMode).toBe('background');
+        expect(request.mock.calls.filter(([method]) => method === 'turn/interrupt')).toEqual([
+            ['turn/interrupt', { threadId: 'thread', turnId: 'active-turn' }]
+        ]);
+    });
+
+    it('keeps the original target when the next turn starts during control recovery', async () => {
+        const f = await fixture({ attached: true, desktop: 'view' });
+        await f.root.activate();
+        const native = f.root.client.request.bind(f.root.client);
+        const request = vi.spyOn(f.root.client, 'request').mockImplementation(async (method, params) => {
+            if (method === 'thread/resume') {
+                f.native.thread.turns = [{ id: 'next-turn', status: 'inProgress', items: [] }];
+            }
+            return native(method, params);
+        });
+        const abort = f.rpc.get(RPC_METHODS.Abort)!;
+        await expect(abort({ expectedTurnId: 'old-turn' })).rejects.toMatchObject({ code: 'turn_not_active' });
+        expect(f.state().codexActiveTurnId).toBe('next-turn');
+        expect(request.mock.calls.some(([method]) => method === 'turn/interrupt')).toBe(false);
+    });
+
+    it('reports an unloaded thread without claiming that Mac controls it', async () => {
+        const f = await fixture({ attached: true, desktop: 'view' });
+        await f.root.activate();
+        const native = f.root.client.request.bind(f.root.client);
+        const request = vi.spyOn(f.root.client, 'request').mockImplementation(async (method, params) => {
+            if (method === 'thread/resume') throw new Error('thread not found: thread');
+            return native(method, params);
+        });
+        await expect(f.rpc.get(RPC_METHODS.Abort)!({})).rejects.toMatchObject({ code: 'operation_unconfirmed' });
+        expect(f.root.desktopMode).toBe('view');
+        expect(request.mock.calls.some(([method]) => method === 'turn/interrupt')).toBe(false);
+    });
+});
 
 describe('batch history fork boundaries', () => {
     it.each([1, 2])('forks at the first original member of a %i-member accepted batch', async count => {

@@ -490,6 +490,58 @@ describe('DictationButton', () => {
     })
 })
 
+describe('phone primary action', () => {
+    afterEach(cleanup)
+
+    it('uses the same button for stop and send, even while an attachment is not ready', () => {
+        const onSend = vi.fn()
+        const onVoiceToggle = vi.fn()
+        const onAbort = vi.fn()
+        const props = {
+            phoneLayout: true,
+            voiceStatus: 'disconnected' as const,
+            voiceEnabled: true,
+            controlsDisabled: true,
+            onSend,
+            onVoiceToggle,
+            abort: { onClick: onAbort, disabled: false, pending: false },
+        }
+        const renderButton = (hasDraft: boolean, canSend: boolean) => (
+            <I18nProvider><UnifiedButton {...props} controlsDisabled={!canSend} hasDraft={hasDraft} canSend={canSend} /></I18nProvider>
+        )
+        const { rerender } = render(renderButton(false, false))
+        const primary = getButton('Stop current turn')
+        expect(primary.disabled).toBe(false)
+        fireEvent.click(primary)
+        expect(onAbort).toHaveBeenCalledOnce()
+
+        rerender(renderButton(true, false))
+        const waiting = screen.getByTestId('composer-unified-button') as HTMLButtonElement
+        expect(waiting).toBe(primary)
+        expect(waiting.disabled).toBe(true)
+        expect(waiting.getAttribute('aria-label')).toBe('Send')
+        rerender(renderButton(true, true))
+        fireEvent.click(primary)
+        expect(onSend).toHaveBeenCalledWith('default')
+        expect(onVoiceToggle).not.toHaveBeenCalled()
+    })
+
+    it('prioritizes an active dictation session over stopping the turn', () => {
+        const onVoiceToggle = vi.fn()
+        const onAbort = vi.fn()
+        renderInProviders(
+            <UnifiedButton phoneLayout canSend={false} controlsDisabled={false}
+                voiceStatus="connected" voiceEnabled dictationEnabled
+                onVoiceToggle={onVoiceToggle} onSend={vi.fn()}
+                abort={{ onClick: onAbort, disabled: false, pending: false }}
+            />
+        )
+        fireEvent.click(getButton('Stop recording'))
+        expect(onVoiceToggle).toHaveBeenCalledOnce()
+        expect(onAbort).not.toHaveBeenCalled()
+    })
+})
+
 describe('ComposerExpandButton', () => {
     afterEach(() => {
         cleanup()

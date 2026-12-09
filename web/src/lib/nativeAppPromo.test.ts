@@ -1,15 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
     DISMISS_COOLDOWN_MS,
-    FIRST_PROMPT_DELAY_MS,
     NATIVE_APP_PROMO_STORAGE_KEY,
     detectStorePlatform,
     dismissPromo,
-    markPromoFirstSeen,
     releaseLine,
     resetNativeAppPromoStoreForTests,
     shouldShowPromoEntry,
-    shouldShowPromoModal,
 } from './nativeAppPromo'
 
 const DAY = 24 * 60 * 60 * 1000
@@ -34,16 +31,9 @@ describe('promo visibility', () => {
     })
 
     it('returns on the next minor release only after the cooldown', () => {
-        const state = { dismissedLine: '0.36', dismissedAt: T0, firstSeenAt: T0 - 30 * DAY }
+        const state = { dismissedLine: '0.36', dismissedAt: T0 }
         expect(shouldShowPromoEntry(state, '0.37.0', T0 + DAY)).toBe(false)
         expect(shouldShowPromoEntry(state, '0.37.0', T0 + DISMISS_COOLDOWN_MS)).toBe(true)
-        expect(shouldShowPromoModal(state, '0.37.0', T0 + DISMISS_COOLDOWN_MS)).toBe(true)
-    })
-
-    it('never opens the modal on the first visit', () => {
-        expect(shouldShowPromoModal({}, '0.36.4', T0)).toBe(false)
-        expect(shouldShowPromoModal({ firstSeenAt: T0 }, '0.36.4', T0 + DAY / 2)).toBe(false)
-        expect(shouldShowPromoModal({ firstSeenAt: T0 }, '0.36.4', T0 + FIRST_PROMPT_DELAY_MS)).toBe(true)
     })
 })
 
@@ -67,20 +57,17 @@ describe('persistence', () => {
     })
     afterEach(() => localStorage.clear())
 
-    it('records first-seen once and dismissal per release line', () => {
-        markPromoFirstSeen(T0)
-        markPromoFirstSeen(T0 + DAY)
-        dismissPromo('0.36.4', T0 + 2 * DAY)
+    it('records desktop dismissal per release line', () => {
+        dismissPromo('0.36.4', T0)
         expect(JSON.parse(localStorage.getItem(NATIVE_APP_PROMO_STORAGE_KEY) ?? '{}')).toEqual({
-            firstSeenAt: T0,
             dismissedLine: '0.36',
-            dismissedAt: T0 + 2 * DAY,
+            dismissedAt: T0,
         })
     })
 
     it('ignores corrupt storage', () => {
         localStorage.setItem(NATIVE_APP_PROMO_STORAGE_KEY, '{not json')
-        markPromoFirstSeen(T0)
-        expect(JSON.parse(localStorage.getItem(NATIVE_APP_PROMO_STORAGE_KEY) ?? '{}')).toEqual({ firstSeenAt: T0 })
+        dismissPromo('0.36.4', T0)
+        expect(JSON.parse(localStorage.getItem(NATIVE_APP_PROMO_STORAGE_KEY) ?? '{}')).toEqual({ dismissedLine: '0.36', dismissedAt: T0 })
     })
 })

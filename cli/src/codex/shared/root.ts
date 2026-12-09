@@ -10,7 +10,7 @@ import { listSlashCommands } from '@/modules/common/slashCommands';
 import { normalizeCodexModel } from '@/modules/common/codexModels';
 import { formatMessageWithAttachments } from '@/utils/attachmentFormatter';
 import { RPC_METHODS, SessionControlError } from '@hapi/protocol/rpcMethods';
-import { ImplementCodexPlanRequestSchema, type ImplementCodexPlanResult } from '@hapi/protocol/apiTypes';
+import { AbortSessionRequestSchema, ImplementCodexPlanRequestSchema, type ImplementCodexPlanResult } from '@hapi/protocol/apiTypes';
 import { CodexAppServerClient, isIndeterminateError } from '../codexAppServerClient';
 import { buildHapiMcpBridge, type HapiMcpBridge } from '../utils/buildHapiMcpBridge';
 import { buildUserInputFromMessage } from '../utils/appServerConfig';
@@ -90,7 +90,9 @@ export class SharedCodexRoot {
     private latestTurn?: { id: string; status: string; planId?: string };
     private publishedPlanId: string | null | undefined;
     private submittingPlan = false;
-    private steeringActive: boolean | undefined;
+    private publishedActiveTurnId: string | null | undefined;
+    private interruptInFlight = false;
+    private lastAcknowledgedInterrupt?: string;
     private turnRevision = 0;
     private settingsRevision = 0;
     private refreshing?: Promise<void>;
@@ -207,7 +209,7 @@ export class SharedCodexRoot {
             // The native turn keeps running across a hub-only reconnect, so the
             // active generation ledger must survive it.
             this.projection?.resetAfterHubReconnect();
-            this.steeringActive = undefined;
+            this.publishedActiveTurnId = undefined;
             this.publishedPlanId = undefined;
             this.publishedCompactionIds = undefined;
             void this.refresh().then(() => this.refreshChildren(false)).then(() => this.queue.replay())
@@ -528,10 +530,11 @@ export class SharedCodexRoot {
     }
     private publishSteering(): void {
         this.publishCompaction();
-        const active = Boolean(this.currentTurn) && !this.stopping && !this.closed && !this.reconnecting && this.client.isInitialized();
-        if (this.steeringActive === active) return;
-        this.steeringActive = active;
-        this.session.updateAgentState(state => ({ ...state, steeringActive: active }));
+        const connected = !this.stopping && !this.closed && !this.reconnecting && this.client.isInitialized();
+        const turnId = (connected && this.currentTurn) || null;
+        if (this.publishedActiveTurnId === turnId) return;
+        this.publishedActiveTurnId = turnId;
+        this.session.updateAgentState(state => ({ ...state, steeringActive: turnId !== null, codexActiveTurnId: turnId }));
     }
     private publishCompaction(): void {
         const active = this.compactingTurn && this.compactingTurn === this.currentTurn
@@ -891,6 +894,68 @@ export class SharedCodexRoot {
                 error: `Plan implementation was not confirmed: ${detail}. Check the mode, queue and conversation before retrying.` };
         } finally { this.submittingPlan = false; this.publishPlan(); }
     }
+    private async interruptActiveTurn(expectedTurnId?: string): Promise<void> {
+        if (this.interruptInFlight) {
+            throw new SessionControlError('operation_unconfirmed', 'An interrupt is already in progress.');
+        }
+        this.interruptInFlight = true;
+        // Pin an observed target before waiting for input, handoff or history I/O.
+        const target = expectedTurnId ?? this.currentTurn;
+        const deadline = performance.now() + 20_000;
+        const checkConnection = () => {
+            if (this.stopping || this.closed || this.reconnecting || !this.client.isInitialized() || performance.now() >= deadline) {
+                throw new SessionControlError('operation_unconfirmed', 'The Codex connection could not confirm the interrupt.');
+            }
+        };
+        const needsControl = () => this.desktopState === 'view' || this.desktopState === 'queue';
+        let dispatchedTurnId: string | undefined;
+        const interrupt = async () => {
+            checkConnection();
+            if (needsControl()) {
+                await this.resumeDesktopThread();
+                this.publishDesktopMode();
+            }
+            if (this.host.attached || !this.currentTurn) await this.refresh();
+            checkConnection();
+
+            const turnId = this.currentTurn;
+            if (!turnId || (target && target !== turnId)) {
+                throw new SessionControlError('turn_not_active', 'The requested Codex turn is no longer active.');
+            }
+            if (this.lastAcknowledgedInterrupt === turnId) return;
+            dispatchedTurnId = turnId;
+            await this.client.request('turn/interrupt', { threadId: this.threadId, turnId });
+            this.lastAcknowledgedInterrupt = turnId;
+        };
+        try {
+            if (needsControl()) {
+                // A resume races with message delivery and settings on this connection.
+                const work = this.work.catch(() => {}).then(interrupt);
+                this.work = work;
+                await work;
+            } else {
+                await interrupt();
+            }
+        } catch (error) {
+            if (isIndeterminateError(error) || (error instanceof Error && /^thread (?:not found\b|.*\bnot loaded\b)/i.test(error.message))) {
+                throw new SessionControlError('operation_unconfirmed', 'Codex did not confirm the interrupt. Check the current turn before retrying.');
+            }
+            if (error instanceof Error && error.message.includes('already has an active writer')) {
+                if (needsControl() || this.desktopState === 'background') {
+                    this.desktopState = 'queue';
+                    this.publishDesktopMode();
+                }
+                throw new SessionControlError('desktop_control_unavailable', 'Stop this turn on the Mac that controls it.');
+            }
+            if (dispatchedTurnId && this.currentTurn !== dispatchedTurnId && this.client.isInitialized()) {
+                throw new SessionControlError('turn_not_active', 'The requested Codex turn is no longer active.');
+            }
+            throw error;
+        } finally {
+            this.interruptInFlight = false;
+        }
+    }
+
     private registerControls(): void {
         const rpc = { registerHandler: (method: string, handler: (raw: unknown) => Promise<unknown>) => {
             this.session.rpcHandlerManager.registerHandler(method, async (raw: unknown) => {
@@ -898,7 +963,7 @@ export class SharedCodexRoot {
                 if (this.host.attached && ([RPC_METHODS.ClearConversation, RPC_METHODS.ForkConversation, RPC_METHODS.RewindConversation] as string[]).includes(method)) {
                     throw new Error('Create/fork/revert this external thread in its owning desktop; HAPI only attaches');
                 }
-                if (this.host.attached && method !== RPC_METHODS.KillSession) {
+                if (this.host.attached && method !== RPC_METHODS.KillSession && method !== RPC_METHODS.Abort) {
                     await this.refresh();
                     if (this.stopping) throw new Error('Codex execution is stopping');
                 }
@@ -916,10 +981,10 @@ export class SharedCodexRoot {
         });
         rpc.registerHandler(RPC_METHODS.Switch, async () => { throw new Error('control_mode_not_applicable'); });
         rpc.registerHandler(RPC_METHODS.HandoffLocal, async () => { throw new Error('control_mode_not_applicable'); });
-        rpc.registerHandler(RPC_METHODS.Abort, async () => {
-            if (this.desktopState === 'queue' || this.desktopState === 'view') throw new SessionControlError('desktop_control_unavailable', 'Stop this turn on the Mac that owns it.');
-            const turnId = this.currentTurn;
-            if (turnId) await this.client.request('turn/interrupt', { threadId: this.threadId, turnId });
+        rpc.registerHandler(RPC_METHODS.Abort, async raw => {
+            const { expectedTurnId } = AbortSessionRequestSchema.parse(raw ?? {});
+            await this.interruptActiveTurn(expectedTurnId);
+            return { ok: true };
         });
         rpc.registerHandler(RPC_METHODS.KillSession, async () => { await this.host.end(this); return { success: true }; });
         // #1911 C2 / AC6: Codex owns KillSession here and never calls

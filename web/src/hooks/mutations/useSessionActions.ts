@@ -18,7 +18,7 @@ export function useSessionActions(
     agentFlavor?: string | null,
     codexCollaborationModeSupported?: boolean
 ): {
-    abortSession: () => Promise<void>
+    abortSession: (expectedTurnId?: string) => Promise<void>
     isAborting: boolean
     archiveSession: () => Promise<void>
     reopenSession: () => Promise<ReopenSessionResponse>
@@ -85,11 +85,12 @@ export function useSessionActions(
     }
 
     const abortMutation = useMutation({
-        mutationFn: async () => {
+        mutationFn: async (expectedTurnId?: string) => {
             if (!api || !sessionId) {
                 throw new Error('Session unavailable')
             }
-            await api.abortSession(sessionId)
+            if (expectedTurnId) await api.abortSession(sessionId, expectedTurnId)
+            else await api.abortSession(sessionId)
         },
         onSuccess: () => void invalidateSession(),
     })

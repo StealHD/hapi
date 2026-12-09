@@ -97,3 +97,26 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   ]
 }
 ```
+
+```json
+{
+  "control_topics": [
+    "architecture",
+    "capabilities",
+    "interface",
+    "verification"
+  ],
+  "recorded_on": "2026-12-09",
+  "result": "手机 Web/PWA 用右下角主按钮切换发送和中止，有草稿时可在会话菜单中止。Runner 核实当前回合和 Codex 写锁后执行中止。手机项目行距压缩并移除自动原生 App 推广弹层。",
+  "status": "completed",
+  "task_id": "2026-12-09-hapi-mobile-composer-controls",
+  "unresolved": [
+    "CLI 全量的 4 项 Cursor 通知规则与 OpenCode Linux 监听器失败及 Web 全量的 1 项设置存储键失败，均在 6a6fb9c9 基线复现。"
+  ],
+  "validation": [
+    "Bun 1.4.4 类型检查、Web 构建和协议样本生成通过。CLI Codex 定向 118 项，Hub 全量 2507 项，Shared 全量 648 项和 Relay 全量 118 项通过。",
+    "iPhone 尺寸触屏 WebKit 联调实际 Codex 和隔离的 Hub、Runner。验证连续两轮、原生中断记录、独立写入者冲突、释放后重试、草稿保留及切回桌面工具栏。",
+    "在 393 CSS px 视口量出项目行中心距 44 px 和快捷创建热区 44 × 44 px，验证旧推广状态下无弹层及关于页的商店链接。"
+  ]
+}
+```

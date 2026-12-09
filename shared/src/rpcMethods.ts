@@ -98,7 +98,7 @@ export const RPC_TARGET_MISSING_ERROR_CODE = 'rpc_target_missing' as const
 export const SESSION_CONTROL_ERRORS = [
     'desktop_control_unavailable', 'desktop_permission_changed', 'settings_unconfirmed',
     'permission_control_check_required', 'permission_thread_unavailable', 'permission_request_inactive',
-    'session_inactive', 'operation_rejected', 'operation_unconfirmed'
+    'session_inactive', 'turn_not_active', 'operation_rejected', 'operation_unconfirmed'
 ] as const
 export type SessionControlErrorCode = typeof SESSION_CONTROL_ERRORS[number]
 

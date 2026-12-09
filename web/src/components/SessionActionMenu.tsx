@@ -61,6 +61,8 @@ export type SessionActionMenuLinkedPr = {
     href: string
 }
 
+export type SessionAbortAction = { label: string; pending: boolean; run: () => void }
+
 type SessionActionMenuProps = {
     isOpen: boolean
     onClose: () => void
@@ -84,6 +86,7 @@ type SessionActionMenuProps = {
     forkDisabledReason?: string
     onSyncCodex?: () => void
     onSyncPi?: () => void
+    abortAction?: SessionAbortAction
     onArchive: () => void
     /** Present on a group leader whose group still has sessions to archive. */
     onDissolveGroup?: () => void
@@ -288,6 +291,7 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
         forkDisabledReason,
         onSyncCodex,
         onSyncPi,
+        abortAction,
         onArchive,
         onDissolveGroup,
         onReopen,
@@ -571,6 +575,23 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                     >
                         <ArchiveIcon className="h-[18px] w-[18px] text-red-500" />
                         {t('sessions.members.dissolve')}
+                    </button>
+                ) : null}
+                {abortAction ? (
+                    <button
+                        type="button"
+                        role="menuitem"
+                        disabled={abortAction.pending}
+                        className={`${baseItemClassName} text-red-500 hover:bg-red-500/10 disabled:opacity-50`}
+                        onClick={() => {
+                            onClose()
+                            abortAction.run()
+                        }}
+                    >
+                        <span aria-hidden="true" className="grid h-[18px] w-[18px] shrink-0 place-items-center">
+                            <span className="h-2.5 w-2.5 rounded-sm bg-current" />
+                        </span>
+                        {abortAction.label}
                     </button>
                 ) : null}
                 {canArchive ? (

@@ -41,6 +41,7 @@ When no `code` is present, branch on status alone and treat the failure generica
 | 409 | `runner_upgrade_required` | `machines.ts` Agent availability | Upgrade and restart the runner; disable session creation |
 | 409 | `control_mode_not_applicable` | `sessions.ts` switch | Concurrent clients do not use ownership switching; hide takeover controls |
 | 409 | `desktop_control_unavailable` | Desktop session controls | Open the owning Mac client or reconnect after it releases the thread |
+| 409 | `turn_not_active` | Codex abort target has ended, changed, or is not running yet | Refresh the session before offering stop again |
 | 409 | `desktop_permission_changed` | Immediate desktop send | Keep the draft and ask the user to select the desired permission again |
 | 409 | `settings_unconfirmed`, `operation_rejected` | Configuration and session controls | Show the error and refresh the session |
 | 503 | `operation_unconfirmed`, `rpc_target_missing` | Session and Runner controls | Refresh the state before retrying an action whose outcome could be uncertain |

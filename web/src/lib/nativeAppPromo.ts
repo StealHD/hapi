@@ -1,30 +1,14 @@
 import { useCallback, useSyncExternalStore } from 'react'
 
-/**
- * Native-app promo: nudges web users toward the paid App Store / Google Play
- * apps, framed as "HAPI is fully open source; the app is how you support it".
- *
- * Frequency rules (patterned on store banners and rating prompts that avoid
- * nagging):
- *   - Never on the very first visit: the modal waits FIRST_PROMPT_DELAY_MS
- *     after the browser first opened HAPI, so it never interrupts setup.
- *   - Dismissal holds for the whole release line (`major.minor`): patch
- *     releases never bring it back; the next minor release may.
- *   - Even across release lines, a dismissal suppresses for
- *     DISMISS_COOLDOWN_MS so frequent minor releases cannot turn into nagging.
- */
-
 export const APP_STORE_URL = 'https://apps.apple.com/app/id6805699104'
 export const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=run.hapi.companion'
 /** Website section listing both store badges — used for the desktop QR code. */
 export const NATIVE_APPS_PAGE_URL = 'https://hapi.run/#apps'
 
 export const NATIVE_APP_PROMO_STORAGE_KEY = 'hapi.nativeAppPromo.v1'
-export const FIRST_PROMPT_DELAY_MS = 24 * 60 * 60 * 1000
 export const DISMISS_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000
 
 export type NativeAppPromoState = {
-    firstSeenAt?: number
     dismissedLine?: string
     dismissedAt?: number
 }
@@ -48,12 +32,6 @@ export function shouldShowPromoEntry(state: NativeAppPromoState, version: string
     return !isPromoDismissed(state, version, now)
 }
 
-/** The interrupting modal additionally waits until this is not the first visit. */
-export function shouldShowPromoModal(state: NativeAppPromoState, version: string, now: number): boolean {
-    if (isPromoDismissed(state, version, now)) return false
-    return state.firstSeenAt !== undefined && now - state.firstSeenAt >= FIRST_PROMPT_DELAY_MS
-}
-
 export function detectStorePlatform(nav: Pick<Navigator, 'userAgent' | 'maxTouchPoints'> | undefined): StorePlatform {
     if (!nav) return 'other'
     const ua = nav.userAgent
@@ -75,7 +53,6 @@ function parseState(raw: string | null): NativeAppPromoState {
         if (!value || typeof value !== 'object') return {}
         const record = value as Record<string, unknown>
         const state: NativeAppPromoState = {}
-        if (typeof record.firstSeenAt === 'number') state.firstSeenAt = record.firstSeenAt
         if (typeof record.dismissedLine === 'string') state.dismissedLine = record.dismissedLine
         if (typeof record.dismissedAt === 'number') state.dismissedAt = record.dismissedAt
         return state
@@ -128,13 +105,6 @@ function subscribe(listener: () => void): () => void {
     }
 }
 
-/** Record the first visit once; later calls are no-ops. */
-export function markPromoFirstSeen(now: number = Date.now()): void {
-    const state = getSnapshot()
-    if (state.firstSeenAt !== undefined) return
-    writeState({ ...state, firstSeenAt: now })
-}
-
 export function dismissPromo(version: string, now: number = Date.now()): void {
     writeState({ ...getSnapshot(), dismissedLine: releaseLine(version), dismissedAt: now })
 }
@@ -142,7 +112,6 @@ export function dismissPromo(version: string, now: number = Date.now()): void {
 export function useNativeAppPromo(version: string = __APP_VERSION__): {
     state: NativeAppPromoState
     showEntry: boolean
-    showModal: boolean
     dismiss: () => void
 } {
     const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
@@ -151,7 +120,6 @@ export function useNativeAppPromo(version: string = __APP_VERSION__): {
     return {
         state,
         showEntry: shouldShowPromoEntry(state, version, now),
-        showModal: shouldShowPromoModal(state, version, now),
         dismiss,
     }
 }

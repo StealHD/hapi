@@ -9,32 +9,9 @@ import {
     GOOGLE_PLAY_URL,
     NATIVE_APPS_PAGE_URL,
     detectStorePlatform,
-    markPromoFirstSeen,
     useNativeAppPromo,
     type StorePlatform,
 } from '@/lib/nativeAppPromo'
-
-/** Mirrors the Tailwind `split` breakpoint: below it the app is in phone layout. */
-const PHONE_LAYOUT_QUERY = '(max-width: 919px)'
-/** Let the page settle before an interrupting sheet slides in. */
-const MODAL_DELAY_MS = 2500
-
-function usePhoneLayout(): boolean {
-    const [matches, setMatches] = useState(() => (
-        typeof window !== 'undefined'
-        && typeof window.matchMedia === 'function'
-        && window.matchMedia(PHONE_LAYOUT_QUERY).matches
-    ))
-    useEffect(() => {
-        if (typeof window.matchMedia !== 'function') return
-        const mql = window.matchMedia(PHONE_LAYOUT_QUERY)
-        const update = () => setMatches(mql.matches)
-        update()
-        mql.addEventListener('change', update)
-        return () => mql.removeEventListener('change', update)
-    }, [])
-    return matches
-}
 
 function currentStorePlatform(): StorePlatform {
     return detectStorePlatform(typeof navigator === 'undefined' ? undefined : navigator)
@@ -61,7 +38,7 @@ const storeButtonClass = 'flex flex-1 items-center justify-center rounded-lg bg-
 const secondaryStoreButtonClass = 'flex flex-1 items-center justify-center rounded-lg border border-[var(--app-border)] px-3 py-2.5 text-sm font-medium text-[var(--app-fg)] transition-colors hover:bg-[var(--app-subtle-bg)]'
 
 /** Store buttons ordered for the visitor's platform; the matching store is primary. */
-function StoreButtons(props: { platform: StorePlatform; onOpen?: () => void }) {
+function StoreButtons(props: { platform: StorePlatform }) {
     const { t } = useTranslation()
     const appStore = { href: APP_STORE_URL, label: t('nativeAppPromo.appStore') }
     const googlePlay = { href: GOOGLE_PLAY_URL, label: t('nativeAppPromo.googlePlay') }
@@ -78,7 +55,6 @@ function StoreButtons(props: { platform: StorePlatform; onOpen?: () => void }) {
                     href={link.href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    onClick={props.onOpen}
                     className={index === 0 ? storeButtonClass : secondaryStoreButtonClass}
                 >
                     {link.label}
@@ -214,77 +190,6 @@ export function NativeAppPromoButton(props: { className?: string }) {
                     </div>
                 </div>
             ) : null}
-        </div>
-    )
-}
-
-/**
- * Phone entry point: a one-time bottom sheet. Shown only in phone layout,
- * outside Telegram, never on the first visit, and only after the page settles.
- * Any close action dismisses it for the current release line.
- */
-export function NativeAppPromoSheet(props: { enabled: boolean }) {
-    const { t } = useTranslation()
-    const isPhone = usePhoneLayout()
-    const { showModal, dismiss } = useNativeAppPromo()
-    const [ready, setReady] = useState(false)
-    const platform = currentStorePlatform()
-    const eligible = props.enabled && isPhone && !isTelegramApp()
-
-    useEffect(() => {
-        markPromoFirstSeen()
-    }, [])
-
-    useEffect(() => {
-        if (!eligible || !showModal) {
-            setReady(false)
-            return
-        }
-        const timer = window.setTimeout(() => setReady(true), MODAL_DELAY_MS)
-        return () => window.clearTimeout(timer)
-    }, [eligible, showModal])
-
-    if (!eligible || !showModal || !ready) return null
-
-    return (
-        <div
-            className="fixed inset-0 z-50 flex items-end justify-center bg-black/50"
-            onClick={(event) => {
-                if (event.target === event.currentTarget) dismiss()
-            }}
-            data-testid="native-app-promo-sheet"
-        >
-            <div
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="native-app-promo-title"
-                className="w-full max-w-lg space-y-4 rounded-t-2xl bg-[var(--app-bg)] p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] animate-slide-up"
-            >
-                <div className="flex items-start justify-between gap-3">
-                    <h3 id="native-app-promo-title" className="flex items-center gap-2 text-base font-semibold text-[var(--app-fg)]">
-                        <HeartIcon className="h-5 w-5 text-[#FF3B30]" />
-                        {t('nativeAppPromo.title')}
-                    </h3>
-                    <button
-                        type="button"
-                        onClick={dismiss}
-                        className="-mr-1 p-1 text-[var(--app-hint)] active:opacity-60"
-                        aria-label={t('button.close')}
-                    >
-                        <CloseIcon className="h-5 w-5" />
-                    </button>
-                </div>
-                <PromoCopy platform={platform} />
-                {/* Going to the store counts as engagement: don't ask again this release line. */}
-                <StoreButtons platform={platform} onOpen={dismiss} />
-                <button
-                    type="button"
-                    onClick={dismiss}
-                    className="w-full py-2 text-sm text-[var(--app-hint)] active:opacity-60"
-                >
-                    {t('nativeAppPromo.continueWeb')}
-                </button>
-            </div>
         </div>
     )
 }
