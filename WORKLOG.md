@@ -221,3 +221,18 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   ]
 }
 ```
+
+```json
+{
+  "control_topics": ["verification"],
+  "recorded_on": "2026-12-10",
+  "result": "手机独立 PWA 会话列表将首行移出状态栏模糊区域，只预留一次底部安全区，并在回到前台时重新测量键盘与底栏的位置。",
+  "status": "completed",
+  "task_id": "2026-12-10-hapi-pwa-viewport-edges",
+  "unresolved": ["iPhone 主屏幕 PWA 的系统合成效果待真机确认。"],
+  "validation": [
+    "Web 类型检查和 320 项会话列表相关测试通过。",
+    "Chromium 和 WebKit 共 28 项浏览器测试通过，覆盖偏短的冷启动视口、键盘弹出及收起、没有 resize 事件的前台恢复、滚动及普通网页。"
+  ]
+}
+```

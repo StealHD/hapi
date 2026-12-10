@@ -973,7 +973,12 @@ html[data-theme="oled"] .shiki span:not([data-line-number]) {
 /* Keep document scrolling out of the standalone list's viewport. */
 html:has(.session-list-pwa),
 html:has(.session-list-pwa) body {
-    height: var(--session-list-viewport-bottom, 100dvh);
+    --session-list-safe-top: env(safe-area-inset-top, 0px);
+    /* In an edge-to-edge iOS PWA, 100dvh can initially omit the status bar.
+       Bound the correction by the large viewport and the reported top inset. */
+    --session-list-resting-height: min(100lvh, calc(100dvh + var(--session-list-safe-top)));
+    --session-list-height: var(--session-list-keyboard-bottom, var(--session-list-resting-height));
+    height: var(--session-list-height);
     background-color: var(--app-bg);
 }
 
@@ -983,14 +988,22 @@ html:has(.session-list-pwa) #root {
     overflow: hidden;
 }
 
-/* An opaque, full-width edge gives the iOS status bar a solid surface.
- * Reserve a small edge when iOS places the status bar outside the viewport. */
+.session-list-pwa {
+    /* Keep text below the system blur, which can reach 40px past an
+       overlapping status bar. Use a narrow edge when the inset is zero. */
+    --session-list-blur-clearance: min(44px, calc(var(--session-list-safe-top) * 2));
+    --session-list-top-edge: var(--route-safe-area-top, max(12px, calc(var(--session-list-safe-top) + var(--session-list-blur-clearance))));
+    padding-top: var(--session-list-top-edge);
+}
+
+/* WebKit samples fixed edges to choose the status bar's solid background. */
 .session-list-pwa-top {
-    position: sticky;
+    position: fixed;
     top: 0;
-    flex: none;
-    height: var(--route-safe-area-top, max(8px, env(safe-area-inset-top, 0px)));
+    inset-inline: 0;
+    height: var(--session-list-top-edge);
     background-color: var(--app-bg);
+    pointer-events: none;
 }
 
 /* The list and dock occupy separate flex rows so the last session can scroll
@@ -1006,7 +1019,7 @@ html:has(.session-list-pwa) #root {
     position: relative;
     flex: none;
     padding: 4px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
-    padding-bottom: calc(8px + max(0px, env(safe-area-inset-bottom, 0px) - var(--session-list-obscured-bottom, 0px)));
+    padding-bottom: max(8px, calc(env(safe-area-inset-bottom, 0px) - var(--session-list-obscured-bottom, 0px)));
 }
 
 :is([data-theme="dark"], [data-theme="oled"]) .session-dock-frame {
@@ -1116,7 +1129,7 @@ html:has(.session-list-pwa) #root {
 .session-dock-search-panel {
     display: flex;
     max-width: 28rem;
-    max-height: min(calc(var(--session-list-viewport-bottom, 100dvh) * .35), 15rem);
+    max-height: min(calc(var(--session-list-height, 100dvh) * .35), 15rem);
     flex-direction: column;
     margin: 0 auto 8px;
     border: 1px solid var(--dock-border);

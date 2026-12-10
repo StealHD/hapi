@@ -111,6 +111,12 @@ test('the PWA list uses the visible bottom and preserves one safe-area inset', a
         })
     }
     await page.emulateMedia({ colorScheme: 'dark' })
+    // The first iOS report can omit the status-bar height even though the
+    // standalone page has room for the dock.
+    await page.addInitScript(() => {
+        Object.defineProperty(window.visualViewport!, 'height', { configurable: true, value: 641 })
+        Object.defineProperty(window, 'innerHeight', { configurable: true, value: 641 })
+    })
     await openList(page, { displayMode: 'standalone' })
     // Simulate a stale shared height. The PWA list measures its own viewport.
     await page.addStyleTag({ content: 'html { --app-viewport-height: 638px; }' })
@@ -118,10 +124,19 @@ test('the PWA list uses the visible bottom and preserves one safe-area inset', a
     const scroller = page.locator('[data-scroll-restoration-id="session-list"]')
     const actions = dock(page)
     const visibleBottom = () => actions.evaluate(element => element.getBoundingClientRect().bottom)
-    const restingBottom = 700 - 8 - (isChromium ? 34 : 0)
+    const restingBottom = 700 - (isChromium ? 34 : 8)
     await expect(page.locator('html')).toHaveCSS('overflow-y', 'hidden')
-    await expect(topEdge).toHaveCSS('height', isChromium ? '59px' : '8px')
+    await expect(topEdge).toHaveCSS('position', 'fixed')
+    await expect(topEdge).toHaveCSS('height', isChromium ? '103px' : '12px')
     await expect(topEdge).toHaveCSS('background-color', 'rgb(28, 28, 30)')
+    await expect.poll(visibleBottom).toBeCloseTo(restingBottom, 0)
+
+    await page.evaluate(() => {
+        const viewport = window.visualViewport!
+        Reflect.deleteProperty(viewport, 'height')
+        Object.defineProperty(window, 'innerHeight', { configurable: true, value: viewport.height })
+        viewport.dispatchEvent(new Event('resize'))
+    })
     await expect.poll(visibleBottom).toBeCloseTo(restingBottom, 0)
 
     await scroller.evaluate(element => { element.scrollTop = element.scrollHeight })
@@ -151,6 +166,32 @@ test('the PWA list uses the visible bottom and preserves one safe-area inset', a
         viewport.dispatchEvent(new Event('resize'))
     })
     await expect.poll(visibleBottom).toBeCloseTo(restingBottom, 0)
+})
+
+test('the PWA dock restores its height when returning to the foreground without a resize', async ({ page }) => {
+    await openList(page)
+    const visibleBottom = () => dock(page).evaluate(element => element.getBoundingClientRect().bottom)
+    const restingBottom = await visibleBottom()
+
+    await findButton(page).tap()
+    const search = findPanel(page).getByRole('searchbox')
+    await search.tap()
+    await page.evaluate(() => {
+        const viewport = window.visualViewport!
+        Object.defineProperty(viewport, 'height', { configurable: true, value: 340 })
+        viewport.dispatchEvent(new Event('resize'))
+    })
+    await expect.poll(visibleBottom).toBeCloseTo(340 - 8, 0)
+
+    await page.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+        document.dispatchEvent(new Event('visibilitychange'))
+        Reflect.deleteProperty(window.visualViewport!, 'height')
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+        document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await expect.poll(visibleBottom).toBeCloseTo(restingBottom, 0)
+    await expect(search).toBeVisible()
 })
 
 for (const width of [320, 393, 430, 919]) {
