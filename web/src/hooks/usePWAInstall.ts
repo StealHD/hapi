@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useStandaloneDisplayMode } from '@/hooks/useStandaloneDisplayMode'
 
 interface BeforeInstallPromptEvent extends Event {
     prompt: () => Promise<void>
@@ -51,10 +52,7 @@ export function usePWAInstall(): {
 
     const isIOS = typeof window !== 'undefined' && isIOSSafari()
 
-    const isStandalone =
-        typeof window !== 'undefined' &&
-        (window.matchMedia('(display-mode: standalone)').matches ||
-            (window.navigator as Navigator & { standalone?: boolean }).standalone === true)
+    const isStandalone = useStandaloneDisplayMode()
 
     useEffect(() => {
         if (isStandalone) {

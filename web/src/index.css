@@ -969,3 +969,250 @@ html[data-theme="oled"] .shiki span:not([data-line-number]) {
     transition: none;
   }
 }
+
+/* Keep document scrolling out of the standalone list's viewport. */
+html:has(.session-list-pwa),
+html:has(.session-list-pwa) body {
+    height: var(--session-list-viewport-bottom, 100dvh);
+    background-color: var(--app-bg);
+}
+
+html:has(.session-list-pwa),
+html:has(.session-list-pwa) body,
+html:has(.session-list-pwa) #root {
+    overflow: hidden;
+}
+
+/* An opaque, full-width edge gives the iOS status bar a solid surface.
+ * Reserve a small edge when iOS places the status bar outside the viewport. */
+.session-list-pwa-top {
+    position: sticky;
+    top: 0;
+    flex: none;
+    height: var(--route-safe-area-top, max(8px, env(safe-area-inset-top, 0px)));
+    background-color: var(--app-bg);
+}
+
+/* The list and dock occupy separate flex rows so the last session can scroll
+   completely into view, even above the keyboard in standalone mode. */
+.session-dock-frame {
+    --dock-bg: #faf9ff;
+    --dock-border: #dfddea;
+    --dock-ink: #4e4d5d;
+    --dock-accent: #5d43af;
+    --dock-active: #eae5fa;
+    --dock-primary: #6d52bd;
+    --dock-on-primary: #fff;
+    position: relative;
+    flex: none;
+    padding: 4px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+    padding-bottom: calc(8px + max(0px, env(safe-area-inset-bottom, 0px) - var(--session-list-obscured-bottom, 0px)));
+}
+
+:is([data-theme="dark"], [data-theme="oled"]) .session-dock-frame {
+    --dock-bg: #25242c;
+    --dock-border: #41404c;
+    --dock-ink: #d7d5e1;
+    --dock-accent: #c1a8ff;
+    --dock-active: #393245;
+    --dock-primary: #c1a8ff;
+    --dock-on-primary: #2d1b4b;
+}
+
+.session-dock {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    align-items: center;
+    max-width: 28rem;
+    min-height: 60px;
+    margin-inline: auto;
+    padding: 3px 5px;
+    border: 1px solid var(--dock-border);
+    border-radius: 32px;
+    background: var(--dock-bg);
+    box-shadow: 0 4px 16px rgb(25 19 49 / 10%);
+}
+
+.session-dock-action {
+    display: flex;
+    min-width: 0;
+    min-height: 52px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border-radius: 26px;
+    color: var(--dock-ink);
+    touch-action: manipulation;
+}
+
+.session-dock-glyph {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    place-items: center;
+    border-radius: 50%;
+}
+
+.session-dock-label {
+    max-width: 100%;
+    padding-inline: 2px;
+    font-size: .6875rem;
+    font-weight: 550;
+    line-height: 1.2;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.session-dock-action[data-active], .session-dock-action:active {
+    color: var(--dock-accent);
+    background: var(--dock-active);
+}
+
+.session-dock-action[data-primary] {
+    color: var(--dock-accent);
+}
+
+.session-dock-action[data-primary] .session-dock-glyph {
+    color: var(--dock-on-primary);
+    background: var(--dock-primary);
+}
+
+.session-dock-action:disabled {
+    opacity: .48;
+}
+
+.session-dock-action:focus-visible {
+    outline: 2px solid var(--dock-accent);
+    outline-offset: -2px;
+}
+
+.session-dock-search {
+    display: flex;
+    min-width: 0;
+    min-height: 48px;
+    align-items: stretch;
+    border-bottom: 1px solid var(--dock-border);
+    color: var(--dock-ink);
+}
+
+.session-dock-search input {
+    font-size: max(16px, 1rem);
+}
+
+.session-dock-search .session-list-search-scope {
+    border-top-left-radius: 19px;
+}
+
+.session-dock-search .session-list-search-clear-endcap {
+    border-top-right-radius: 19px;
+}
+
+.session-dock-search button[aria-expanded] {
+    min-width: 44px;
+}
+
+.session-dock-search-panel {
+    display: flex;
+    max-width: 28rem;
+    max-height: min(calc(var(--session-list-viewport-bottom, 100dvh) * .35), 15rem);
+    flex-direction: column;
+    margin: 0 auto 8px;
+    border: 1px solid var(--dock-border);
+    border-radius: 20px;
+    background: var(--dock-bg);
+    color: var(--dock-ink);
+    box-shadow: 0 4px 16px rgb(25 19 49 / 10%);
+}
+
+.session-dock-search-panel:focus {
+    outline: none;
+}
+
+.session-dock-filter-tabs {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 4px;
+    margin-bottom: 4px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--dock-border);
+}
+
+.session-dock-filter-body {
+    min-height: 0;
+    padding: 4px 8px;
+    border-radius: 0 0 20px 20px;
+    overscroll-behavior: contain;
+}
+
+.session-dock-filter-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 4px;
+}
+
+.session-dock-filter-primary {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+}
+
+.session-dock-filter-chip {
+    display: inline-flex;
+    max-width: 100%;
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 12px;
+    background: var(--app-subtle-bg);
+    font-size: .8125rem;
+    font-weight: 550;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.session-dock-filter-tabs .session-dock-filter-chip,
+.session-dock-filter-footer .session-dock-filter-chip {
+    background: transparent;
+}
+
+.session-dock-filter-chip[aria-pressed="true"],
+.session-dock-filter-chip[aria-expanded="true"],
+.session-dock-filter-chip[data-selected] {
+    background: var(--dock-active);
+    color: var(--dock-accent);
+}
+
+.session-dock-filter-chip:focus-visible {
+    outline: 2px solid var(--dock-accent);
+    outline-offset: -2px;
+}
+
+.session-dock-filter-count {
+    min-width: 1.125rem;
+    padding: 1px 4px;
+    border-radius: 9px;
+    background: var(--dock-bg);
+    font-variant-numeric: tabular-nums;
+}
+
+.session-dock-filter-footer {
+    display: flex;
+    min-height: 24px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding-inline-start: 4px;
+    color: var(--app-hint);
+    font-size: .75rem;
+}
+
+.session-dock-filter-footer .session-dock-filter-chip {
+    color: var(--dock-accent);
+}

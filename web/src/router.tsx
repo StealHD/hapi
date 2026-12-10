@@ -7,6 +7,7 @@ import {
     createRoute,
     createRouter,
     redirect,
+    useElementScrollRestoration,
     useLocation,
     useMatchRoute,
     useNavigate,
@@ -23,6 +24,10 @@ import {
 } from '@/lib/sessionNavigation'
 import { App } from '@/App'
 import { SessionChat } from '@/components/SessionChat'
+import { SessionListActionButton } from '@/components/SessionListActionButton'
+import { usePhoneLayout } from '@/hooks/useNarrowViewport'
+import { useStandaloneDisplayMode } from '@/hooks/useStandaloneDisplayMode'
+import { useSessionListViewport } from '@/hooks/useSessionListViewport'
 import { groupSessionsByDirectory, SessionList } from '@/components/SessionList'
 import { SidebarShowButton } from '@/components/SidebarToggle'
 import { NewSession } from '@/components/NewSession'
@@ -181,7 +186,7 @@ function SessionsPage() {
     const addToast = useAddToast()
     const { sessions, isLoading, error, refetch } = useSessions(api)
     const [initializedHub, setInitializedHub] = useState<string | null>(null)
-    const { machines, refetch: refetchMachines } = useMachines(api, true, true)
+    const { machines, isLoading: machinesLoading, refetch: refetchMachines } = useMachines(api, true, true)
     const handleRefresh = useCallback(() => {
         return (async () => {
             try {
@@ -234,6 +239,11 @@ function SessionsPage() {
         setInitializedHub(baseUrl)
     }, [baseUrl, error, isLoading, sessions])
     const isSessionsIndex = pathname === '/sessions' || pathname === '/sessions/'
+    const phoneLayout = usePhoneLayout()
+    const standalone = useStandaloneDisplayMode()
+    const mobileDock = isSessionsIndex && phoneLayout && standalone && !isTelegramApp()
+    useSessionListViewport(mobileDock)
+    const listScroll = useElementScrollRestoration({ id: 'session-list', getKey: getScrollRestorationKey })
     const sidebarSearch = useLocation({ select: location => location.search })
     const [isSidebarVisible, setIsSidebarVisible] = useState(
         () => shouldShowSessionSidebar(pathname, sidebarSearch)
@@ -337,7 +347,8 @@ function SessionsPage() {
                 className={`${shouldShowSidebar ? (isSessionsIndex ? 'flex' : 'hidden split:flex') : 'hidden'} min-w-0 w-full shrink-0 flex-col bg-[var(--app-bg)]`}
                 style={{ '--sidebar-w': `${sidebar.width}px` } as React.CSSProperties}
             >
-                <div className="flex min-h-0 flex-1 flex-col pt-[var(--route-safe-area-top,env(safe-area-inset-top))]">
+                <div className={`flex min-h-0 flex-1 flex-col ${mobileDock ? 'session-list-pwa' : 'pt-[var(--route-safe-area-top,env(safe-area-inset-top))]'}`}>
+                    {mobileDock && <div className="session-list-pwa-top" aria-hidden="true" />}
                     {error ? (
                         <div className="mx-auto w-full max-w-content px-3 py-2">
                             <div className="text-sm text-red-600">{error}</div>
@@ -350,6 +361,7 @@ function SessionsPage() {
                         onSelect={handleSelectSession}
                         onNewSession={() => navigate({
                             to: '/sessions/new',
+                            search: mobileDock ? { mode: 'project' } : undefined,
                             ...PRESERVE_SESSION_SIDEBAR_SCROLL,
                         })}
                         onNewSessionInDirectory={handleNewSessionInDirectory}
@@ -362,33 +374,33 @@ function SessionsPage() {
                         // Keep ranks: new 4, sort and filter 5, settings 6,
                         // mark-all 7, browse 8. Higher sheds into More first (#2039).
                         renderHeader
+                        mobileDock={mobileDock}
+                        restoreScrollTop={mobileDock && !machinesLoading && initializedHub === baseUrl ? listScroll?.scrollY : undefined}
                         toolbarExtras={[
                             ...(canBrowse ? [{
                                 id: 'browse',
                                 keep: 8,
                                 node: (
-                                    <button
-                                        type="button"
+                                    <SessionListActionButton
+                                        dock={mobileDock}
                                         onClick={() => navigate({ to: '/browse' })}
                                         className="p-1.5 rounded-full text-[var(--app-hint)] hover:text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)] transition-colors"
-                                        title={t('browse.nav')}
-                                    >
-                                        <FolderOpenIcon className="h-5 w-5" />
-                                    </button>
+                                        label={t('browse.nav')}
+                                        icon={<FolderOpenIcon className="h-5 w-5" />}
+                                    />
                                 )
                             }] : []),
                             {
                                 id: 'settings',
                                 keep: 6,
                                 node: (
-                                    <button
-                                        type="button"
+                                    <SessionListActionButton
+                                        dock={mobileDock}
                                         onClick={() => navigate({ to: '/settings' })}
                                         className="p-1.5 rounded-full text-[var(--app-hint)] hover:text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)] transition-colors"
-                                        title={t('settings.title')}
-                                    >
-                                        <SettingsIcon className="h-5 w-5" />
-                                    </button>
+                                        label={t('settings.title')}
+                                        icon={<SettingsIcon className="h-5 w-5" />}
+                                    />
                                 )
                             }
                         ]}
@@ -1283,7 +1295,10 @@ function NewSessionPage() {
     const { t } = useTranslation()
     const { directory: initialDirectory, machineId: initialMachineId, shareTransferId, mode } = newSessionRoute.useSearch()
     const quickProjectSession = useContext(QuickProjectSessionContext)
-    const showPicker = Boolean(quickProjectSession && !initialDirectory && !initialMachineId && !shareTransferId && mode !== 'advanced')
+    const showPicker = Boolean(quickProjectSession && !initialDirectory && !initialMachineId && !shareTransferId && !mode)
+    const title = showPicker
+        ? 'newSession.quick.title'
+        : mode === 'project' ? 'newSession.quick.createProject' : 'newSession.title'
     const { machines, isLoading: machinesLoading, error: machinesError } = useMachines(api, !showPicker)
     const { sessions, isLoading: sessionsLoading } = useSessions(api, { enabled: showPicker })
     const projectMachines = useMachines(api, showPicker, true)
@@ -1348,7 +1363,7 @@ function NewSessionPage() {
                         <BackIcon />
                     </button>
                 )}
-                <div className="min-w-0 flex-1 truncate font-semibold">{t(showPicker ? 'newSession.quick.title' : 'newSession.title')}</div>
+                <div className="min-w-0 flex-1 truncate font-semibold">{t(title)}</div>
                 {showPicker && quickProjectSession ? (
                     <>
                         <button
@@ -1585,7 +1600,7 @@ type NewSessionSearch = {
     directory?: string
     machineId?: string
     shareTransferId?: string
-    mode?: 'advanced'
+    mode?: 'advanced' | 'project'
 }
 
 const newSessionRoute = createRoute({
@@ -1593,7 +1608,7 @@ const newSessionRoute = createRoute({
     path: 'new',
     validateSearch: (search: Record<string, unknown>): NewSessionSearch => {
         const result: NewSessionSearch = {}
-        if (search.mode === 'advanced') result.mode = 'advanced'
+        if (search.mode === 'advanced' || search.mode === 'project') result.mode = search.mode
         if (typeof search.directory === 'string' && search.directory) {
             result.directory = search.directory
         }

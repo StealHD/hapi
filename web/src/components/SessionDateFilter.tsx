@@ -128,6 +128,7 @@ export function SessionDateRangePicker(props: {
     onChange: (start: string, end: string) => void
     onClear: () => void
     onClose: () => void
+    inline?: boolean
     align: 'left' | 'right'
     anchorRef?: RefObject<HTMLElement | null>
     horizontalCenterRef?: RefObject<HTMLElement | null>
@@ -205,12 +206,13 @@ export function SessionDateRangePicker(props: {
             pickerRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
         })
         const handleKeyDown = (event: KeyboardEvent) => {
+            if (props.inline && !pickerRef.current?.contains(document.activeElement)) return
             if (event.key === 'Escape') {
                 event.preventDefault()
                 event.stopPropagation()
                 props.onClose()
             }
-            if (event.key === 'Tab') {
+            if (!props.inline && event.key === 'Tab') {
                 const buttons = Array.from(pickerRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])
                 const first = buttons[0]
                 const last = buttons[buttons.length - 1]
@@ -228,7 +230,7 @@ export function SessionDateRangePicker(props: {
             window.cancelAnimationFrame(frame)
             document.removeEventListener('keydown', handleKeyDown)
         }
-    }, [props.onClose])
+    }, [props.inline, props.onClose])
 
     const isFloating = props.anchorRef !== undefined
 
@@ -247,9 +249,9 @@ export function SessionDateRangePicker(props: {
             className={cn(
                 isFloating
                     ? 'fixed z-[60] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto'
-                    : 'absolute top-full z-30 mt-2 w-72',
+                    : props.inline ? 'relative mx-auto my-2 w-full max-w-72' : 'absolute top-full z-30 mt-2 w-72',
                 'rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)] p-3 shadow-xl',
-                !isFloating && (props.align === 'left' ? 'left-0' : 'right-0')
+                !isFloating && !props.inline && (props.align === 'left' ? 'left-0' : 'right-0')
             )}
         >
             <div className="mb-2 flex items-center justify-between">

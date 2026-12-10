@@ -163,3 +163,61 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   ]
 }
 ```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-10",
+  "result": "底部操作栏只在手机尺寸的独立 PWA 会话列表启用。列表在不透明的顶部安全区下方滚动，使用可视视口定位底栏。Mac LaunchAgent 提供固定 Wi-Fi 演示预览。",
+  "status": "completed",
+  "task_id": "2026-12-10-hapi-mobile-pwa-session-dock",
+  "unresolved": [
+    "iPhone 主屏幕应用的系统状态栏和真机软键盘效果待验收。"
+  ],
+  "validation": [
+    "Bun 1.4.4 的 Web 类型检查和生产构建通过，331 个相关单元测试通过。",
+    "Chromium 和 WebKit 共 22 项浏览器测试通过，覆盖普通网页顶栏、PWA 底栏、手机尺寸、模拟软键盘和安全区。",
+    "固定局域网地址在预览服务重启后继续返回同一构建。从预览验证顶部工具栏、PWA 搜索和最后一项；模拟的安全区内侧底部留白为 8 CSS px。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-10",
+  "result": "手机 PWA 底栏直接打开创建项目表单。筛选面板横向排列显示、主机和排序，最多占可视视口的 35%，列表实时更新。固定 Wi-Fi 预览提供三台在线和一台离线的模拟主机。",
+  "status": "completed",
+  "task_id": "2026-12-10-hapi-pwa-project-and-live-filters",
+  "unresolved": [
+    "iPhone 主屏幕 PWA 真机尚待验收。"
+  ],
+  "validation": [
+    "Web 类型检查和构建通过。584 项定向测试以及 Chromium、WebKit 共 38 项浏览器测试通过，覆盖 320px 和 393px 的操作、组合筛选、日期、排序以及普通网页顶栏。",
+    "固定预览构建 808ea6943c8826f9 已通过浏览器验收。核对了四台模拟主机、跨主机同名项目、草稿筛选、两种时间排序，以及从底栏和项目行启动会话后返回的 Windows 主机及目录。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-10",
+  "result": "手机 PWA 底栏增加统一的「搜索与筛选」入口。搜索框和筛选条件在同一个面板即时作用于列表，收起后保留查询和筛选。",
+  "status": "completed",
+  "task_id": "2026-12-10-hapi-pwa-search-and-filter-entry",
+  "unresolved": [
+    "iPhone 主屏幕 PWA 真机软键盘待验收。"
+  ],
+  "validation": [
+    "Web 类型检查和构建通过。363 项定向测试以及 Chromium、WebKit 共 38 项浏览器测试通过，覆盖 320px 与 393px、软键盘模拟、条件保留和普通网页顶栏。",
+    "固定预览构建 f49c84829dbe683d 已通过浏览器验收。从同一个面板用 HAPI 关键词、Windows 主机和工作中条件筛选，匹配数由 5 变为 4，再变为 1。"
+  ]
+}
+```

@@ -2,7 +2,8 @@ import { accountStorage } from '@/lib/accountStorage'
 import { DeviceProjectList } from './DeviceProjectList'
 import { getQuickProjectKey, type QuickProjectAttempt, type QuickProjectTarget } from '@/hooks/useQuickProjectSession'
 import { isLiveLifecycleState } from '@hapi/protocol/sessionLifecycle'
-import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { createContext, Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { SessionListActionButton } from './SessionListActionButton'
 import * as Popover from '@radix-ui/react-popover'
 import { SessionListScrollAnchor } from './SessionListScrollAnchor'
 import type { SessionContentSearchResponse, SessionSummary } from '@/types/api'
@@ -113,7 +114,7 @@ import {
     useSessionListView,
     type SessionListView
 } from '@/hooks/useSessionListView'
-import { SessionListViewMenu } from '@/components/SessionListViewMenu'
+import { isCustomizedView, SessionListDockSearchPanel, SessionListViewMenu, type SessionListViewOptions } from '@/components/SessionListViewMenu'
 import { useKeepUnreadSessionsVisible } from '@/hooks/useKeepUnreadSessionsVisible'
 import {
     usePinInProgressSessions,
@@ -1028,6 +1029,7 @@ export function shouldShowPinnedDivider(sessions: SessionSummary[], index: numbe
 }
 
 export function SessionListSearch(props: {
+    dock?: boolean
     searchRef?: (node: HTMLDivElement | null) => void
     value: string
     onChange: (value: string) => void
@@ -1070,12 +1072,12 @@ export function SessionListSearch(props: {
 
     useEffect(() => {
         if (props.expanded) {
-            inputRef.current?.focus()
+            if (!props.dock) inputRef.current?.focus()
         } else {
             setDatePickerOpen(false)
             setSearchMatchModeOpen(false)
         }
-    }, [props.expanded])
+    }, [props.expanded, props.dock])
 
     const returnDateFocus = () => {
         if (props.expanded) {
@@ -1242,7 +1244,10 @@ export function SessionListSearch(props: {
                 )} />
             </button>
             {searchMatchModeOpen ? (
-                <div className="absolute left-0 top-full z-30 mt-1 flex w-max min-w-full flex-col gap-0.5 overflow-hidden rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] p-0.5 shadow-lg">
+                <div className={cn(
+                    'absolute left-0 z-30 flex w-max min-w-full flex-col gap-0.5 overflow-hidden rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] p-0.5 shadow-lg',
+                    props.dock ? 'bottom-full mb-1' : 'top-full mt-1'
+                )}>
                     {(['default', 'exclude'] as const).map(mode => (
                         <button
                             key={mode}
@@ -1251,7 +1256,7 @@ export function SessionListSearch(props: {
                             onClick={() => {
                                 props.onSearchMatchModeChange?.(mode)
                                 setSearchMatchModeOpen(false)
-                                inputRef.current?.focus()
+                                if (!props.dock) inputRef.current?.focus()
                             }}
                             className={cn(
                                 'flex min-h-8 w-full items-center justify-center whitespace-nowrap rounded-md px-2 py-0.5 text-center text-sm leading-none transition-colors',
@@ -1369,6 +1374,7 @@ export function SessionListSearch(props: {
             data-expanded="true"
             className="relative min-w-0 flex-1"
             onBlur={(event) => {
+                if (props.dock) return
                 const related = event.relatedTarget as Element | null
                 // The scope FueCallout portals to document.body, so it's
                 // never a DOM descendant of this container — without this
@@ -1380,15 +1386,22 @@ export function SessionListSearch(props: {
                 }
             }}
         >
-            <div className="relative flex min-h-12 min-w-0 items-stretch rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] transition-colors focus-within:border-[var(--app-link)]">
-                <div className="pointer-events-none flex shrink-0 items-center pl-2 text-[var(--app-hint)]">
+            <div className={props.dock ? 'session-dock-search' : 'relative flex min-h-12 min-w-0 items-stretch rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] transition-colors focus-within:border-[var(--app-link)]'}>
+                {!props.dock && <div className="pointer-events-none flex shrink-0 items-center pl-2 text-[var(--app-hint)]">
                     <SearchIcon className="h-5 w-5" />
-                </div>
+                </div>}
                 {renderSearchScope()}
                 {renderSearchMatchMode()}
                 <input
                     ref={inputRef}
                     type="search"
+                    enterKeyHint={props.dock ? 'search' : undefined}
+                    onKeyDown={event => {
+                        if (props.dock && !event.nativeEvent.isComposing && event.key === 'Enter') {
+                            event.preventDefault()
+                            event.currentTarget.blur()
+                        }
+                    }}
                     value={props.value}
                     onChange={(event) => props.onChange(event.target.value)}
                     placeholder={searchMode === 'content'
@@ -1406,7 +1419,7 @@ export function SessionListSearch(props: {
                         type="button"
                         onClick={() => {
                             props.onChange('')
-                            inputRef.current?.focus()
+                            if (!props.dock) inputRef.current?.focus()
                         }}
                         className="session-list-search-clear-endcap flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center border-l border-[var(--app-border)] bg-[var(--app-subtle-bg)] text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)] focus-visible:ring-inset"
                         title={t('sessions.search.clear')}
@@ -2169,6 +2182,8 @@ export function SessionList(props: {
     onRefresh: () => Promise<unknown> | void
     isLoading: boolean
     renderHeader?: boolean
+    mobileDock?: boolean
+    restoreScrollTop?: number
     /** @deprecated Prefer `toolbarExtras` so each control has its own keep rank. */
     headerActions?: React.ReactNode
     toolbarExtras?: SessionToolbarExtra[]
@@ -2181,6 +2196,7 @@ export function SessionList(props: {
     const { t } = useTranslation()
     const {
         renderHeader = true,
+        mobileDock = false,
         api,
         titleSuggestionAvailable = false,
         selectedSessionId,
@@ -2207,6 +2223,7 @@ export function SessionList(props: {
     const { view: preferences, setView: setListView } = useSessionListView(hasDesktop)
     const listView = useMemo(() => effectiveSessionListView(preferences, hasDesktop), [preferences, hasDesktop])
     const listComparator = useMemo(() => createSessionComparator(listView), [listView])
+    const compareSearchTies = mobileDock ? listComparator : undefined
     const lastSeenVersion = useSessionLastSeenVersion()
 
     // Date, scratchlist, active, and working are transient; unread uses the
@@ -2244,6 +2261,17 @@ export function SessionList(props: {
     const [contentSearchLoading, setContentSearchLoading] = useState(false)
     const [contentSearchError, setContentSearchError] = useState(false)
     const [searchExpanded, setSearchExpanded] = useState(false)
+    const [dockSearchOpen, setDockSearchOpen] = useState(false)
+    const dockSearchId = useId()
+    const dockSearchButtonRef = useRef<HTMLButtonElement>(null)
+    useEffect(() => {
+        if (!mobileDock) setDockSearchOpen(false)
+    }, [mobileDock])
+
+    const closeDockSearch = () => {
+        setDockSearchOpen(false)
+        dockSearchButtonRef.current?.focus({ preventScroll: true })
+    }
     const [customStart, setCustomStart] = useState('')
     const [customEnd, setCustomEnd] = useState('')
     const [markAllReadOpen, setMarkAllReadOpen] = useState(false)
@@ -2482,11 +2510,11 @@ export function SessionList(props: {
                         resolveMachineLabel(session.metadata?.machineId ?? null)
                     ))
             if (hasTextQuery && searchScoreIndex) {
-                return sortSessionsBySearchRelevance(matched, searchScoreIndex)
+                return sortSessionsBySearchRelevance(matched, searchScoreIndex, compareSearchTies)
             }
             return matched
         },
-        [allSessions, contentSearchActive, contentSearchResponse, hasTextQuery, isFiltering, normalizedQuery, searchMatchMode, searchScoreIndex, selectedSessionId, listView.status, listView.unreadOnly, listView.showCodexWorktrees, isSessionUnread, machineLabelsById, timeScopedSessions, timeRange?.start, timeRange?.end] // eslint-disable-line react-hooks/exhaustive-deps
+        [allSessions, compareSearchTies, contentSearchActive, contentSearchResponse, hasTextQuery, isFiltering, normalizedQuery, searchMatchMode, searchScoreIndex, selectedSessionId, listView.status, listView.unreadOnly, listView.showCodexWorktrees, isSessionUnread, machineLabelsById, timeScopedSessions, timeRange?.start, timeRange?.end] // eslint-disable-line react-hooks/exhaustive-deps
     )
     const contentSnippetBySessionId = useMemo(() => {
         const snippets = new Map<string, string>()
@@ -2745,23 +2773,21 @@ export function SessionList(props: {
     const globalPinnedSessions = useMemo(() => {
         const pinned = topLevelSessions.filter((session) => Boolean(session.globalPinned))
         if (rowSearchScoreIndex && hasTextQuery) {
-            return sortSessionsBySearchRelevance(pinned, rowSearchScoreIndex)
+            return sortSessionsBySearchRelevance(pinned, rowSearchScoreIndex, compareSearchTies)
         }
         return [...pinned].sort(listComparator)
-    }, [topLevelSessions, rowSearchScoreIndex, hasTextQuery, listComparator])
+    }, [topLevelSessions, rowSearchScoreIndex, hasTextQuery, listComparator, compareSearchTies])
     const runningSessions = useMemo(() => {
         const byRelevanceOrRecent = (a: SessionSummary, b: SessionSummary) => {
             if (rowSearchScoreIndex && hasTextQuery) {
-                return compareSessionsBySearchRelevance(a, b, rowSearchScoreIndex)
+                return compareSessionsBySearchRelevance(a, b, rowSearchScoreIndex, compareSearchTies)
             }
             return listComparator(a, b)
         }
         if (listView.sort === 'codex' && !hasTextQuery) return { jobs: [], working: [], pending: [] }
         return bucketRunningGroups(topLevelSessions, groupMembersByLeader, effectivePinInProgressMode, byRelevanceOrRecent, api?.hubClock?.now())
-    }, [api, listClockTick, topLevelSessions, groupMembersByLeader, effectivePinInProgressMode, rowSearchScoreIndex, hasTextQuery, listComparator, listView.sort])
-    // Stopped rows show their stop time only where the list orders them by it:
-    // Active first, and no text query (which orders rows by relevance or, for
-    // project rows in either search mode, by the legacy comparator).
+    }, [api, listClockTick, topLevelSessions, groupMembersByLeader, effectivePinInProgressMode, rowSearchScoreIndex, hasTextQuery, listComparator, compareSearchTies, listView.sort])
+    // Keep last activity visible in text search results.
     const stoppedTimeShown = listView.activeFirst && !hasTextQuery
     const runningSessionTotal = runningSessions.jobs.length
         + runningSessions.working.length
@@ -2771,16 +2797,16 @@ export function SessionList(props: {
             const inProgressIds = new Set(Object.values(runningSessions).flat().map(session => session.id))
             const grouped = groupSessionsByDirectory(
                 topLevelSessions.filter(session => !session.globalPinned && !inProgressIds.has(session.id)),
-                // Search keeps its own contract: relevance first, then the stable
-                // last-message order for ties, whatever the list view says.
-                hasTextQuery ? undefined : listView
+                // The standalone filter panel also orders equally relevant
+                // projects. The toolbar keeps the original recency order.
+                hasTextQuery && !mobileDock ? undefined : listView
             )
             if (rowSearchScoreIndex && hasTextQuery) {
-                return rankSessionGroupsBySearchRelevance(grouped, rowSearchScoreIndex)
+                return rankSessionGroupsBySearchRelevance(grouped, rowSearchScoreIndex, compareSearchTies)
             }
             return grouped
         },
-        [runningSessions, topLevelSessions, rowSearchScoreIndex, hasTextQuery, listView]
+        [runningSessions, topLevelSessions, rowSearchScoreIndex, hasTextQuery, listView, mobileDock, compareSearchTies]
     )
     // Directory groups whose rows all floated to the pinned sections still
     // render an action-only header so copy-path / new-session-in-directory
@@ -3248,7 +3274,7 @@ export function SessionList(props: {
                             // Project pins lead, as they do among ordinary project rows.
                             if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1
                             return searchScoreIndex && hasTextQuery
-                                ? compareSessionsBySearchRelevance(a, b, searchScoreIndex)
+                                ? compareSessionsBySearchRelevance(a, b, searchScoreIndex, compareSearchTies)
                                 : listComparator(a, b)
                         }).map((member) => {
                             // A member working somewhere else says where.
@@ -3612,6 +3638,7 @@ export function SessionList(props: {
     }, [])
 
     useLayoutEffect(() => {
+        if (mobileDock) return
         const hasQuery = searchQuery.length > 0
         if (prevSearchExpandedRef.current !== searchExpanded || prevHasQueryRef.current !== hasQuery) {
             prevSearchExpandedRef.current = searchExpanded
@@ -3678,6 +3705,18 @@ export function SessionList(props: {
     // pull-to-load-older pattern in HappyThread; desktop has no overscroll
     // bounce to make a wheel pull feel right, so it stays on live updates.
     const scrollContainerRef = useRef<HTMLDivElement>(null)
+    // The list remounts after the account's read state arrives. Reapply the
+    // router's saved position to the final scroll container.
+    useLayoutEffect(() => {
+        const container = scrollContainerRef.current
+        const top = props.restoreScrollTop
+        if (!container || top === undefined) return
+        container.scrollTop = top
+        if (container.scrollTop >= top - 1) return
+        // Retry after the list and the dock have settled their layout.
+        const frame = requestAnimationFrame(() => { container.scrollTop = top })
+        return () => cancelAnimationFrame(frame)
+    }, [props.restoreScrollTop])
     useTransientScrollbar(scrollContainerRef, 'left')
     const [pullState, setPullState] = useState<PullToRefreshState>('idle')
     const pullStateRef = useRef<PullToRefreshState>('idle')
@@ -3772,11 +3811,66 @@ export function SessionList(props: {
         }
     }, [])
 
+    const searchOptions = {
+        value: searchQuery,
+        onChange: setSearchQuery,
+        searchMode,
+        onSearchModeChange: setSearchMode,
+        searchMatchMode,
+        onSearchMatchModeChange: setSearchMatchMode
+    }
+    const searchControl = (
+        <SessionListSearch
+            {...searchOptions}
+            searchRef={setSearchNode}
+            expanded={searchExpanded}
+            onExpandedChange={setSearchExpanded}
+            chromeMinPx={searchQuery.length > 0 ? searchChromePx : 0}
+            maxWidthPx={searchQuery.length > 0 ? searchMaxPx : 0}
+        />
+    )
+    const viewOptions: SessionListViewOptions = {
+        hasDesktop,
+        hasCodexWorktrees,
+        view: listView,
+        onChange: setListView,
+        onReset: () => {
+            setListView(hasDesktop ? { ...DEFAULT_SESSION_LIST_VIEW, sort: 'codex' } : DEFAULT_SESSION_LIST_VIEW)
+            setShowScratchlistOnly(false)
+            setShowActiveOnly(false)
+            setShowWorkingOnly(false)
+            setCustomStart('')
+            setCustomEnd('')
+            setMachineFilter(null)
+        },
+        scratchlistOnly: showScratchlistOnly,
+        onScratchlistChange: setShowScratchlistOnly,
+        activeOnly: showActiveOnly,
+        onActiveChange: setShowActiveOnly,
+        workingOnly: showWorkingOnly,
+        onWorkingChange: setShowWorkingOnly,
+        customStart,
+        customEnd,
+        sessionActivityDates,
+        onDateRangeChange: (start, end) => {
+            setCustomStart(start)
+            setCustomEnd(end)
+        },
+        machines: showMachineFilterBar ? machineFilterItems : undefined,
+        machineFilter: activeMachineFilter,
+        onMachineChange: setMachineFilter,
+        totalCount: allSessions.length
+    }
+    const viewControl = <SessionListViewMenu {...viewOptions} datePickerCenterRef={sessionListRef} />
+    const resultsPending = props.isLoading
+        || (showScratchlistOnly && (isScratchlistStatusLoading || scratchlistStatusError))
+        || (contentSearchActive && (contentSearchLoading || contentSearchError || !contentSearchResponse))
+
     return (
         <div ref={sessionListRef} className="flex min-h-0 w-full flex-1 flex-col">
             {deleteTarget && <SidebarDeleteDialog key={deleteTarget.id} session={deleteTarget} api={api} onClose={() => setDeleteTarget(null)} />}
             <div className="session-list-scrollbar-offset mx-auto w-full max-w-content shrink-0">
-            {showHeaderRow ? (
+            {showHeaderRow && !mobileDock ? (
                 // One toolbar row always. Never flex-wrap: wrapping burned a whole
                 // line on Quest when the icon slab did not fit beside search
                 // (tiann/hapi#2039). Secondary chrome sheds via container query
@@ -3786,29 +3880,7 @@ export function SessionList(props: {
                     data-testid="session-list-header-row"
                     className="@container flex min-w-0 w-full flex-nowrap items-center gap-1 px-2 py-1"
                 >
-                    {showSearch ? (
-                        <SessionListSearch
-                            searchRef={setSearchNode}
-                            value={searchQuery}
-                            onChange={setSearchQuery}
-                            expanded={searchExpanded}
-                            onExpandedChange={setSearchExpanded}
-                            customStart={customStart}
-                            customEnd={customEnd}
-                            sessionActivityDates={sessionActivityDates}
-                            onDateRangeChange={(start, end) => {
-                                setCustomStart(start)
-                                setCustomEnd(end)
-                            }}
-                            showDateFilter={false}
-                            searchMode={searchMode}
-                            onSearchModeChange={setSearchMode}
-                            searchMatchMode={searchMatchMode}
-                            onSearchMatchModeChange={setSearchMatchMode}
-                            chromeMinPx={searchQuery.length > 0 ? searchChromePx : 0}
-                            maxWidthPx={searchQuery.length > 0 ? searchMaxPx : 0}
-                        />
-                    ) : null}
+                    {showSearch && searchControl}
                     {!(showSearch && searchExpanded) ? (
                         <div
                             ref={setHeaderActionsNode}
@@ -3843,41 +3915,7 @@ export function SessionList(props: {
                                     id: 'view',
                                     keep: 5,
                                     widthPx: slotWidth('view', TOOLBAR_ICON_PX),
-                                    node: (
-                                        <SessionListViewMenu
-                                            hasDesktop={hasDesktop}
-                                            hasCodexWorktrees={hasCodexWorktrees}
-                                            view={listView}
-                                            onChange={setListView}
-                                            onReset={() => {
-                                                setListView(hasDesktop ? { ...DEFAULT_SESSION_LIST_VIEW, sort: 'codex' } : DEFAULT_SESSION_LIST_VIEW)
-                                                setShowScratchlistOnly(false)
-                                                setShowActiveOnly(false)
-                                                setShowWorkingOnly(false)
-                                                setCustomStart('')
-                                                setCustomEnd('')
-                                                setMachineFilter(null)
-                                            }}
-                                            scratchlistOnly={showScratchlistOnly}
-                                            onScratchlistChange={setShowScratchlistOnly}
-                                            activeOnly={showActiveOnly}
-                                            onActiveChange={setShowActiveOnly}
-                                            workingOnly={showWorkingOnly}
-                                            onWorkingChange={setShowWorkingOnly}
-                                            customStart={customStart}
-                                            customEnd={customEnd}
-                                            sessionActivityDates={sessionActivityDates}
-                                            onDateRangeChange={(start, end) => {
-                                                setCustomStart(start)
-                                                setCustomEnd(end)
-                                            }}
-                                            datePickerCenterRef={sessionListRef}
-                                            machines={showMachineFilterBar ? machineFilterItems : undefined}
-                                            machineFilter={activeMachineFilter}
-                                            onMachineChange={setMachineFilter}
-                                            totalCount={allSessions.length}
-                                        />
-                                    )
+                                    node: viewControl
                                 })
 
                                 if (renderHeader) {
@@ -3977,7 +4015,7 @@ export function SessionList(props: {
                 </div>
             ) : null}
 
-            {showMachineFilterBar ? (
+            {!mobileDock && showMachineFilterBar ? (
                 <MachineFilterBar
                     machines={machineFilterItems}
                     totalCount={allSessions.length}
@@ -3994,7 +4032,10 @@ export function SessionList(props: {
                 <div
                     role="status"
                     aria-live="polite"
-                    className="pointer-events-none absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[var(--app-border)] bg-[var(--app-bg)]/90 px-2.5 py-1 text-xs text-[var(--app-hint)] shadow-sm backdrop-blur"
+                    className={cn(
+                        'pointer-events-none absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[var(--app-border)] px-2.5 py-1 text-xs text-[var(--app-hint)] shadow-sm',
+                        mobileDock ? 'bg-[var(--app-bg)]' : 'bg-[var(--app-bg)]/90 backdrop-blur'
+                    )}
                 >
                     {isRefreshing || props.isLoading
                         ? <Spinner size="sm" label={null} className="text-current" />
@@ -4010,7 +4051,7 @@ export function SessionList(props: {
                     </span>
                 </div>
             ) : null}
-            <div ref={scrollContainerRef} className="app-scroll-y session-list-scrollbar-left scrollbar-auto-hide min-h-0 flex-1">
+            <div ref={scrollContainerRef} data-scroll-restoration-id={mobileDock ? 'session-list' : undefined} className="app-scroll-y session-list-scrollbar-left scrollbar-auto-hide min-h-0 flex-1">
             <QuickUnpinFocusContext.Provider value={quickUnpinFocusRef}>
             <SessionListScrollAnchor sessions={props.sessions} className="mx-auto flex w-full max-w-content flex-col gap-1 pl-1.5 pr-2 pb-2">
                 {hasCodexWorktrees && !listView.showCodexWorktrees && sidebarSessions.length === 0 && !props.isLoading && !isFiltering ? (
@@ -4165,6 +4206,51 @@ export function SessionList(props: {
             </QuickUnpinFocusContext.Provider>
             </div>
             </div>
+            {mobileDock && (
+                <div className="session-dock-frame">
+                    {dockSearchOpen && (
+                        <SessionListDockSearchPanel
+                            {...viewOptions}
+                            id={dockSearchId}
+                            onClose={closeDockSearch}
+                            search={<SessionListSearch {...searchOptions} dock expanded onExpandedChange={closeDockSearch} />}
+                            matchingCount={resultsPending ? undefined : machineFilteredSessions.length}
+                            markAllReadLabel={unreadSessionCount > 0 ? t('sessions.markAllRead.button', { count: unreadSessionCount }) : undefined}
+                            onMarkAllRead={() => {
+                                closeDockSearch()
+                                setMarkAllReadOpen(true)
+                            }}
+                        />
+                    )}
+                    <div className="session-dock" role="group" aria-label={t('sessions.dock.label')}>
+                        <SessionListActionButton
+                            ref={dockSearchButtonRef}
+                            dock
+                            label={t('sessions.dock.searchAndFilter')}
+                            icon={<SearchIcon className="h-5 w-5" />}
+                            active={dockSearchOpen || Boolean(normalizedQuery) || isCustomizedView(viewOptions)}
+                            aria-expanded={dockSearchOpen}
+                            aria-controls={dockSearchOpen ? dockSearchId : undefined}
+                            onClick={() => dockSearchOpen ? closeDockSearch() : setDockSearchOpen(true)}
+                            onKeyDown={event => {
+                                if (dockSearchOpen && event.key === 'Escape') closeDockSearch()
+                            }}
+                            data-testid="session-list-view-button"
+                        />
+                        {renderHeader && (
+                            <SessionListActionButton
+                                dock primary
+                                label={t('sessions.dock.new')}
+                                title={t('newSession.quick.createProject')}
+                                icon={<PlusIcon className="h-5 w-5" />}
+                                onClick={props.onNewSession}
+                            />
+                        )}
+                        {props.toolbarExtras?.map(extra => <Fragment key={extra.id}>{extra.node}</Fragment>)}
+                        {props.headerActions}
+                    </div>
+                </div>
+            )}
             <ConfirmDialog
                 isOpen={markAllReadOpen}
                 onClose={() => setMarkAllReadOpen(false)}

@@ -2,6 +2,7 @@ import type { SessionSummary } from '@/types/api'
 import { compareSessionsByOrderKeyDesc, isWildcardSearch, matchesSearchQuery } from '@hapi/protocol'
 import { getSessionTitle } from '@/lib/sessionTitle'
 import { getWorktreeSessionLabel } from '@/lib/sessionWorktreeLabel'
+import type { SessionComparator } from '@/lib/sessionListOrder'
 
 /**
  * Field weights for session-list metadata search. Higher = more operator-facing.
@@ -213,19 +214,21 @@ export function sessionMatchesSearchIndex(
 export function compareSessionsBySearchRelevance(
     a: SessionSummary,
     b: SessionSummary,
-    index: SessionSearchScoreIndex
+    index: SessionSearchScoreIndex,
+    compareTies: SessionComparator = compareSessionsByOrderKeyDesc
 ): number {
     const scoreA = index.scores.get(a.id) ?? 0
     const scoreB = index.scores.get(b.id) ?? 0
     if (scoreB !== scoreA) return scoreB - scoreA
-    return compareSessionsByOrderKeyDesc(a, b)
+    return compareTies(a, b)
 }
 
 export function sortSessionsBySearchRelevance<T extends SessionSummary>(
     sessions: readonly T[],
-    index: SessionSearchScoreIndex
+    index: SessionSearchScoreIndex,
+    compareTies?: SessionComparator
 ): T[] {
-    return [...sessions].sort((a, b) => compareSessionsBySearchRelevance(a, b, index))
+    return [...sessions].sort((a, b) => compareSessionsBySearchRelevance(a, b, index, compareTies))
 }
 
 /**
@@ -235,7 +238,8 @@ export function sortSessionsBySearchRelevance<T extends SessionSummary>(
  */
 export function sortSessionsBySearchRelevancePreservingPins<T extends SessionSummary>(
     sessions: readonly T[],
-    index: SessionSearchScoreIndex
+    index: SessionSearchScoreIndex,
+    compareTies?: SessionComparator
 ): T[] {
     const pinned: T[] = []
     const ordinary: T[] = []
@@ -244,8 +248,8 @@ export function sortSessionsBySearchRelevancePreservingPins<T extends SessionSum
         else ordinary.push(session)
     }
     return [
-        ...sortSessionsBySearchRelevance(pinned, index),
-        ...sortSessionsBySearchRelevance(ordinary, index),
+        ...sortSessionsBySearchRelevance(pinned, index, compareTies),
+        ...sortSessionsBySearchRelevance(ordinary, index, compareTies),
     ]
 }
 
@@ -260,10 +264,10 @@ function maxSessionScore(sessions: readonly SessionSummary[], index: SessionSear
 
 export function rankSessionGroupsBySearchRelevance<T extends {
     sessions: SessionSummary[]
-}>(groups: readonly T[], index: SessionSearchScoreIndex): T[] {
+}>(groups: readonly T[], index: SessionSearchScoreIndex, compareTies?: SessionComparator): T[] {
     const ranked = groups.map((group) => ({
         ...group,
-        sessions: sortSessionsBySearchRelevancePreservingPins(group.sessions, index),
+        sessions: sortSessionsBySearchRelevancePreservingPins(group.sessions, index, compareTies),
     }))
     return ranked.sort((a, b) => {
         const scoreA = maxSessionScore(a.sessions, index)

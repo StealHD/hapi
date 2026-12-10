@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from '@/lib/use-translation'
 import { cn } from '@/lib/utils'
 import { CheckIcon } from '@/components/icons'
@@ -88,12 +88,7 @@ function SectionLabel(props: { children: string }) {
     )
 }
 
-/**
- * Session list sort + filter menu: sort key, status filter and active-first
- * ordering. Choices apply immediately and the menu stays open so several can
- * be combined; a dot on the trigger marks a non-default view.
- */
-export function SessionListViewMenu(props: {
+export type SessionListViewOptions = {
     hasDesktop?: boolean
     hasCodexWorktrees?: boolean
     view: SessionListView
@@ -109,11 +104,210 @@ export function SessionListViewMenu(props: {
     customEnd?: string
     sessionActivityDates?: ReadonlySet<string>
     onDateRangeChange?: (start: string, end: string) => void
-    datePickerCenterRef?: RefObject<HTMLElement | null>
     machines?: MachineFilterItem[]
     machineFilter?: string | null
     onMachineChange?: (id: string | null) => void
     totalCount?: number
+}
+
+export function isCustomizedView(props: SessionListViewOptions): boolean {
+    return !isDefaultSessionListView(props.view, props.hasDesktop)
+        || Boolean(props.scratchlistOnly || props.activeOnly || props.workingOnly || props.customStart || props.customEnd || props.machineFilter)
+}
+
+function getSortOptions({ view, hasDesktop }: SessionListViewOptions) {
+    return SORT_OPTIONS.filter(option => option.value !== 'codex' || hasDesktop || view.sort === 'codex')
+}
+
+function FilterChip(props: ComponentPropsWithRef<'button'>) {
+    return <button type="button" className="session-dock-filter-chip" {...props} />
+}
+
+type FilterCategory = 'display' | 'machines' | 'sort'
+
+export function SessionListDockSearchPanel(props: SessionListViewOptions & {
+    id: string
+    search: ReactNode
+    matchingCount?: number
+    markAllReadLabel?: string
+    onMarkAllRead?: () => void
+    onClose: () => void
+}) {
+    const { t } = useTranslation()
+    const [category, setCategory] = useState<FilterCategory>('display')
+    const [showMore, setShowMore] = useState(false)
+    const [datePickerOpen, setDatePickerOpen] = useState(false)
+    const panelRef = useRef<HTMLElement>(null)
+    const bodyRef = useRef<HTMLDivElement>(null)
+    const dateButtonRef = useRef<HTMLButtonElement>(null)
+    const moreId = useId()
+    const display = category === 'display' || (category === 'machines' && !props.machines)
+    const start = props.customStart ?? ''
+    const end = props.customEnd ?? ''
+    const dateRange = start === end ? start : [start, end].filter(Boolean).join(' – ')
+    const hasDateRange = Boolean(start && end)
+    const moreCount = [hasDateRange, props.activeOnly, props.scratchlistOnly, props.hasCodexWorktrees && props.view.showCodexWorktrees].filter(Boolean).length
+    const closeDatePicker = useCallback(() => {
+        setDatePickerOpen(false)
+        dateButtonRef.current?.focus()
+    }, [])
+
+    useEffect(() => {
+        const panel = panelRef.current
+        if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true })
+    }, [])
+
+    function selectCategory(next: FilterCategory) {
+        setCategory(next)
+        setDatePickerOpen(false)
+        if (bodyRef.current) bodyRef.current.scrollTop = 0
+    }
+
+    return (
+        <section
+            ref={panelRef}
+            className="session-dock-search-panel"
+            id={props.id}
+            aria-label={t('sessions.dock.searchAndFilter')}
+            tabIndex={-1}
+            onKeyDown={event => {
+                if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
+                event.preventDefault()
+                event.stopPropagation()
+                if (datePickerOpen) closeDatePicker()
+                else props.onClose()
+            }}
+        >
+            <div className="shrink-0">{props.search}</div>
+            <div className="session-dock-filter-body app-scroll-y" ref={bodyRef}>
+                <div className="session-dock-filter-tabs" role="group" aria-label={t('sessions.dock.filter')}>
+                    <FilterChip aria-pressed={display} onClick={() => selectCategory('display')}>
+                        {t('sessions.view.status')}
+                    </FilterChip>
+                    {props.machines && (
+                        <FilterChip aria-pressed={category === 'machines'} onClick={() => selectCategory('machines')}>
+                            {t('sessions.dock.machines')}
+                        </FilterChip>
+                    )}
+                    <FilterChip aria-pressed={category === 'sort'} onClick={() => selectCategory('sort')}>
+                        {t('sessions.dock.sort')}
+                    </FilterChip>
+                </div>
+                {display && (
+                    <>
+                        <div className="session-dock-filter-options session-dock-filter-primary" role="group" aria-label={t('sessions.view.status')}>
+                            {STATUS_OPTIONS.map(option => (
+                                <FilterChip key={option.value} aria-pressed={props.view.status === option.value} onClick={() => props.onChange({ status: option.value })}>
+                                    {t(option.labelKey)}
+                                </FilterChip>
+                            ))}
+                        </div>
+                        <div className="session-dock-filter-options session-dock-filter-primary">
+                            <FilterChip aria-pressed={props.view.unreadOnly} onClick={() => props.onChange({ unreadOnly: !props.view.unreadOnly })}>
+                                {t('sessions.view.unreadOnly')}
+                            </FilterChip>
+                            {props.onWorkingChange && (
+                                <FilterChip aria-pressed={Boolean(props.workingOnly)} onClick={() => props.onWorkingChange?.(!props.workingOnly)}>
+                                    {t('sessions.view.working')}
+                                </FilterChip>
+                            )}
+                            <FilterChip
+                                aria-expanded={showMore}
+                                aria-controls={showMore ? moreId : undefined}
+                                data-selected={moreCount > 0 || undefined}
+                                onClick={() => {
+                                    setShowMore(value => !value)
+                                    setDatePickerOpen(false)
+                                }}
+                            >
+                                {t('sessions.dock.more')}
+                                {moreCount > 0 && <span className="session-dock-filter-count">{moreCount}</span>}
+                            </FilterChip>
+                        </div>
+                        {showMore && (
+                            <div id={moreId}>
+                                <div className="session-dock-filter-options">
+                                    {props.onActiveChange && (
+                                        <FilterChip aria-pressed={Boolean(props.activeOnly)} onClick={() => props.onActiveChange?.(!props.activeOnly)}>
+                                            {t('sessions.view.activeOnly')}
+                                        </FilterChip>
+                                    )}
+                                    {props.onDateRangeChange && (
+                                        <FilterChip ref={dateButtonRef} data-selected={hasDateRange || undefined} aria-haspopup="dialog"
+                                            aria-expanded={datePickerOpen} onClick={() => setDatePickerOpen(value => !value)}>
+                                            {t('sessions.filter.date')}{dateRange && ' ' + dateRange}
+                                        </FilterChip>
+                                    )}
+                                    {props.onScratchlistChange && (
+                                        <FilterChip aria-pressed={Boolean(props.scratchlistOnly)} onClick={() => props.onScratchlistChange?.(!props.scratchlistOnly)}>
+                                            {t('sessions.filter.scratchlist')}
+                                        </FilterChip>
+                                    )}
+                                    {props.hasCodexWorktrees && (
+                                        <FilterChip aria-pressed={props.view.showCodexWorktrees} onClick={() => props.onChange({ showCodexWorktrees: !props.view.showCodexWorktrees })}>
+                                            {t('sessions.view.showCodexWorktrees')}
+                                        </FilterChip>
+                                    )}
+                                </div>
+                                {datePickerOpen && props.onDateRangeChange && (
+                                    <SessionDateRangePicker
+                                        inline
+                                        align="left"
+                                        start={start}
+                                        end={end}
+                                        sessionActivityDates={props.sessionActivityDates ?? new Set()}
+                                        onChange={props.onDateRangeChange}
+                                        onClear={() => props.onDateRangeChange?.('', '')}
+                                        onClose={closeDatePicker}
+                                    />
+                                )}
+                                {props.markAllReadLabel && props.onMarkAllRead && (
+                                    <FilterChip onClick={props.onMarkAllRead}>{props.markAllReadLabel}</FilterChip>
+                                )}
+                            </div>
+                        )}
+                    </>
+                )}
+                {category === 'machines' && props.machines && (
+                    <div className="session-dock-filter-options" role="group" aria-label={t('sessions.machineFilter.label')}>
+                        <FilterChip aria-pressed={props.machineFilter === null} onClick={() => props.onMachineChange?.(null)}>
+                            {t('sessions.dock.allMachines')}
+                        </FilterChip>
+                        {props.machines.map(machine => (
+                            <FilterChip key={machine.id} aria-pressed={props.machineFilter === machine.id} onClick={() => props.onMachineChange?.(machine.id)}>
+                                {machine.label}
+                            </FilterChip>
+                        ))}
+                    </div>
+                )}
+                {category === 'sort' && (
+                    <div className="session-dock-filter-options" role="group" aria-label={t('sessions.view.sort')}>
+                        {getSortOptions(props).map(option => (
+                            <FilterChip key={option.value} aria-pressed={props.view.sort === option.value} onClick={() => props.onChange({ sort: option.value })}>
+                                {t(option.labelKey)}
+                            </FilterChip>
+                        ))}
+                        {props.view.sort !== 'codex' && (
+                            <FilterChip aria-pressed={props.view.activeFirst} onClick={() => props.onChange({ activeFirst: !props.view.activeFirst })}>
+                                {t('sessions.view.activeFirst')}
+                            </FilterChip>
+                        )}
+                    </div>
+                )}
+                <div className="session-dock-filter-footer">
+                    <output aria-live="polite">
+                        {props.matchingCount !== undefined && t('sessions.dock.matchCount', { count: props.matchingCount })}
+                    </output>
+                    {isCustomizedView(props) && <FilterChip onClick={props.onReset}>{t('sessions.view.reset')}</FilterChip>}
+                </div>
+            </div>
+        </section>
+    )
+}
+
+/** Sort and filter popover in the session list toolbar. */
+export function SessionListViewMenu(props: SessionListViewOptions & {
+    datePickerCenterRef?: RefObject<HTMLElement | null>
 }) {
     const { t } = useTranslation()
     const [open, setOpen] = useState(false)
@@ -124,8 +318,7 @@ export function SessionListViewMenu(props: {
     const menuRef = useRef<HTMLDivElement>(null)
     const [anchor, setAnchor] = useState<MachineFilterMenuAnchor | null>(null)
     const [menuLeft, setMenuLeft] = useState<number | null>(null)
-    const customized = !isDefaultSessionListView(props.view, props.hasDesktop)
-        || Boolean(props.scratchlistOnly || props.activeOnly || props.workingOnly || props.customStart || props.customEnd || props.machineFilter)
+    const customized = isCustomizedView(props)
     const closeDatePicker = useCallback(() => {
         setDatePickerOpen(false)
         dateFilterButtonRef.current?.focus()
@@ -201,6 +394,124 @@ export function SessionListViewMenu(props: {
     }, [open, close, datePickerOpen])
 
     const label = t('sessions.view.label')
+    const datePicker = open && datePickerOpen && props.onDateRangeChange ? (
+        <SessionDateRangePicker
+            start={props.customStart ?? ''}
+            end={props.customEnd ?? ''}
+            sessionActivityDates={props.sessionActivityDates ?? new Set()}
+            onChange={props.onDateRangeChange}
+            onClear={() => {
+                props.onDateRangeChange?.('', '')
+                dateFilterButtonRef.current?.focus()
+            }}
+            onClose={closeDatePicker}
+            align="right"
+            anchorRef={dateFilterButtonRef}
+            horizontalCenterRef={props.datePickerCenterRef}
+        />
+    ) : null
+    const options = (
+        <>
+            <div role="group" aria-label={t('sessions.view.sort')}>
+                <SectionLabel>{t('sessions.view.sort')}</SectionLabel>
+                {getSortOptions(props).map((option) => (
+                    <MenuRow
+                        key={option.value}
+                        role="menuitemradio"
+                        label={t(option.labelKey)}
+                        checked={props.view.sort === option.value}
+                        onSelect={() => props.onChange({ sort: option.value })}
+                    />
+                ))}
+                {props.view.sort !== 'codex' && <MenuRow
+                    role="menuitemcheckbox"
+                    label={t('sessions.view.activeFirst')}
+                    checked={props.view.activeFirst}
+                    onSelect={() => props.onChange({ activeFirst: !props.view.activeFirst })}
+                />}
+            </div>
+            <div className="mx-3 my-1 h-px bg-[var(--app-divider)]" />
+            <div role="group" aria-label={t('sessions.view.status')}>
+                <SectionLabel>{t('sessions.view.status')}</SectionLabel>
+                {STATUS_OPTIONS.map((option) => (
+                    <MenuRow
+                        key={option.value}
+                        role="menuitemradio"
+                        label={t(option.labelKey)}
+                        checked={props.view.status === option.value}
+                        onSelect={() => props.onChange({ status: option.value })}
+                    />
+                ))}
+                <MenuRow
+                    role="menuitemcheckbox"
+                    label={t('sessions.view.unreadOnly')}
+                    checked={props.view.unreadOnly}
+                    onSelect={() => props.onChange({ unreadOnly: !props.view.unreadOnly })}
+                />
+                {props.hasCodexWorktrees ? (
+                    <MenuRow
+                        role="menuitemcheckbox"
+                        label={t('sessions.view.showCodexWorktrees')}
+                        checked={props.view.showCodexWorktrees}
+                        onSelect={() => props.onChange({ showCodexWorktrees: !props.view.showCodexWorktrees })}
+                    />
+                ) : null}
+                {props.onDateRangeChange ? (
+                    <SessionDateFilterMenuRow
+                        start={props.customStart ?? ''}
+                        end={props.customEnd ?? ''}
+                        expanded={datePickerOpen}
+                        buttonRef={dateFilterButtonRef}
+                        onSelect={() => setDatePickerOpen(value => !value)}
+                    />
+                ) : null}
+                {props.onActiveChange ? (
+                    <MenuRow
+                        role="menuitemcheckbox"
+                        label={t('sessions.view.activeOnly')}
+                        checked={props.activeOnly}
+                        onSelect={() => props.onActiveChange?.(!props.activeOnly)}
+                    />
+                ) : null}
+                {props.onWorkingChange ? (
+                    <MenuRow
+                        role="menuitemcheckbox"
+                        label={t('sessions.view.working')}
+                        checked={props.workingOnly}
+                        onSelect={() => props.onWorkingChange?.(!props.workingOnly)}
+                    />
+                ) : null}
+                {props.onScratchlistChange ? (
+                    <MenuRow
+                        role="menuitemcheckbox"
+                        label={t('sessions.filter.scratchlist')}
+                        checked={props.scratchlistOnly}
+                        onSelect={() => props.onScratchlistChange?.(!props.scratchlistOnly)}
+                    />
+                ) : null}
+            </div>
+            {props.machines && props.onMachineChange ? (
+                <div role="group" aria-label={t('sessions.machineFilter.label')}>
+                    <div className="mx-3 my-1 h-px bg-[var(--app-divider)]" />
+                    <SectionLabel>{t('sessions.machineFilter.label')}</SectionLabel>
+                    {[{ id: null, label: t('sessions.machineFilter.all'), sessionCount: props.totalCount ?? 0, healthPresentation: null }, ...props.machines].map(machine => (
+                        <MachineFilterMenuRow key={machine.id ?? 'all'}
+                            label={machine.label}
+                            count={machine.sessionCount}
+                            selected={props.machineFilter === machine.id}
+                            healthPresentation={machine.healthPresentation}
+                            onSelect={() => props.onMachineChange?.(machine.id)} />
+                    ))}
+                </div>
+            ) : null}
+            {customized ? (
+                <>
+                    <div className="mx-3 my-1 h-px bg-[var(--app-divider)]" />
+                    <MenuRow role="menuitem" label={t('sessions.view.reset')} onSelect={props.onReset} />
+                </>
+            ) : null}
+        </>
+    )
 
     return (
         <div ref={wrapperRef} className="relative shrink-0">
@@ -263,123 +574,11 @@ export function SessionListViewMenu(props: {
                         }}
                         className="absolute top-full z-30 mt-1 w-max max-w-[calc(100vw-1rem)] overflow-x-hidden overflow-y-auto rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)] p-1 shadow-xl"
                     >
-                        <div role="group" aria-label={t('sessions.view.sort')}>
-                            <SectionLabel>{t('sessions.view.sort')}</SectionLabel>
-                            {SORT_OPTIONS.filter(option => option.value !== 'codex' || props.hasDesktop || props.view.sort === 'codex').map((option) => (
-                                <MenuRow
-                                    key={option.value}
-                                    role="menuitemradio"
-                                    label={t(option.labelKey)}
-                                    checked={props.view.sort === option.value}
-                                    onSelect={() => props.onChange({ sort: option.value })}
-                                />
-                            ))}
-                            {props.view.sort !== 'codex' && <MenuRow
-                                role="menuitemcheckbox"
-                                label={t('sessions.view.activeFirst')}
-                                checked={props.view.activeFirst}
-                                onSelect={() => props.onChange({ activeFirst: !props.view.activeFirst })}
-                            />}
-                        </div>
-                        <div className="mx-3 my-1 h-px bg-[var(--app-divider)]" />
-                        <div role="group" aria-label={t('sessions.view.status')}>
-                            <SectionLabel>{t('sessions.view.status')}</SectionLabel>
-                            {STATUS_OPTIONS.map((option) => (
-                                <MenuRow
-                                    key={option.value}
-                                    role="menuitemradio"
-                                    label={t(option.labelKey)}
-                                    checked={props.view.status === option.value}
-                                    onSelect={() => props.onChange({ status: option.value })}
-                                />
-                            ))}
-                            <MenuRow
-                                role="menuitemcheckbox"
-                                label={t('sessions.view.unreadOnly')}
-                                checked={props.view.unreadOnly}
-                                onSelect={() => props.onChange({ unreadOnly: !props.view.unreadOnly })}
-                            />
-                            {props.hasCodexWorktrees ? (
-                                <MenuRow
-                                    role="menuitemcheckbox"
-                                    label={t('sessions.view.showCodexWorktrees')}
-                                    checked={props.view.showCodexWorktrees}
-                                    onSelect={() => props.onChange({ showCodexWorktrees: !props.view.showCodexWorktrees })}
-                                />
-                            ) : null}
-                            {props.onDateRangeChange ? (
-                                <SessionDateFilterMenuRow
-                                    start={props.customStart ?? ''}
-                                    end={props.customEnd ?? ''}
-                                    expanded={datePickerOpen}
-                                    buttonRef={dateFilterButtonRef}
-                                    onSelect={() => setDatePickerOpen(value => !value)}
-                                />
-                            ) : null}
-                            {props.onActiveChange ? (
-                                <MenuRow
-                                    role="menuitemcheckbox"
-                                    label={t('sessions.view.activeOnly')}
-                                    checked={props.activeOnly}
-                                    onSelect={() => props.onActiveChange?.(!props.activeOnly)}
-                                />
-                            ) : null}
-                            {props.onWorkingChange ? (
-                                <MenuRow
-                                    role="menuitemcheckbox"
-                                    label={t('sessions.view.working')}
-                                    checked={props.workingOnly}
-                                    onSelect={() => props.onWorkingChange?.(!props.workingOnly)}
-                                />
-                            ) : null}
-                            {props.onScratchlistChange ? (
-                                <MenuRow
-                                    role="menuitemcheckbox"
-                                    label={t('sessions.filter.scratchlist')}
-                                    checked={props.scratchlistOnly}
-                                    onSelect={() => props.onScratchlistChange?.(!props.scratchlistOnly)}
-                                />
-                            ) : null}
-                        </div>
-                        {props.machines && props.onMachineChange ? (
-                            <div role="group" aria-label={t('sessions.machineFilter.label')}>
-                                <div className="mx-3 my-1 h-px bg-[var(--app-divider)]" />
-                                <SectionLabel>{t('sessions.machineFilter.label')}</SectionLabel>
-                                {[{ id: null, label: t('sessions.machineFilter.all'), sessionCount: props.totalCount ?? 0, healthPresentation: null }, ...props.machines].map(machine => (
-                                    <MachineFilterMenuRow key={machine.id ?? 'all'}
-                                        label={machine.label}
-                                        count={machine.sessionCount}
-                                        selected={props.machineFilter === machine.id}
-                                        healthPresentation={machine.healthPresentation}
-                                        onSelect={() => props.onMachineChange?.(machine.id)} />
-                                ))}
-                            </div>
-                        ) : null}
-                        {customized ? (
-                            <>
-                                <div className="mx-3 my-1 h-px bg-[var(--app-divider)]" />
-                                <MenuRow role="menuitem" label={t('sessions.view.reset')} onSelect={props.onReset} />
-                            </>
-                        ) : null}
+                        {options}
                     </div>
                 </>
             ) : null}
-            {open && datePickerOpen && props.onDateRangeChange ? (
-                <SessionDateRangePicker
-                    start={props.customStart ?? ''}
-                    end={props.customEnd ?? ''}
-                    sessionActivityDates={props.sessionActivityDates ?? new Set()}
-                    onChange={props.onDateRangeChange}
-                    onClear={() => {
-                        props.onDateRangeChange?.('', '')
-                        dateFilterButtonRef.current?.focus()
-                    }}
-                    onClose={closeDatePicker}
-                    align="right"
-                    anchorRef={dateFilterButtonRef}
-                    horizontalCenterRef={props.datePickerCenterRef}
-                />
-            ) : null}
+            {datePicker}
         </div>
     )
 }
