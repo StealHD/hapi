@@ -1229,3 +1229,33 @@ html:has(.session-list-pwa) #root {
 .session-dock-filter-footer .session-dock-filter-chip {
     color: var(--dock-accent);
 }
+
+@keyframes session-dock-enter {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .session-dock-search-panel,
+    .session-dock-search-reveal {
+        animation: session-dock-enter 160ms ease-out;
+    }
+
+    .session-dock-filter-body .collapsible-panel,
+    .session-dock-filter-body .collapsible-inner {
+        transition-duration: 180ms;
+    }
+
+    .session-dock-filter-chip {
+        transition: background-color 160ms ease-out, color 160ms ease-out;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .session-dock-filter-body .collapsible-panel,
+    .session-dock-filter-body .collapsible-inner {
+        transition: none;
+    }
+}

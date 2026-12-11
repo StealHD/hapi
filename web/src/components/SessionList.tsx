@@ -1205,7 +1205,7 @@ export function SessionListSearch(props: {
                 title={scopeHint}
                 aria-label={scopeHint}
             >
-                <ScopeIcon className="h-5 w-5 shrink-0" />
+                <ScopeIcon className={cn('h-5 w-5 shrink-0', props.dock && 'session-dock-search-reveal')} />
                 {scopeFue.status !== 'acknowledged' ? (
                     <FueDot
                         pulsing={scopeFue.status === 'unseen'}
@@ -1235,18 +1235,22 @@ export function SessionListSearch(props: {
                 onClick={() => setSearchMatchModeOpen(open => !open)}
                 className="flex h-full w-auto items-center gap-0.5 border-r border-[var(--app-border)] px-1.5 text-xs leading-none text-[var(--app-hint)] transition-colors hover:text-[var(--app-fg)]"
             >
-                <span className="shrink-0 whitespace-nowrap leading-none">
+                <span
+                    key={props.dock ? searchMatchMode : undefined}
+                    className={cn('shrink-0 whitespace-nowrap leading-none', props.dock && 'session-dock-search-reveal')}
+                >
                     {t(`sessions.search.scope.${searchMatchMode}`)}
                 </span>
                 <ChevronDownIcon className={cn(
                     'h-3.5 w-3.5 shrink-0 transition-transform duration-200',
+                    props.dock && 'motion-reduce:transition-none',
                     searchMatchModeOpen && 'rotate-180'
                 )} />
             </button>
             {searchMatchModeOpen ? (
                 <div className={cn(
                     'absolute left-0 z-30 flex w-max min-w-full flex-col gap-0.5 overflow-hidden rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] p-0.5 shadow-lg',
-                    props.dock ? 'bottom-full mb-1' : 'top-full mt-1'
+                    props.dock ? 'session-dock-search-reveal bottom-full mb-1' : 'top-full mt-1'
                 )}>
                     {(['default', 'exclude'] as const).map(mode => (
                         <button
@@ -2271,6 +2275,12 @@ export function SessionList(props: {
     const closeDockSearch = () => {
         setDockSearchOpen(false)
         dockSearchButtonRef.current?.focus({ preventScroll: true })
+    }
+    const handleDockSearchBackgroundClick = (event: MouseEvent<HTMLDivElement>) => {
+        const target = event.target
+        if (event.defaultPrevented || !(target instanceof Element) || !event.currentTarget.contains(target)) return
+        if (target.closest('button, a[href], [role="button"], [role="link"]')) return
+        closeDockSearch()
     }
     const [customStart, setCustomStart] = useState('')
     const [customEnd, setCustomEnd] = useState('')
@@ -4027,7 +4037,10 @@ export function SessionList(props: {
             ) : null}
             </div>
 
-            <div className="relative flex min-h-0 flex-1 flex-col">
+            <div
+                className="relative flex min-h-0 flex-1 flex-col"
+                onClick={mobileDock && dockSearchOpen ? handleDockSearchBackgroundClick : undefined}
+            >
             {isRefreshing || pullState !== 'idle' || props.isLoading ? (
                 <div
                     role="status"
