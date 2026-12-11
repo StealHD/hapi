@@ -244,7 +244,7 @@ function SessionsPage() {
     const standalone = useStandaloneDisplayMode()
     const phonePwa = phoneLayout && standalone && !isTelegramApp()
     const mobileDock = isSessionsIndex && phonePwa
-    // On return from Browse, paint the dock before restoring a large cached list.
+    // Paint the dock before restoring a large cached list on return.
     const showPwaRows = useDeferredValue(mobileDock, false)
     const restoringPwaList = mobileDock && !showPwaRows
     useSessionListViewport(mobileDock)
@@ -381,6 +381,7 @@ function SessionsPage() {
                         // mark-all 7, browse 8. Higher sheds into More first (#2039).
                         renderHeader
                         mobileDock={mobileDock}
+                        phonePwa={phonePwa}
                         restoreScrollTop={mobileDock && !restoringPwaList && !machinesLoading && initializedHub === baseUrl ? listScroll?.scrollY : undefined}
                         toolbarExtras={[
                             ...(canBrowse ? [{
@@ -1364,6 +1365,7 @@ function NewSessionPage() {
                     <button
                         type="button"
                         onClick={goBack}
+                        aria-label={t('common.back')}
                         className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
                     >
                         <BackIcon />

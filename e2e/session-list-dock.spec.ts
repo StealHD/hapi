@@ -395,7 +395,7 @@ test('settings restores scroll and the dock belongs only to the list', async ({ 
     await expect(page.getByRole('textbox', { name: /输入想让智能体/ })).toBeInViewport()
 })
 
-test('keeps PWA search responsive with a large list after returning from Browse', async ({ page }) => {
+test('keeps PWA search responsive with a large list after returning from each dock page', async ({ page }) => {
     const archivedPerProject = 75
     await openList(page, { archivedPerProject })
     await page.addStyleTag({ content: 'html { --route-safe-area-top: 92px !important; }' })
@@ -405,6 +405,9 @@ test('keeps PWA search responsive with a large list after returning from Browse'
     const rows = scroller.locator('.session-list-item')
     const browse = dock(page).getByRole('button', { name: '浏览', exact: true })
     const archived = panel.getByRole('button', { name: '归档', exact: true })
+    const foldedProject = scroller.locator('[data-session-scroll-anchor]').filter({
+        has: page.getByRole('button', { name: /数据报告/ })
+    })
     const dismissInTopBlank = async () => {
         // Below the simulated status bar, just above the scrollable list.
         const bounds = (await scroller.boundingBox())!
@@ -413,9 +416,23 @@ test('keeps PWA search responsive with a large list after returning from Browse'
         await expect(trigger).toHaveAttribute('aria-expanded', 'false')
     }
 
-    await trigger.tap()
-    await expect(panel.getByRole('searchbox')).toBeVisible()
-    await dismissInTopBlank()
+    await expect(foldedProject.locator('.collapsible-panel')).toHaveCount(1)
+    for (const [label, path] of [
+        ['创建项目', '/sessions/new'],
+        ['浏览', '/browse'],
+        ['设置', '/settings']
+    ]) {
+        await trigger.tap()
+        await expect(panel.getByRole('searchbox')).toBeVisible()
+        await dock(page).getByRole('button', { name: label, exact: true }).tap()
+        await expect.poll(() => new URL(page.url()).pathname).toBe(path)
+        await page.getByRole('button', { name: '返回', exact: true }).tap()
+        await expect(page).toHaveURL(/\/sessions$/)
+        await trigger.tap()
+        await dismissInTopBlank()
+        await expect(foldedProject.locator('.collapsible-panel')).toHaveCount(1)
+    }
+
     await trigger.tap()
     const initialRows = await rows.count()
     await archived.evaluate(button => {

@@ -273,3 +273,23 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   ]
 }
 ```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-11",
+  "result": "手机 PWA 折叠项目共用一个会话预览面板，视口和滚动条测量合并到下一动画帧，减少从创建项目、浏览和设置返回时的列表布局开销。",
+  "status": "completed",
+  "task_id": "2026-12-11-hapi-pwa-list-return-rendering",
+  "unresolved": [
+    "iPhone 真机的返回接续操作待用户验收。"
+  ],
+  "validation": [
+    "生产构建、Web 类型检查与 327 项定向测试通过。",
+    "Chromium 和 WebKit 共 30 项回归通过，覆盖先打开搜索与筛选再从三个入口返回、保留筛选和滚动位置、点顶部留白收起。此前 VPS 构建在两种浏览器均未通过折叠预览数量的回归断言。",
+    "以 1137 条会话在同一手机尺寸降速环境对照复测，默认返回稳定后的列表页面元素从 1056 降到 598，归档预览的返回恢复耗时下降。"
+  ]
+}
+```

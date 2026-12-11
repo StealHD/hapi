@@ -1450,13 +1450,14 @@ const QUICK_ACTION_BUTTON_CLASS_NAME = 'flex h-7 w-7 items-center justify-center
 
 // Collapsed rows unmount after the close transition; mounted-but-hidden rows
 // would otherwise re-render on every session or machine update.
-function CollapsiblePanel(props: { open: boolean; children: ReactNode }) {
+function CollapsiblePanel(props: { open: boolean; children: ReactNode | (() => ReactNode) }) {
     const [settled, setSettled] = useState(!props.open)
     const [holds, setHolds] = useState(0)
     const hold = useCallback((held: boolean) => setHolds((count) => count + (held ? 1 : -1)), [])
     if (props.open && settled) {
         setSettled(false)
     }
+    const showContent = !settled || holds > 0
     return (
         <div
             className="collapsible-panel"
@@ -1470,7 +1471,7 @@ function CollapsiblePanel(props: { open: boolean; children: ReactNode }) {
             <div className="collapsible-inner">
                 <CollapsiblePanelOpenContext.Provider value={props.open}>
                     <CollapsiblePanelHoldContext.Provider value={hold}>
-                        {!settled || holds > 0 ? props.children : null}
+                        {showContent && (typeof props.children === 'function' ? props.children() : props.children)}
                     </CollapsiblePanelHoldContext.Provider>
                 </CollapsiblePanelOpenContext.Provider>
             </div>
@@ -2264,6 +2265,7 @@ export function SessionList(props: {
     isLoading: boolean
     renderHeader?: boolean
     mobileDock?: boolean
+    phonePwa?: boolean
     restoreScrollTop?: number
     /** @deprecated Prefer `toolbarExtras` so each control has its own keep rank. */
     headerActions?: React.ReactNode
@@ -2278,6 +2280,7 @@ export function SessionList(props: {
     const {
         renderHeader = true,
         mobileDock = false,
+        phonePwa = mobileDock,
         api,
         titleSuggestionAvailable = false,
         selectedSessionId,
@@ -2373,8 +2376,8 @@ export function SessionList(props: {
         workingOnly,
     }), [requestedView, query, scope, matchMode, requestedMachine, customStart, customEnd, scratchlistOnly, activeOnly, workingOnly])
     // Let the phone controls commit immediately while React renders the new results.
-    const deferredFilters = useDeferredValue(mobileDock ? requestedFilters : null)
-    const appliedFilters = (mobileDock && deferredFilters) || requestedFilters
+    const deferredFilters = useDeferredValue(phonePwa ? requestedFilters : null)
+    const appliedFilters = (phonePwa && deferredFilters) || requestedFilters
     const {
         view: listView,
         query: searchQuery,
@@ -2386,7 +2389,7 @@ export function SessionList(props: {
         workingOnly: showWorkingOnly,
     } = appliedFilters
     const listComparator = useMemo(() => createSessionComparator(listView), [listView])
-    const compareSearchTies = mobileDock ? listComparator : undefined
+    const compareSearchTies = phonePwa ? listComparator : undefined
     const {
         sessionIds: scratchlistSessionIds,
         isLoading: isScratchlistStatusLoading,
@@ -2917,14 +2920,14 @@ export function SessionList(props: {
                 topLevelSessions.filter(session => !session.globalPinned && !inProgressIds.has(session.id)),
                 // The standalone filter panel also orders equally relevant
                 // projects. The toolbar keeps the original recency order.
-                hasTextQuery && !mobileDock ? undefined : listView
+                hasTextQuery && !phonePwa ? undefined : listView
             )
             if (rowSearchScoreIndex && hasTextQuery) {
                 return rankSessionGroupsBySearchRelevance(grouped, rowSearchScoreIndex, compareSearchTies)
             }
             return grouped
         },
-        [runningSessions, topLevelSessions, rowSearchScoreIndex, hasTextQuery, listView, mobileDock, compareSearchTies]
+        [runningSessions, topLevelSessions, rowSearchScoreIndex, hasTextQuery, listView, phonePwa, compareSearchTies]
     )
     // Directory groups whose rows all floated to the pinned sections still
     // render an action-only header so copy-path / new-session-in-directory
@@ -3421,8 +3424,7 @@ export function SessionList(props: {
         )
     }
 
-    const renderDirectoryGroup = (group: SessionGroup) => {
-        const isCollapsed = isGroupCollapsed(group)
+    const renderDirectoryPreview = (group: SessionGroup, isCollapsed: boolean) => {
         const visibleGroupSessions = getVisibleGroupSessions(group)
         const hiddenSessionCount = group.sessions.length - visibleGroupSessions.length
         const currentLimit = Math.min(
@@ -3430,15 +3432,70 @@ export function SessionList(props: {
             group.sessions.length
         )
         const previousLimit = getPreviousSessionVisibleCount(currentLimit, sessionPreviewLimit)
-        const previousGroupSessions = getVisibleSessionPreview(group.sessions, {
-            selectedSessionId: folderSelectedId,
-            limit: previousLimit,
-            isUnread: rowPreviewIsUnread,
-            isRequired: rowHasWaitingMember
-        })
-        const collapseCount = visibleGroupSessions.length - previousGroupSessions.length
-        const canShowFewerSessions = previousLimit < currentLimit && collapseCount > 0
+        const collapseCount = previousLimit < currentLimit
+            ? visibleGroupSessions.length - getVisibleSessionPreview(group.sessions, {
+                selectedSessionId: folderSelectedId,
+                limit: previousLimit,
+                isUnread: rowPreviewIsUnread,
+                isRequired: rowHasWaitingMember
+            }).length
+            : 0
+        const canShowFewerSessions = collapseCount > 0
         const expandCount = Math.min(sessionPreviewLimit, hiddenSessionCount)
+        const wrapRow = (key: string, row: ReactNode) => phonePwa
+            ? <Fragment key={key}>{row}</Fragment>
+            : <CollapsiblePanel key={key} open={!isCollapsed}>{row}</CollapsiblePanel>
+        return (
+            <div className="flex flex-col" data-open={!isCollapsed || undefined}>
+                {wrapRow('before', <div className="h-1" />)}
+                {visibleGroupSessions.map((s, index) => (
+                    wrapRow(s.id, <>
+                        {shouldShowPinnedDivider(visibleGroupSessions, index) && wrapRow('divider', (
+                            <div
+                                data-testid="session-pin-divider"
+                                className="ml-2.5 mr-2 mb-1.5 mt-1 border-t border-[var(--app-border)]"
+                                aria-hidden="true"
+                            />
+                        ))}
+                        <div className="pb-0.5">
+                            {renderGroupSessionItem(s)}
+                            {renderGroupMembers(s)}
+                        </div>
+                    </>)
+                ))}
+                {group.sessions.length > sessionPreviewLimit && (hiddenSessionCount > 0 || canShowFewerSessions) && (
+                    wrapRow('preview-controls', (
+                        <div className="ml-2.5 mr-2 mt-1 mb-1.5 flex gap-1.5">
+                            {canShowFewerSessions ? (
+                                <button
+                                    type="button"
+                                    onClick={() => showFewerSessions(group)}
+                                    className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded-md border border-dashed border-[var(--app-border)] px-2 py-1 text-center text-xs text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)]"
+                                >
+                                    <SessionPreviewArrowIcon direction="up" className="h-3 w-3 shrink-0" />
+                                    {t('sessions.group.collapse', { n: collapseCount })}
+                                </button>
+                            ) : null}
+                            {hiddenSessionCount > 0 ? (
+                                <button
+                                    type="button"
+                                    onClick={() => showMoreSessions(group)}
+                                    className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded-md border border-dashed border-[var(--app-border)] px-2 py-1 text-center text-xs text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)]"
+                                >
+                                    <SessionPreviewArrowIcon direction="down" className="h-3 w-3 shrink-0" />
+                                    {t('sessions.group.expand', { n: expandCount })}
+                                </button>
+                            ) : null}
+                        </div>
+                    ))
+                )}
+                {wrapRow('after', <div className="h-0.5" />)}
+            </div>
+        )
+    }
+
+    const renderDirectoryGroup = (group: SessionGroup) => {
+        const isCollapsed = isGroupCollapsed(group)
         const projectTitle = group.codexProject?.name || projectGroupTitles.get(group.key) || group.displayName
         // With multiple machines in the unfiltered view, display a muted
         // machine label beside the project title.
@@ -3512,58 +3569,12 @@ export function SessionList(props: {
                 </ProjectGroupRow>
                 {renderQuickProjectStatus(group)}
 
-                {/* Sessions. Spacing lives inside the panels so folded rows take no room. */}
-                <div className="flex flex-col" data-open={!isCollapsed || undefined}>
+                {/* A single panel keeps folded project previews cheap on phones. */}
+                {phonePwa ? (
                     <CollapsiblePanel open={!isCollapsed}>
-                        <div className="h-1" />
+                        {() => renderDirectoryPreview(group, isCollapsed)}
                     </CollapsiblePanel>
-                    {visibleGroupSessions.map((s, index) => (
-                        <CollapsiblePanel key={s.id} open={!isCollapsed}>
-                            {shouldShowPinnedDivider(visibleGroupSessions, index) ? (
-                                <CollapsiblePanel open={!isCollapsed}>
-                                    <div
-                                        data-testid="session-pin-divider"
-                                        className="ml-2.5 mr-2 mb-1.5 mt-1 border-t border-[var(--app-border)]"
-                                        aria-hidden="true"
-                                    />
-                                </CollapsiblePanel>
-                            ) : null}
-                            <div className="pb-0.5">
-                                {renderGroupSessionItem(s)}
-                                {renderGroupMembers(s)}
-                            </div>
-                        </CollapsiblePanel>
-                    ))}
-                    {group.sessions.length > sessionPreviewLimit && (hiddenSessionCount > 0 || canShowFewerSessions) ? (
-                        <CollapsiblePanel open={!isCollapsed}>
-                            <div className="ml-2.5 mr-2 mt-1 mb-1.5 flex gap-1.5">
-                                {canShowFewerSessions ? (
-                                    <button
-                                        type="button"
-                                        onClick={() => showFewerSessions(group)}
-                                        className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded-md border border-dashed border-[var(--app-border)] px-2 py-1 text-center text-xs text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)]"
-                                    >
-                                        <SessionPreviewArrowIcon direction="up" className="h-3 w-3 shrink-0" />
-                                        {t('sessions.group.collapse', { n: collapseCount })}
-                                    </button>
-                                ) : null}
-                                {hiddenSessionCount > 0 ? (
-                                    <button
-                                        type="button"
-                                        onClick={() => showMoreSessions(group)}
-                                        className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded-md border border-dashed border-[var(--app-border)] px-2 py-1 text-center text-xs text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)]"
-                                    >
-                                        <SessionPreviewArrowIcon direction="down" className="h-3 w-3 shrink-0" />
-                                        {t('sessions.group.expand', { n: expandCount })}
-                                    </button>
-                                ) : null}
-                            </div>
-                        </CollapsiblePanel>
-                    ) : null}
-                    <CollapsiblePanel open={!isCollapsed}>
-                        <div className="h-0.5" />
-                    </CollapsiblePanel>
-                </div>
+                ) : renderDirectoryPreview(group, isCollapsed)}
             </div>
         )
     }
@@ -3760,7 +3771,7 @@ export function SessionList(props: {
     }, [])
 
     useLayoutEffect(() => {
-        if (mobileDock) return
+        if (phonePwa) return
         const hasQuery = searchQuery.length > 0
         if (prevSearchExpandedRef.current !== searchExpanded || prevHasQueryRef.current !== hasQuery) {
             prevSearchExpandedRef.current = searchExpanded
@@ -3992,7 +4003,7 @@ export function SessionList(props: {
         <div ref={sessionListRef} className="flex min-h-0 w-full flex-1 flex-col">
             {deleteTarget && <SidebarDeleteDialog key={deleteTarget.id} session={deleteTarget} api={api} onClose={() => setDeleteTarget(null)} />}
             <div className="session-list-scrollbar-offset mx-auto w-full max-w-content shrink-0">
-            {showHeaderRow && !mobileDock ? (
+            {showHeaderRow && !phonePwa ? (
                 // One toolbar row always. Never flex-wrap: wrapping burned a whole
                 // line on Quest when the icon slab did not fit beside search
                 // (tiann/hapi#2039). Secondary chrome sheds via container query
@@ -4137,7 +4148,7 @@ export function SessionList(props: {
                 </div>
             ) : null}
 
-            {!mobileDock && showMachineFilterBar ? (
+            {!phonePwa && showMachineFilterBar ? (
                 <MachineFilterBar
                     machines={machineFilterItems}
                     totalCount={allSessions.length}

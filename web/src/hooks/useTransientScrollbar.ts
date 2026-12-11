@@ -137,7 +137,7 @@ export function useTransientScrollbar(
         } else {
             show()
         }
-        updateFallbackThumb()
+        scheduleFallbackThumbUpdate()
 
         return () => {
             clearHideTimer()

@@ -8,7 +8,7 @@ export function useSessionListViewport(enabled: boolean): void {
         const viewport = window.visualViewport
         if (!viewport) return
         const root = document.documentElement
-        let resumeFrame = 0
+        let measureFrame: number | null = null
 
         const reset = () => {
             root.style.removeProperty('--session-list-keyboard-bottom')
@@ -30,28 +30,29 @@ export function useSessionListViewport(enabled: boolean): void {
             root.style.setProperty('--session-list-obscured-bottom', `${Math.max(0, window.innerHeight - bottom)}px`)
         }
 
-        const measureAfterResume = () => {
-            window.cancelAnimationFrame(resumeFrame)
-            // The keyboard can disappear in the background without a resize.
-            // Read the viewport after the foreground layout has been restored.
-            if (document.visibilityState === 'visible') {
-                resumeFrame = window.requestAnimationFrame(update)
-            }
+        const scheduleMeasure = () => {
+            if (measureFrame !== null || document.visibilityState !== 'visible') return
+            measureFrame = window.requestAnimationFrame(() => {
+                measureFrame = null
+                update()
+            })
         }
 
-        update()
-        viewport.addEventListener('resize', update)
-        viewport.addEventListener('scroll', update)
-        window.addEventListener('resize', update)
-        window.addEventListener('pageshow', measureAfterResume)
-        document.addEventListener('visibilitychange', measureAfterResume)
+        // Let CSS size the initial route, then measure once per frame. The
+        // keyboard can disappear in the background without a resize event.
+        scheduleMeasure()
+        viewport.addEventListener('resize', scheduleMeasure)
+        viewport.addEventListener('scroll', scheduleMeasure)
+        window.addEventListener('resize', scheduleMeasure)
+        window.addEventListener('pageshow', scheduleMeasure)
+        document.addEventListener('visibilitychange', scheduleMeasure)
         return () => {
-            viewport.removeEventListener('resize', update)
-            viewport.removeEventListener('scroll', update)
-            window.removeEventListener('resize', update)
-            window.removeEventListener('pageshow', measureAfterResume)
-            document.removeEventListener('visibilitychange', measureAfterResume)
-            window.cancelAnimationFrame(resumeFrame)
+            viewport.removeEventListener('resize', scheduleMeasure)
+            viewport.removeEventListener('scroll', scheduleMeasure)
+            window.removeEventListener('resize', scheduleMeasure)
+            window.removeEventListener('pageshow', scheduleMeasure)
+            document.removeEventListener('visibilitychange', scheduleMeasure)
+            if (measureFrame !== null) window.cancelAnimationFrame(measureFrame)
             reset()
         }
     }, [enabled])
