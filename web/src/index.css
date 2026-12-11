@@ -994,6 +994,7 @@ html:has(.session-list-pwa) #root {
     --session-list-blur-clearance: min(44px, calc(var(--session-list-safe-top) * 2));
     --session-list-top-edge: var(--route-safe-area-top, max(12px, calc(var(--session-list-safe-top) + var(--session-list-blur-clearance))));
     padding-top: var(--session-list-top-edge);
+    touch-action: manipulation;
 }
 
 /* WebKit samples fixed edges to choose the status bar's solid background. */
@@ -1188,6 +1189,7 @@ html:has(.session-list-pwa) #root {
     font-weight: 550;
     line-height: 1.25;
     overflow-wrap: anywhere;
+    touch-action: manipulation;
 }
 
 .session-dock-filter-tabs .session-dock-filter-chip,

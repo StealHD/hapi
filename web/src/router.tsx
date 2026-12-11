@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { NativeAppPromoButton } from '@/components/NativeAppPromo'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -175,6 +175,7 @@ function SettingsIcon(props: { className?: string }) {
 }
 
 const QuickProjectSessionContext = createContext<ReturnType<typeof useQuickProjectSession> | null>(null)
+const EMPTY_SESSION_LIST: ReturnType<typeof useSessions>['sessions'] = []
 
 function SessionsPage() {
     const { api, baseUrl, titleSuggestionAvailable = false } = useAppContext()
@@ -241,7 +242,11 @@ function SessionsPage() {
     const isSessionsIndex = pathname === '/sessions' || pathname === '/sessions/'
     const phoneLayout = usePhoneLayout()
     const standalone = useStandaloneDisplayMode()
-    const mobileDock = isSessionsIndex && phoneLayout && standalone && !isTelegramApp()
+    const phonePwa = phoneLayout && standalone && !isTelegramApp()
+    const mobileDock = isSessionsIndex && phonePwa
+    // On return from Browse, paint the dock before restoring a large cached list.
+    const showPwaRows = useDeferredValue(mobileDock, false)
+    const restoringPwaList = mobileDock && !showPwaRows
     useSessionListViewport(mobileDock)
     const listScroll = useElementScrollRestoration({ id: 'session-list', getKey: getScrollRestorationKey })
     const sidebarSearch = useLocation({ select: location => location.search })
@@ -355,8 +360,9 @@ function SessionsPage() {
                         </div>
                     ) : null}
                     <SessionList
-                        key={initializedHub === baseUrl ? 'last-seen-ready' : 'last-seen-pending'}
-                        sessions={sessions}
+                        // PWA rows already observe read-state updates. Keep their first mount on return from Browse.
+                        key={phonePwa ? baseUrl : initializedHub === baseUrl ? 'last-seen-ready' : 'last-seen-pending'}
+                        sessions={restoringPwaList ? EMPTY_SESSION_LIST : sessions}
                         selectedSessionId={selectedSessionId}
                         onSelect={handleSelectSession}
                         onNewSession={() => navigate({
@@ -370,12 +376,12 @@ function SessionsPage() {
                         quickProjectPending={quickProjectSession.pending}
                         onBrowse={canBrowse ? () => navigate({ to: '/browse' }) : undefined}
                         onRefresh={handleRefresh}
-                        isLoading={isLoading}
+                        isLoading={isLoading || restoringPwaList}
                         // Keep ranks: new 4, sort and filter 5, settings 6,
                         // mark-all 7, browse 8. Higher sheds into More first (#2039).
                         renderHeader
                         mobileDock={mobileDock}
-                        restoreScrollTop={mobileDock && !machinesLoading && initializedHub === baseUrl ? listScroll?.scrollY : undefined}
+                        restoreScrollTop={mobileDock && !restoringPwaList && !machinesLoading && initializedHub === baseUrl ? listScroll?.scrollY : undefined}
                         toolbarExtras={[
                             ...(canBrowse ? [{
                                 id: 'browse',
@@ -1447,6 +1453,7 @@ function BrowsePage() {
                     <button
                         type="button"
                         onClick={goBack}
+                        aria-label={t('common.back')}
                         className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
                     >
                         <BackIcon />

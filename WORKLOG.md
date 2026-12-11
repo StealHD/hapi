@@ -244,10 +244,32 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   "result": "手机 PWA 在列表空白处轻点即可收起搜索与筛选。搜索范围、筛选类别和更多选项加入短过渡，搜索和筛选即时生效。",
   "status": "completed",
   "task_id": "2026-12-10-hapi-pwa-search-panel-interactions",
+  "unresolved": [],
   "validation": [
     "Web 类型检查、生产构建、320 项会话列表测试和 Chromium、WebKit 共 26 项浏览器测试通过。",
     "固定 Wi-Fi 预览 0a566138e981bfbe 验证了空白轻点、搜索条件保留和分组切换动效。",
     "2026-12-11 用包含上下安全区和前台恢复修复的生产构建复测，Web 类型检查、320 项相关测试和 Chromium、WebKit 共 28 项回归通过。触屏验收确认点空白收起后保留搜索条件，分组切换过渡为 180 ms，减少动态效果时为 0 ms。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-11",
+  "result": "手机 PWA 的搜索面板开关与会话列表分别更新，筛选按钮先反馈选择，上方页面留白支持轻点收起。从浏览返回时先显示底栏，再恢复已筛选的列表和滚动位置。",
+  "status": "completed",
+  "task_id": "2026-12-11-hapi-pwa-dock-responsiveness",
+  "unresolved": [
+    "iPhone 主屏幕 PWA 的触控体验待真机确认。"
+  ],
+  "validation": [
+    "Web 生产构建、类型检查和 324 项相关测试通过。",
+    "Chromium 和 WebKit 共 30 项回归通过。新增 1140 条模拟会话的用例验证先反馈筛选、浏览返回后保留选择和滚动、轻点上方留白收起。旧 1.2.4 构建在两种浏览器均复现顶部留白点击无效。",
+    "回放 1136 条会话并降低浏览器 CPU 速度，验证筛选反馈、浏览返回和连续点击。",
+    "固定 Wi-Fi 预览更新到 b1097824334df122，按浏览返回流程验证筛选保留和顶部留白收起。"
   ]
 }
 ```

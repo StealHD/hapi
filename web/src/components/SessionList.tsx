@@ -2,7 +2,7 @@ import { accountStorage } from '@/lib/accountStorage'
 import { DeviceProjectList } from './DeviceProjectList'
 import { getQuickProjectKey, type QuickProjectAttempt, type QuickProjectTarget } from '@/hooks/useQuickProjectSession'
 import { isLiveLifecycleState } from '@hapi/protocol/sessionLifecycle'
-import { createContext, Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { createContext, Fragment, memo, useCallback, useContext, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { SessionListActionButton } from './SessionListActionButton'
 import * as Popover from '@radix-ui/react-popover'
 import { SessionListScrollAnchor } from './SessionListScrollAnchor'
@@ -21,7 +21,7 @@ import { useLongPress } from '@/hooks/useLongPress'
 import { useLowRateAnimation } from '@/hooks/useLowRateAnimation'
 import { usePlatform } from '@/hooks/usePlatform'
 import { sessionArchiveMutationKey, sessionPinMutationKey, useSessionActions } from '@/hooks/mutations/useSessionActions'
-import { useIsMutating } from '@tanstack/react-query'
+import { useMutationState } from '@tanstack/react-query'
 import { SessionActionMenu } from '@/components/SessionActionMenu'
 import { SessionExportDialog } from '@/components/SessionExportDialog'
 import { RenameSessionDialog } from '@/components/RenameSessionDialog'
@@ -1486,6 +1486,8 @@ type SessionItemProps = {
     api: ApiClient | null
     features: FeaturesResponse | null
     prNowMs: number
+    quickArchivePending: boolean
+    quickUnpinPending: boolean
     titleSuggestionAvailable?: boolean
     selected?: boolean
     showDetailedStatus?: boolean
@@ -1598,6 +1600,8 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
         api,
         features,
         prNowMs,
+        quickArchivePending,
+        quickUnpinPending,
         titleSuggestionAvailable = false,
         selected = false,
         showDetailedStatus = false,
@@ -1706,11 +1710,6 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
         }
     }
 
-    const quickUnpinPending = useIsMutating({
-        mutationKey: sessionPinMutationKey(s.id),
-        exact: true,
-        predicate: (mutation) => mutation.state.variables === 'none',
-    }) > 0
     const isPinned = Boolean(s.pinned || s.globalPinned)
     // The row can lose its pinned flags before the unpin request settles;
     // keep the spinner until it does.
@@ -1764,10 +1763,8 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
     // Hover archive: an idle session archives in one click with a Reopen toast;
     // one that is replying, waiting on approval or running background work
     // still goes through the confirmation, since archiving stops its agent.
-    // Read from the shared mutation cache, not row state: the row remounts when
-    // an archived session moves between sections (e.g. out of Active), and the
-    // spinner must survive that until the request settles.
-    const quickArchivePending = useIsMutating({ mutationKey: sessionArchiveMutationKey(s.id), exact: true }) > 0
+    // Pending state comes from the list's mutation cache subscription so the
+    // spinner follows a session when it moves to a different section.
     const archiveNeedsConfirmation = s.thinking || s.pendingRequestsCount > 0 || (s.backgroundTaskCount ?? 0) > 0
     // The row can turn inactive before the archive request settles (the hub
     // still confirms cleanup); keep the spinner until it does.
@@ -2174,6 +2171,86 @@ function PullRefreshIcon(props: { rotation: number }) {
     )
 }
 
+function SessionListDock(props: {
+    searchOptions: Pick<React.ComponentProps<typeof SessionListSearch>, 'value' | 'onChange' | 'searchMode' | 'onSearchModeChange' | 'searchMatchMode' | 'onSearchMatchModeChange'>
+    viewOptions: SessionListViewOptions
+    matchingCount?: number
+    markAllReadLabel?: string
+    onMarkAllRead: () => void
+    onNewSession?: () => void
+    children: ReactNode
+}) {
+    const { t } = useTranslation()
+    const [open, setOpen] = useState(false)
+    const panelId = useId()
+    const frameRef = useRef<HTMLDivElement>(null)
+    const triggerRef = useRef<HTMLButtonElement>(null)
+    const close = useCallback(() => {
+        setOpen(false)
+        triggerRef.current?.focus({ preventScroll: true })
+    }, [])
+
+    useLayoutEffect(() => {
+        if (!open) return
+        const frame = frameRef.current
+        const page = frame?.closest('.session-list-pwa') ?? frame?.parentElement
+        if (!page) return
+        const dismissOnBlankClick = (event: Event) => {
+            const target = event.target
+            if (event.defaultPrevented || !(target instanceof Element)) return
+            if (target.closest('.session-dock, .session-dock-search-panel, button, a[href], [role="button"], [role="link"], input, select, textarea, [contenteditable]')) return
+            close()
+        }
+        page.addEventListener('click', dismissOnBlankClick)
+        return () => page.removeEventListener('click', dismissOnBlankClick)
+    }, [open, close])
+
+    return (
+        <div className="session-dock-frame" ref={frameRef}>
+            {open && (
+                <SessionListDockSearchPanel
+                    {...props.viewOptions}
+                    id={panelId}
+                    onClose={close}
+                    search={<SessionListSearch {...props.searchOptions} dock expanded onExpandedChange={close} />}
+                    matchingCount={props.matchingCount}
+                    markAllReadLabel={props.markAllReadLabel}
+                    onMarkAllRead={() => {
+                        close()
+                        props.onMarkAllRead()
+                    }}
+                />
+            )}
+            <div className="session-dock" role="group" aria-label={t('sessions.dock.label')}>
+                <SessionListActionButton
+                    ref={triggerRef}
+                    dock
+                    label={t('sessions.dock.searchAndFilter')}
+                    icon={<SearchIcon className="h-5 w-5" />}
+                    active={open || Boolean(normalizeSearch(props.searchOptions.value)) || isCustomizedView(props.viewOptions)}
+                    aria-expanded={open}
+                    aria-controls={open ? panelId : undefined}
+                    onClick={() => open ? close() : setOpen(true)}
+                    onKeyDown={event => {
+                        if (open && event.key === 'Escape') close()
+                    }}
+                    data-testid="session-list-view-button"
+                />
+                {props.onNewSession && (
+                    <SessionListActionButton
+                        dock primary
+                        label={t('sessions.dock.new')}
+                        title={t('newSession.quick.createProject')}
+                        icon={<PlusIcon className="h-5 w-5" />}
+                        onClick={props.onNewSession}
+                    />
+                )}
+                {props.children}
+            </div>
+        </div>
+    )
+}
+
 export function SessionList(props: {
     sessions: SessionSummary[]
     onSelect: (sessionId: string, targetMessageId?: string, targetMessageQuery?: string, pendingRequestId?: string) => void
@@ -2209,6 +2286,30 @@ export function SessionList(props: {
         onNewSessionInDirectory
     } = props
     const [deleteTarget, setDeleteTarget] = useState<SessionSummary | null>(null)
+    const archiveAction = sessionArchiveMutationKey(null)[0]
+    const pinAction = sessionPinMutationKey(null)[0]
+    // One subscription covers the list. Each row would otherwise scan the
+    // mutation cache as hundreds of other rows initialize their actions.
+    const pendingRowActions = useMutationState({
+        filters: {
+            status: 'pending',
+            predicate: ({ options: { mutationKey }, state }) =>
+                mutationKey?.length === 2 && (mutationKey[0] === archiveAction
+                    || (mutationKey[0] === pinAction && state.variables === 'none')),
+        },
+        select: ({ options }) => options.mutationKey,
+    })
+    const { archiving, unpinning } = useMemo(() => {
+        const archiving = new Set<string>()
+        const unpinning = new Set<string>()
+        for (const key of pendingRowActions) {
+            const id = key?.[1]
+            if (typeof id !== 'string') continue
+            const targets = key?.[0] === archiveAction ? archiving : unpinning
+            targets.add(id)
+        }
+        return { archiving, unpinning }
+    }, [pendingRowActions, archiveAction])
     const { features } = useFeatures(api)
     const githubPrAwarenessEnabled = Boolean(features?.githubPrAwareness.enabled)
     const hasJobs = useMemo(() => props.sessions.some(hasRunningAttachedJob), [props.sessions])
@@ -2225,24 +2326,16 @@ export function SessionList(props: {
         || Object.values(machinesById).some(machine => Boolean(machine.metadata?.codexProjects?.projects.length)), [props.sessions, machinesById])
     const hasCodexWorktrees = useMemo(() => props.sessions.some(isCodexWorktreeSession), [props.sessions])
     const { view: preferences, setView: setListView } = useSessionListView(hasDesktop)
-    const listView = useMemo(() => effectiveSessionListView(preferences, hasDesktop), [preferences, hasDesktop])
-    const listComparator = useMemo(() => createSessionComparator(listView), [listView])
-    const compareSearchTies = mobileDock ? listComparator : undefined
+    const requestedView = useMemo(() => effectiveSessionListView(preferences, hasDesktop), [preferences, hasDesktop])
     const lastSeenVersion = useSessionLastSeenVersion()
 
     // Date, scratchlist, active, and working are transient; unread uses the
     // upstream view store. showActiveOnly is deliberately independent of
     // the saved Show choice (listView.status) so it can be used for a
     // temporary scan (#2002).
-    const [showScratchlistOnly, setShowScratchlistOnly] = useState(false)
-    const [showActiveOnly, setShowActiveOnly] = useState(false)
-    const [showWorkingOnly, setShowWorkingOnly] = useState(false)
-    const {
-        sessionIds: scratchlistSessionIds,
-        isLoading: isScratchlistStatusLoading,
-        error: scratchlistStatusError,
-        refetch: refetchScratchlistSessionIds
-    } = useScratchlistSessionIds(api, showScratchlistOnly)
+    const [scratchlistOnly, setShowScratchlistOnly] = useState(false)
+    const [activeOnly, setShowActiveOnly] = useState(false)
+    const [workingOnly, setShowWorkingOnly] = useState(false)
     const isSessionUnread = useCallback(
         (session: SessionSummary) => sessionIsUnread(session, {
             lastSeenAt: getSessionLastSeenAt(session.id),
@@ -2256,34 +2349,50 @@ export function SessionList(props: {
     const { pinInProgressMode } = usePinInProgressSessions()
     // List sort/filter lives in SessionListView (#2263); jobs mode is #1404.
     const effectivePinInProgressMode: PinInProgressMode = pinInProgressMode
-    const { machineFilter, setMachineFilter } = useSessionListMachineFilter()
+    const { machineFilter: requestedMachine, setMachineFilter } = useSessionListMachineFilter()
     const showDetailedStatus = sessionListStatusMode === 'detailed'
-    const [searchQuery, setSearchQuery] = useState('')
-    const [searchMode, setSearchMode] = useState<'metadata' | 'content'>('metadata')
-    const [searchMatchMode, setSearchMatchMode] = useState<SessionSearchMode>('default')
+    const [query, setSearchQuery] = useState('')
+    const [scope, setSearchMode] = useState<'metadata' | 'content'>('metadata')
+    const [matchMode, setSearchMatchMode] = useState<SessionSearchMode>('default')
     const [contentSearchResponse, setContentSearchResponse] = useState<SessionContentSearchResponse | null>(null)
     const [contentSearchLoading, setContentSearchLoading] = useState(false)
     const [contentSearchError, setContentSearchError] = useState(false)
     const [searchExpanded, setSearchExpanded] = useState(false)
-    const [dockSearchOpen, setDockSearchOpen] = useState(false)
-    const dockSearchId = useId()
-    const dockSearchButtonRef = useRef<HTMLButtonElement>(null)
-    useEffect(() => {
-        if (!mobileDock) setDockSearchOpen(false)
-    }, [mobileDock])
-
-    const closeDockSearch = () => {
-        setDockSearchOpen(false)
-        dockSearchButtonRef.current?.focus({ preventScroll: true })
-    }
-    const handleDockSearchBackgroundClick = (event: MouseEvent<HTMLDivElement>) => {
-        const target = event.target
-        if (event.defaultPrevented || !(target instanceof Element) || !event.currentTarget.contains(target)) return
-        if (target.closest('button, a[href], [role="button"], [role="link"]')) return
-        closeDockSearch()
-    }
     const [customStart, setCustomStart] = useState('')
     const [customEnd, setCustomEnd] = useState('')
+    const requestedFilters = useMemo(() => ({
+        view: requestedView,
+        query,
+        scope,
+        matchMode,
+        machine: requestedMachine,
+        start: customStart,
+        end: customEnd,
+        scratchlistOnly,
+        activeOnly,
+        workingOnly,
+    }), [requestedView, query, scope, matchMode, requestedMachine, customStart, customEnd, scratchlistOnly, activeOnly, workingOnly])
+    // Let the phone controls commit immediately while React renders the new results.
+    const deferredFilters = useDeferredValue(mobileDock ? requestedFilters : null)
+    const appliedFilters = (mobileDock && deferredFilters) || requestedFilters
+    const {
+        view: listView,
+        query: searchQuery,
+        scope: searchMode,
+        matchMode: searchMatchMode,
+        machine: machineFilter,
+        scratchlistOnly: showScratchlistOnly,
+        activeOnly: showActiveOnly,
+        workingOnly: showWorkingOnly,
+    } = appliedFilters
+    const listComparator = useMemo(() => createSessionComparator(listView), [listView])
+    const compareSearchTies = mobileDock ? listComparator : undefined
+    const {
+        sessionIds: scratchlistSessionIds,
+        isLoading: isScratchlistStatusLoading,
+        error: scratchlistStatusError,
+        refetch: refetchScratchlistSessionIds
+    } = useScratchlistSessionIds(api, showScratchlistOnly)
     const [markAllReadOpen, setMarkAllReadOpen] = useState(false)
     const quickUnpinFocusRef = useRef<QuickUnpinFocusTarget | null>(null)
     // Actions-box width is the real icon budget (#2039). Measuring the full
@@ -2430,7 +2539,7 @@ export function SessionList(props: {
         publishActions(node.clientWidth || node.getBoundingClientRect().width)
     }, [syncSearchChromeObservers])
     const normalizedQuery = normalizeSearch(searchQuery)
-    const timeRange = getSessionTimeRange(customStart, customEnd)
+    const timeRange = getSessionTimeRange(appliedFilters.start, appliedFilters.end)
     const isSearchFiltering = normalizedQuery.length > 0 || timeRange !== null
     const ephemeralFilter = isSearchFiltering || showScratchlistOnly || showActiveOnly || showWorkingOnly
     const isFiltering = ephemeralFilter || listView.unreadOnly
@@ -2596,10 +2705,9 @@ export function SessionList(props: {
             : null
     // A persisted filter whose machine no longer has sessions falls back to
     // "All"; with at most one machine the bar is hidden and never filters.
-    const activeMachineFilter = showMachineFilterBar && machineFilter !== null
-        && machineFilterItems.some(item => item.id === machineFilter)
-        ? machineFilter
-        : null
+    const resolveMachineFilter = (filter: string | null) =>
+        showMachineFilterBar && machineFilterItems.some(item => item.id === filter) ? filter : null
+    const activeMachineFilter = resolveMachineFilter(machineFilter)
 
     const contentSearchCandidateSessions = useMemo(() => {
         let filtered = allSessions.filter(session => sessionMatchesTimeRange(session, timeRange, selectedSessionId))
@@ -3079,6 +3187,8 @@ export function SessionList(props: {
                                         <SessionItem
                                             onRequestDelete={setDeleteTarget}
                                             session={s}
+                                            quickArchivePending={archiving.has(s.id)}
+                                            quickUnpinPending={unpinning.has(s.id)}
                                             onSelect={props.onSelect}
                                             showPath={false}
                                             api={api}
@@ -3246,6 +3356,8 @@ export function SessionList(props: {
         <SessionItem
             onRequestDelete={setDeleteTarget}
             session={s}
+            quickArchivePending={archiving.has(s.id)}
+            quickUnpinPending={unpinning.has(s.id)}
             onSelect={props.onSelect}
             showPath={false}
             api={api}
@@ -3822,11 +3934,11 @@ export function SessionList(props: {
     }, [])
 
     const searchOptions = {
-        value: searchQuery,
+        value: query,
         onChange: setSearchQuery,
-        searchMode,
+        searchMode: scope,
         onSearchModeChange: setSearchMode,
-        searchMatchMode,
+        searchMatchMode: matchMode,
         onSearchMatchModeChange: setSearchMatchMode
     }
     const searchControl = (
@@ -3842,7 +3954,7 @@ export function SessionList(props: {
     const viewOptions: SessionListViewOptions = {
         hasDesktop,
         hasCodexWorktrees,
-        view: listView,
+        view: requestedView,
         onChange: setListView,
         onReset: () => {
             setListView(hasDesktop ? { ...DEFAULT_SESSION_LIST_VIEW, sort: 'codex' } : DEFAULT_SESSION_LIST_VIEW)
@@ -3853,11 +3965,11 @@ export function SessionList(props: {
             setCustomEnd('')
             setMachineFilter(null)
         },
-        scratchlistOnly: showScratchlistOnly,
+        scratchlistOnly,
         onScratchlistChange: setShowScratchlistOnly,
-        activeOnly: showActiveOnly,
+        activeOnly,
         onActiveChange: setShowActiveOnly,
-        workingOnly: showWorkingOnly,
+        workingOnly,
         onWorkingChange: setShowWorkingOnly,
         customStart,
         customEnd,
@@ -3867,12 +3979,12 @@ export function SessionList(props: {
             setCustomEnd(end)
         },
         machines: showMachineFilterBar ? machineFilterItems : undefined,
-        machineFilter: activeMachineFilter,
+        machineFilter: resolveMachineFilter(requestedMachine),
         onMachineChange: setMachineFilter,
         totalCount: allSessions.length
     }
     const viewControl = <SessionListViewMenu {...viewOptions} datePickerCenterRef={sessionListRef} />
-    const resultsPending = props.isLoading
+    const resultsPending = props.isLoading || appliedFilters !== requestedFilters
         || (showScratchlistOnly && (isScratchlistStatusLoading || scratchlistStatusError))
         || (contentSearchActive && (contentSearchLoading || contentSearchError || !contentSearchResponse))
 
@@ -4037,10 +4149,7 @@ export function SessionList(props: {
             ) : null}
             </div>
 
-            <div
-                className="relative flex min-h-0 flex-1 flex-col"
-                onClick={mobileDock && dockSearchOpen ? handleDockSearchBackgroundClick : undefined}
-            >
+            <div className="relative flex min-h-0 flex-1 flex-col">
             {isRefreshing || pullState !== 'idle' || props.isLoading ? (
                 <div
                     role="status"
@@ -4175,6 +4284,8 @@ export function SessionList(props: {
                                         <SessionItem
                                             onRequestDelete={setDeleteTarget}
                                             session={s}
+                                            quickArchivePending={archiving.has(s.id)}
+                                            quickUnpinPending={unpinning.has(s.id)}
                                             onSelect={props.onSelect}
                                             showPath={false}
                                             api={api}
@@ -4220,49 +4331,17 @@ export function SessionList(props: {
             </div>
             </div>
             {mobileDock && (
-                <div className="session-dock-frame">
-                    {dockSearchOpen && (
-                        <SessionListDockSearchPanel
-                            {...viewOptions}
-                            id={dockSearchId}
-                            onClose={closeDockSearch}
-                            search={<SessionListSearch {...searchOptions} dock expanded onExpandedChange={closeDockSearch} />}
-                            matchingCount={resultsPending ? undefined : machineFilteredSessions.length}
-                            markAllReadLabel={unreadSessionCount > 0 ? t('sessions.markAllRead.button', { count: unreadSessionCount }) : undefined}
-                            onMarkAllRead={() => {
-                                closeDockSearch()
-                                setMarkAllReadOpen(true)
-                            }}
-                        />
-                    )}
-                    <div className="session-dock" role="group" aria-label={t('sessions.dock.label')}>
-                        <SessionListActionButton
-                            ref={dockSearchButtonRef}
-                            dock
-                            label={t('sessions.dock.searchAndFilter')}
-                            icon={<SearchIcon className="h-5 w-5" />}
-                            active={dockSearchOpen || Boolean(normalizedQuery) || isCustomizedView(viewOptions)}
-                            aria-expanded={dockSearchOpen}
-                            aria-controls={dockSearchOpen ? dockSearchId : undefined}
-                            onClick={() => dockSearchOpen ? closeDockSearch() : setDockSearchOpen(true)}
-                            onKeyDown={event => {
-                                if (dockSearchOpen && event.key === 'Escape') closeDockSearch()
-                            }}
-                            data-testid="session-list-view-button"
-                        />
-                        {renderHeader && (
-                            <SessionListActionButton
-                                dock primary
-                                label={t('sessions.dock.new')}
-                                title={t('newSession.quick.createProject')}
-                                icon={<PlusIcon className="h-5 w-5" />}
-                                onClick={props.onNewSession}
-                            />
-                        )}
-                        {props.toolbarExtras?.map(extra => <Fragment key={extra.id}>{extra.node}</Fragment>)}
-                        {props.headerActions}
-                    </div>
-                </div>
+                <SessionListDock
+                    searchOptions={searchOptions}
+                    viewOptions={viewOptions}
+                    matchingCount={resultsPending ? undefined : machineFilteredSessions.length}
+                    markAllReadLabel={unreadSessionCount > 0 ? t('sessions.markAllRead.button', { count: unreadSessionCount }) : undefined}
+                    onMarkAllRead={() => setMarkAllReadOpen(true)}
+                    onNewSession={renderHeader ? props.onNewSession : undefined}
+                >
+                    {props.toolbarExtras?.map(extra => <Fragment key={extra.id}>{extra.node}</Fragment>)}
+                    {props.headerActions}
+                </SessionListDock>
             )}
             <ConfirmDialog
                 isOpen={markAllReadOpen}

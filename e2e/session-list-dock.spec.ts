@@ -14,6 +14,7 @@ async function openList(page: Page, options: {
     roots?: boolean
     empty?: boolean
     multipleMachines?: boolean
+    archivedPerProject?: number
     displayMode?: 'browser' | 'ios' | 'standalone'
 } = {}) {
     const now = Date.now()
@@ -28,6 +29,19 @@ async function openList(page: Page, options: {
         metadataVersion: 1, agentState: null, agentStateVersion: 1, pendingRequests: [], pendingRequestsCount: 0,
         pendingRequestKinds: [], todoProgress: null,
     }))
+    const archivedPerProject = options.archivedPerProject ?? 0
+    if (archivedPerProject > 0) {
+        sessions.push(...sessions.flatMap((session, project) =>
+            Array.from({ length: archivedPerProject }, (_, index) => {
+                const id = `archive-${project}-${index}`
+                const at = now - (projects.length + index) * 3_600_000
+                return {
+                    ...session, id, active: false, createdAt: at, updatedAt: at,
+                    metadata: { ...session.metadata, name: `归档会话 ${project}-${index}`, agentSessionId: id },
+                }
+            })
+        ))
+    }
     const mac = {
         id: 'mac', active: true,
         metadata: {
@@ -379,6 +393,59 @@ test('settings restores scroll and the dock belongs only to the list', async ({ 
     await expect(page).toHaveURL(/\/sessions\/chat-0$/)
     await expect(dock(page)).toHaveCount(0)
     await expect(page.getByRole('textbox', { name: /输入想让智能体/ })).toBeInViewport()
+})
+
+test('keeps PWA search responsive with a large list after returning from Browse', async ({ page }) => {
+    const archivedPerProject = 75
+    await openList(page, { archivedPerProject })
+    await page.addStyleTag({ content: 'html { --route-safe-area-top: 92px !important; }' })
+    const trigger = findButton(page)
+    const panel = findPanel(page)
+    const scroller = page.locator('[data-scroll-restoration-id="session-list"]')
+    const rows = scroller.locator('.session-list-item')
+    const browse = dock(page).getByRole('button', { name: '浏览', exact: true })
+    const archived = panel.getByRole('button', { name: '归档', exact: true })
+    const dismissInTopBlank = async () => {
+        // Below the simulated status bar, just above the scrollable list.
+        const bounds = (await scroller.boundingBox())!
+        await page.touchscreen.tap(bounds.x + bounds.width / 2, bounds.y - 24)
+        await expect(panel).toHaveCount(0)
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    }
+
+    await trigger.tap()
+    await expect(panel.getByRole('searchbox')).toBeVisible()
+    await dismissInTopBlank()
+    await trigger.tap()
+    const initialRows = await rows.count()
+    await archived.evaluate(button => {
+        const observer = new MutationObserver(() => {
+            if (button.getAttribute('aria-pressed') !== 'true') return
+            observer.disconnect()
+            button.setAttribute('data-test-rows-at-selection', String(document.querySelectorAll('.session-list-item').length))
+        })
+        observer.observe(button, { attributes: true, attributeFilter: ['aria-pressed'] })
+    })
+    await archived.tap()
+    await expect(archived).toHaveAttribute('data-test-rows-at-selection', String(initialRows))
+    await expect(panel.getByText(`匹配 ${projects.length * (archivedPerProject + 1) - 2} 条会话`)).toBeVisible()
+    await expect(rows.first()).toBeVisible()
+
+    const scrollTop = await scroller.evaluate(async element => {
+        // Scroll after the filter's project expand animations settle.
+        await Promise.allSettled(element.getAnimations({ subtree: true }).map(animation => animation.finished))
+        element.scrollTop = 340
+        await new Promise(resolve => requestAnimationFrame(resolve))
+        return element.scrollTop
+    })
+    await browse.tap()
+    await expect(page).toHaveURL(/\/browse$/)
+    await page.getByRole('button', { name: '返回', exact: true }).tap()
+    await expect(page).toHaveURL(/\/sessions$/)
+    await expect.poll(() => scroller.evaluate(element => element.scrollTop)).toBe(scrollTop)
+    await trigger.tap()
+    await expect(archived).toHaveAttribute('aria-pressed', 'true')
+    await dismissInTopBlank()
 })
 
 test('an empty list with no authorized roots still offers project creation and settings', async ({ page }) => {
