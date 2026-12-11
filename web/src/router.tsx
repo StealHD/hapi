@@ -24,7 +24,7 @@ import {
 } from '@/lib/sessionNavigation'
 import { App } from '@/App'
 import { SessionChat } from '@/components/SessionChat'
-import { SessionListActionButton } from '@/components/SessionListActionButton'
+import { SessionListNavigationButton } from '@/components/SessionListActionButton'
 import { usePhoneLayout } from '@/hooks/useNarrowViewport'
 import { useStandaloneDisplayMode } from '@/hooks/useStandaloneDisplayMode'
 import { useSessionListViewport } from '@/hooks/useSessionListViewport'
@@ -383,14 +383,14 @@ function SessionsPage({ phonePwa, isSessionsIndex }: { phonePwa: boolean; isSess
         ...(canBrowse ? [{
             id: 'browse',
             keep: 8,
-            node: <SessionListActionButton dock={phoneList} onClick={openBrowse}
+            node: <SessionListNavigationButton dock={phoneList} onNavigate={openBrowse}
                 className="p-1.5 rounded-full text-[var(--app-hint)] hover:text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)] transition-colors"
                 label={t('browse.nav')} icon={<FolderOpenIcon className="h-5 w-5" />} />,
         }] : []),
         {
             id: 'settings',
             keep: 6,
-            node: <SessionListActionButton dock={phoneList} onClick={() => navigate({ to: '/settings' })}
+            node: <SessionListNavigationButton dock={phoneList} onNavigate={() => navigate({ to: '/settings' })}
                 className="p-1.5 rounded-full text-[var(--app-hint)] hover:text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)] transition-colors"
                 label={t('settings.title')} icon={<SettingsIcon className="h-5 w-5" />} />,
         },

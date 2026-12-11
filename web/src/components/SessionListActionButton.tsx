@@ -1,4 +1,4 @@
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { createContext, forwardRef, useContext, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
 type ActionButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
     dock?: boolean
@@ -31,3 +31,10 @@ export const SessionListActionButton = forwardRef<HTMLButtonElement, ActionButto
         )
     }
 )
+
+export const SessionListNavigationContext = createContext((navigate: () => void) => navigate())
+
+export function SessionListNavigationButton({ onNavigate, ...props }: Omit<ActionButtonProps, 'onClick'> & { onNavigate: () => void }) {
+    const leaveList = useContext(SessionListNavigationContext)
+    return <SessionListActionButton {...props} onClick={() => leaveList(onNavigate)} />
+}

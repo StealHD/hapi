@@ -4,7 +4,7 @@ import { DeviceProjectList } from './DeviceProjectList'
 import { getQuickProjectKey, type QuickProjectAttempt, type QuickProjectTarget } from '@/hooks/useQuickProjectSession'
 import { isLiveLifecycleState } from '@hapi/protocol/sessionLifecycle'
 import { createContext, Fragment, memo, useCallback, useContext, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { SessionListActionButton } from './SessionListActionButton'
+import { SessionListActionButton, SessionListNavigationButton, SessionListNavigationContext } from './SessionListActionButton'
 import * as Popover from '@radix-ui/react-popover'
 import { SessionListScrollAnchor } from './SessionListScrollAnchor'
 import type { SessionContentSearchResponse, SessionSummary } from '@/types/api'
@@ -2188,6 +2188,38 @@ function SessionListDock(props: {
     const panelId = useId()
     const frameRef = useRef<HTMLDivElement>(null)
     const triggerRef = useRef<HTMLButtonElement>(null)
+    const pendingNavigation = useRef<(() => void) | null>(null)
+    const leaveList = useCallback((navigate: () => void) => {
+        if (pendingNavigation.current) return
+        if (!open) {
+            navigate()
+            return
+        }
+        pendingNavigation.current = navigate
+        setOpen(false)
+    }, [open])
+
+    useLayoutEffect(() => {
+        if (parked) {
+            pendingNavigation.current = null
+            return
+        }
+        const navigate = pendingNavigation.current
+        if (open || !navigate) return
+        // WebKit snapshots the outgoing list at pushState. Allow a closed-panel
+        // frame to paint before it captures the image used by a native back swipe.
+        let frame = requestAnimationFrame(() => {
+            frame = requestAnimationFrame(() => {
+                pendingNavigation.current = null
+                navigate()
+            })
+        })
+        return () => {
+            cancelAnimationFrame(frame)
+            pendingNavigation.current = null
+        }
+    }, [open, parked])
+
     const close = useCallback(() => {
         setOpen(false)
         triggerRef.current?.focus({ preventScroll: true })
@@ -2247,16 +2279,18 @@ function SessionListDock(props: {
                     }}
                     data-testid="session-list-view-button"
                 />
-                {props.onNewSession && (
-                    <SessionListActionButton
-                        dock primary
-                        label={t('sessions.dock.new')}
-                        title={t('newSession.quick.createProject')}
-                        icon={<PlusIcon className="h-5 w-5" />}
-                        onClick={props.onNewSession}
-                    />
-                )}
-                {props.children}
+                <SessionListNavigationContext.Provider value={leaveList}>
+                    {props.onNewSession && (
+                        <SessionListNavigationButton
+                            dock primary
+                            label={t('sessions.dock.new')}
+                            title={t('newSession.quick.createProject')}
+                            icon={<PlusIcon className="h-5 w-5" />}
+                            onNavigate={props.onNewSession}
+                        />
+                    )}
+                    {props.children}
+                </SessionListNavigationContext.Provider>
             </div>
         </div>
     )

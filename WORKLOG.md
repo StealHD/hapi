@@ -313,3 +313,23 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   ]
 }
 ```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-11",
+  "result": "手机 PWA 从打开的搜索面板进入创建项目、浏览或设置时，先绘制收起面板的列表，再写入浏览历史。原生右滑返回可直接接续操作，连续点两个目标只进入第一个。",
+  "status": "completed",
+  "task_id": "2026-12-11-hapi-pwa-back-swipe-snapshot",
+  "unresolved": [
+    "实际 iPhone 主屏幕 PWA 的手势手感待真机复测。"
+  ],
+  "validation": [
+    "Web 生产构建、类型检查、326 项定向单测和 Chromium、WebKit 共 46 项底栏端到端测试通过。旧 d001b6f6 在三个入口、两种浏览器的六项离开时绘制顺序断言均失败。",
+    "以手机尺寸在 Mac 系统 WKWebView 触发原生返回手势。旧 VPS 的三个入口各两次，松手到移除历史截图为 3015–3033 毫秒。候选构建在三个入口各三次为 15–33 毫秒，首次点击均能重新打开搜索。",
+    "从 d001b6f6 的已安装 PWA 经重新加载更新，验证筛选保留及点击上方留白收起。"
+  ]
+}
+```

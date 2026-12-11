@@ -468,7 +468,46 @@ test('keeps PWA search responsive with a large list after returning from each do
     await dismissInTopBlank()
 })
 
+test('two destination taps while search is closing create only the first history entry', async ({ page }) => {
+    await openList(page)
+    await findButton(page).tap()
+    await expect(findPanel(page)).toBeVisible()
+    const previousLength = await page.evaluate(() => history.length)
+    await dock(page).evaluate(element => {
+        element.querySelector<HTMLButtonElement>('button[aria-label="浏览"]')!.click()
+        element.querySelector<HTMLButtonElement>('button[aria-label="设置"]')!.click()
+    })
+    await expect(page).toHaveURL(/\/browse$/)
+    expect(await page.evaluate(() => history.length)).toBe(previousLength + 1)
+    await page.goBack()
+    await expect(page).toHaveURL(/\/sessions$/)
+})
+
 for (const [label, pathname] of [['创建项目', '/sessions/new'], ['浏览', '/browse'], ['设置', '/settings']]) {
+    test(`paints the closed search panel before recording the history entry for ${label}`, async ({ page }) => {
+        await openList(page)
+        await findButton(page).tap()
+        await expect(findPanel(page)).toBeVisible()
+        await page.evaluate(() => {
+            // WebKit snapshots the outgoing list when pushState records its destination.
+            let paintedClosed = false
+            let frame = requestAnimationFrame(function observeList() {
+                paintedClosed = location.pathname === '/sessions' && !document.querySelector('.session-dock-search-panel')
+                frame = requestAnimationFrame(observeList)
+            })
+            const push = history.pushState
+            history.pushState = function (...args) {
+                document.documentElement.dataset.closedBeforePush = String(paintedClosed && !document.querySelector('.session-dock-search-panel'))
+                cancelAnimationFrame(frame)
+                history.pushState = push
+                return push.apply(this, args)
+            }
+        })
+        await dock(page).getByRole('button', { name: label, exact: true }).tap()
+        await expect.poll(() => new URL(page.url()).pathname).toBe(pathname)
+        expect(await page.locator('html').getAttribute('data-closed-before-push')).toBe('true')
+    })
+
     test(`returns from ${label} directly to the existing filtered PWA rows`, async ({ page }) => {
         await openList(page, { archivedPerProject: 75 })
         const panel = findPanel(page)
