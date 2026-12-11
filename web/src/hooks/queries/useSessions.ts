@@ -1,8 +1,10 @@
+import { useContext } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { compareSessionSummaries, indexCodexProjects, mergeReadState } from '@hapi/protocol'
 import type { ApiClient } from '@/api/client'
 import type { SessionsResponse, SessionSummary } from '@/types/api'
 import { queryKeys } from '@/lib/query-keys'
+import { RetainedSessionListContext } from '@/lib/app-context'
 import { reconcileAttachedJobsFromCache } from './reconcileAttachedJobs'
 
 export type UseSessionsOptions = {
@@ -47,6 +49,7 @@ export function useSessions(api: ApiClient | null, options: UseSessionsOptions =
     refetch: () => Promise<unknown>
 } {
     const queryClient = useQueryClient()
+    const retainedList = useContext(RetainedSessionListContext)
     const query = useQuery({
         queryKey: queryKeys.sessions,
         queryFn: async () => {
@@ -72,6 +75,9 @@ export function useSessions(api: ApiClient | null, options: UseSessionsOptions =
             return reconcileAttachedJobsFromCache(withClocks, current)
         },
         enabled: Boolean(api) && (options.enabled ?? true),
+        // The retained list already observes SSE and invalidations. Opening
+        // the project form must not start a second full-list download.
+        ...(retainedList ? { refetchOnMount: false } : {}),
         select: selectProjectSessions,
     })
 

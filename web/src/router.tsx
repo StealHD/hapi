@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { NativeAppPromoButton } from '@/components/NativeAppPromo'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -35,7 +35,7 @@ import { collectQuickProjects, QuickProjectPicker } from '@/components/NewSessio
 import { useQuickProjectSession } from '@/hooks/useQuickProjectSession'
 import { WorkspaceBrowser } from '@/components/WorkspaceBrowser'
 import { LoadingState } from '@/components/LoadingState'
-import { useAppContext } from '@/lib/app-context'
+import { RetainedSessionListContext, useAppContext } from '@/lib/app-context'
 import { useAppGoBack } from '@/hooks/useAppGoBack'
 import { isTelegramApp } from '@/hooks/useTelegram'
 import { useSidebarResize } from '@/hooks/useSidebarResize'
@@ -176,8 +176,38 @@ function SettingsIcon(props: { className?: string }) {
 
 const QuickProjectSessionContext = createContext<ReturnType<typeof useQuickProjectSession> | null>(null)
 const EMPTY_SESSION_LIST: ReturnType<typeof useSessions>['sessions'] = []
+const WorkspaceSessionList = memo(SessionList)
 
-function SessionsPage() {
+function WorkspaceOutlet() {
+    const pathname = useLocation({ select: location => location.pathname.replace(/\/$/, '') })
+    const { api } = useAppContext()
+    const phone = usePhoneLayout()
+    const standalone = useStandaloneDisplayMode()
+    const phonePwa = phone && standalone && !isTelegramApp()
+    const isSessionsIndex = pathname === '/sessions'
+    const inSessions = isSessionsIndex || pathname.startsWith('/sessions/')
+    const dockPage = pathname === '/sessions/new' || pathname === '/browse'
+        || pathname === '/settings' || pathname.startsWith('/settings/')
+    const scope = api.getReadStateScope()
+    const [visitedScope, setVisitedScope] = useState<string | null>(null)
+    useEffect(() => {
+        if (phonePwa && isSessionsIndex) setVisitedScope(scope)
+        else if (!phonePwa || !dockPage) setVisitedScope(null)
+    }, [phonePwa, isSessionsIndex, dockPage, scope])
+
+    // Keep one live list while visiting a dock destination. A direct link to
+    // Browse or Settings has no list to restore and need not load its data.
+    const parked = phonePwa && dockPage && scope !== null && visitedScope === scope
+    if (!inSessions && !parked) return <Outlet />
+    return (
+        <RetainedSessionListContext.Provider value={parked}>
+            <SessionsPage key={scope} phonePwa={phonePwa} isSessionsIndex={isSessionsIndex} />
+        </RetainedSessionListContext.Provider>
+    )
+}
+
+function SessionsPage({ phonePwa, isSessionsIndex }: { phonePwa: boolean; isSessionsIndex: boolean }) {
+    const parked = useContext(RetainedSessionListContext)
     const { api, baseUrl, titleSuggestionAvailable = false } = useAppContext()
     const navigate = useNavigate()
     const router = useRouter()
@@ -239,17 +269,16 @@ function SessionsPage() {
         observeSessionReadStates(sessions)
         setInitializedHub(baseUrl)
     }, [baseUrl, error, isLoading, sessions])
-    const isSessionsIndex = pathname === '/sessions' || pathname === '/sessions/'
-    const phoneLayout = usePhoneLayout()
-    const standalone = useStandaloneDisplayMode()
-    const phonePwa = phoneLayout && standalone && !isTelegramApp()
     const mobileDock = isSessionsIndex && phonePwa
-    // Paint the dock before restoring a large cached list on return.
-    const showPwaRows = useDeferredValue(mobileDock, false)
+    const phoneList = mobileDock || parked
+    // Defer only a cold mount. A trip through the dock must never feed empty
+    // data to a populated list and discard its rows.
+    const showPwaRows = useDeferredValue(phonePwa, false)
     const restoringPwaList = mobileDock && !showPwaRows
     useSessionListViewport(mobileDock)
     const listScroll = useElementScrollRestoration({ id: 'session-list', getKey: getScrollRestorationKey })
     const sidebarSearch = useLocation({ select: location => location.search })
+    const hideSidebarInUrl = isSessionSidebarHidden(sidebarSearch)
     const [isSidebarVisible, setIsSidebarVisible] = useState(
         () => shouldShowSessionSidebar(pathname, sidebarSearch)
     )
@@ -266,7 +295,7 @@ function SessionsPage() {
         // Child routes and in-session actions can navigate without carrying
         // the parent session search state. Keep the chat-focused URL explicit
         // while this layout remains hidden so reloads do not restore the rail.
-        if (isSessionsIndex || !sidebarHidden) return
+        if (isSessionsIndex || parked || !sidebarHidden) return
         const { pathname: currentPathname, search, hash, state } = router.history.location
         const searchParams = new URLSearchParams(search)
         if (searchParams.get('sidebar') === 'hidden') return
@@ -275,7 +304,7 @@ function SessionsPage() {
             `${currentPathname}?${searchParams.toString()}${hash}`,
             state,
         )
-    }, [isSessionsIndex, pathname, router, sidebarHidden, sidebarSearch])
+    }, [isSessionsIndex, parked, pathname, router, sidebarHidden, sidebarSearch])
     const sidebar = useSidebarResize()
     const handleSelectSession = useCallback((
         sessionId: string,
@@ -288,7 +317,7 @@ function SessionsPage() {
                 to: '/sessions/$sessionId',
                 params: { sessionId },
                 search: {
-                    ...(isSessionSidebarHidden(sidebarSearch) ? { sidebar: 'hidden' as const } : {}),
+                    ...(hideSidebarInUrl ? { sidebar: 'hidden' as const } : {}),
                     pendingRequestId,
                 },
                 ...PRESERVE_SESSION_SIDEBAR_SCROLL,
@@ -303,7 +332,7 @@ function SessionsPage() {
                 to: '/sessions/$sessionId',
                 params: { sessionId },
                 search: {
-                    ...(isSessionSidebarHidden(sidebarSearch) ? { sidebar: 'hidden' as const } : {}),
+                    ...(hideSidebarInUrl ? { sidebar: 'hidden' as const } : {}),
                     messageId: targetMessageId,
                     ...(targetMessageQuery ? { messageQuery: targetMessageQuery } : {})
                 },
@@ -313,15 +342,17 @@ function SessionsPage() {
         }
         navigate(getSessionListSelectionNavigation(
             sessionId,
-            isSessionSidebarHidden(sidebarSearch) ? { sidebar: 'hidden' } : undefined,
+            hideSidebarInUrl ? { sidebar: 'hidden' } : undefined,
         ))
-    }, [navigate, sidebarSearch])
-    const quickProjectSession = useQuickProjectSession(api, machinesById, sessionId => {
+    }, [navigate, hideSidebarInUrl])
+    const creatingFromPicker = pathname === '/sessions/new'
+    const onProjectCreated = useCallback((sessionId: string) => {
         void navigate({
             ...getSessionListSelectionNavigation(sessionId),
-            replace: pathname === '/sessions/new',
+            replace: creatingFromPicker,
         })
-    })
+    }, [navigate, creatingFromPicker])
+    const quickProjectSession = useQuickProjectSession(api, machinesById, onProjectCreated)
     const handleNewSessionInDirectory = useCallback((args: { machineId: string | null; directory: string }) => {
         navigate({
             to: '/sessions/new',
@@ -342,75 +373,74 @@ function SessionsPage() {
         router.history.replace(nextHref, state)
     }, [router, setIsSidebarVisible, sidebarHidden])
 
+    const openNewSession = useCallback(() => navigate({
+        to: '/sessions/new',
+        search: phoneList ? { mode: 'project' } : undefined,
+        ...PRESERVE_SESSION_SIDEBAR_SCROLL,
+    }), [navigate, phoneList])
+    const openBrowse = useCallback(() => navigate({ to: '/browse' }), [navigate])
+    const toolbarExtras = useMemo(() => [
+        ...(canBrowse ? [{
+            id: 'browse',
+            keep: 8,
+            node: <SessionListActionButton dock={phoneList} onClick={openBrowse}
+                className="p-1.5 rounded-full text-[var(--app-hint)] hover:text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)] transition-colors"
+                label={t('browse.nav')} icon={<FolderOpenIcon className="h-5 w-5" />} />,
+        }] : []),
+        {
+            id: 'settings',
+            keep: 6,
+            node: <SessionListActionButton dock={phoneList} onClick={() => navigate({ to: '/settings' })}
+                className="p-1.5 rounded-full text-[var(--app-hint)] hover:text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)] transition-colors"
+                label={t('settings.title')} icon={<SettingsIcon className="h-5 w-5" />} />,
+        },
+    ], [canBrowse, phoneList, openBrowse, navigate, t])
+
+    const sidebarLayout = phoneList ? 'absolute inset-0 flex'
+        : isSessionsIndex ? 'flex' : shouldShowSidebar ? 'hidden split:flex' : 'hidden'
+    const sidebarInset = mobileDock ? 'session-list-pwa' : parked ? 'session-list-pwa-background'
+        : 'pt-[var(--route-safe-area-top,env(safe-area-inset-top))]'
+
     return (
         <QuickProjectSessionContext.Provider value={quickProjectSession}>
-            <div className="flex h-full min-h-0">
+            <div className={`flex h-full min-h-0 ${phoneList ? 'relative' : ''}`}>
             <div
                 // min-w-0: without it, shrink-0 toolbar icons inflate the flex
                 // item's min-content past --sidebar-w and the shed never sees a
                 // tight budget (#2039 desktop overflow past the split).
-                className={`${shouldShowSidebar ? (isSessionsIndex ? 'flex' : 'hidden split:flex') : 'hidden'} min-w-0 w-full shrink-0 flex-col bg-[var(--app-bg)]`}
+                inert={parked || undefined}
+                aria-hidden={parked || undefined}
+                className={`${sidebarLayout} ${parked ? 'pointer-events-none opacity-0' : ''} min-w-0 w-full shrink-0 flex-col bg-[var(--app-bg)]`}
                 style={{ '--sidebar-w': `${sidebar.width}px` } as React.CSSProperties}
             >
-                <div className={`flex min-h-0 flex-1 flex-col ${mobileDock ? 'session-list-pwa' : 'pt-[var(--route-safe-area-top,env(safe-area-inset-top))]'}`}>
+                <div className={`flex min-h-0 flex-1 flex-col ${sidebarInset}`}>
                     {mobileDock && <div className="session-list-pwa-top" aria-hidden="true" />}
                     {error ? (
                         <div className="mx-auto w-full max-w-content px-3 py-2">
                             <div className="text-sm text-red-600">{error}</div>
                         </div>
                     ) : null}
-                    <SessionList
-                        // PWA rows already observe read-state updates. Keep their first mount on return from Browse.
+                    <WorkspaceSessionList
+                        // PWA rows already observe read-state updates.
                         key={phonePwa ? baseUrl : initializedHub === baseUrl ? 'last-seen-ready' : 'last-seen-pending'}
                         sessions={restoringPwaList ? EMPTY_SESSION_LIST : sessions}
                         selectedSessionId={selectedSessionId}
                         onSelect={handleSelectSession}
-                        onNewSession={() => navigate({
-                            to: '/sessions/new',
-                            search: mobileDock ? { mode: 'project' } : undefined,
-                            ...PRESERVE_SESSION_SIDEBAR_SCROLL,
-                        })}
+                        onNewSession={openNewSession}
                         onNewSessionInDirectory={handleNewSessionInDirectory}
                         onQuickProjectSession={quickProjectSession.create}
                         quickProjectAttempts={quickProjectSession.attempts}
                         quickProjectPending={quickProjectSession.pending}
-                        onBrowse={canBrowse ? () => navigate({ to: '/browse' }) : undefined}
+                        onBrowse={canBrowse ? openBrowse : undefined}
                         onRefresh={handleRefresh}
                         isLoading={isLoading || restoringPwaList}
                         // Keep ranks: new 4, sort and filter 5, settings 6,
                         // mark-all 7, browse 8. Higher sheds into More first (#2039).
                         renderHeader
-                        mobileDock={mobileDock}
+                        mobileDock={phoneList}
                         phonePwa={phonePwa}
                         restoreScrollTop={mobileDock && !restoringPwaList && !machinesLoading && initializedHub === baseUrl ? listScroll?.scrollY : undefined}
-                        toolbarExtras={[
-                            ...(canBrowse ? [{
-                                id: 'browse',
-                                keep: 8,
-                                node: (
-                                    <SessionListActionButton
-                                        dock={mobileDock}
-                                        onClick={() => navigate({ to: '/browse' })}
-                                        className="p-1.5 rounded-full text-[var(--app-hint)] hover:text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)] transition-colors"
-                                        label={t('browse.nav')}
-                                        icon={<FolderOpenIcon className="h-5 w-5" />}
-                                    />
-                                )
-                            }] : []),
-                            {
-                                id: 'settings',
-                                keep: 6,
-                                node: (
-                                    <SessionListActionButton
-                                        dock={mobileDock}
-                                        onClick={() => navigate({ to: '/settings' })}
-                                        className="p-1.5 rounded-full text-[var(--app-hint)] hover:text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)] transition-colors"
-                                        label={t('settings.title')}
-                                        icon={<SettingsIcon className="h-5 w-5" />}
-                                    />
-                                )
-                            }
-                        ]}
+                        toolbarExtras={toolbarExtras}
                         api={api}
                         titleSuggestionAvailable={titleSuggestionAvailable}
                         machineLabelsById={machineLabelsById}
@@ -433,7 +463,7 @@ function SessionsPage() {
                         <NativeAppPromoButton />
                     </div>
                 ) : null}
-                {!shouldShowSidebar ? (
+                {!shouldShowSidebar && !parked ? (
                     <SidebarShowButton
                         showLabel={t('session.sidebar.show')}
                         onShow={showSidebar}
@@ -1478,7 +1508,7 @@ function BrowsePage() {
 }
 
 const rootRoute = createRootRoute({
-    component: App,
+    component: () => <App><WorkspaceOutlet /></App>,
 })
 
 const indexRoute = createRoute({
@@ -1500,7 +1530,6 @@ const indexRoute = createRoute({
 const sessionsRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/sessions',
-    component: SessionsPage,
 })
 
 const sessionsIndexRoute = createRoute({

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { projectPathKey, workspaceAllowsDirectory } from '@hapi/protocol'
 import { ApiError, apiErrorMessage, type ApiClient } from '@/api/client'
@@ -49,12 +49,12 @@ export function useQuickProjectSession(
     const inFlight = useRef(false)
     const unconfirmed = useRef(new Set<string>())
 
-    function updateAttempt(key: string, attempt: QuickProjectAttempt) {
+    const updateAttempt = useCallback((key: string, attempt: QuickProjectAttempt) => {
         if (attempt.state === 'unconfirmed') unconfirmed.current.add(key)
         setAttempts(current => ({ ...current, [key]: attempt }))
-    }
+    }, [])
 
-    const create = async (target: QuickProjectTarget) => {
+    const create = useCallback(async (target: QuickProjectTarget) => {
         const { machineId, directory } = target
         const key = getQuickProjectKey(target)
         if (!api || inFlight.current || unconfirmed.current.has(key)) return
@@ -163,7 +163,7 @@ export function useQuickProjectSession(
             inFlight.current = false
             setPending(false)
         }
-    }
+    }, [api, machines, t, queryClient, spawnSession, setLastUsedMachineId, addRecentPath, onCreated, updateAttempt])
 
     return { create, attempts, pending }
 }

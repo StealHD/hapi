@@ -1,4 +1,5 @@
 import { accountStorage } from '@/lib/accountStorage'
+import { RetainedSessionListContext } from '@/lib/app-context'
 import { DeviceProjectList } from './DeviceProjectList'
 import { getQuickProjectKey, type QuickProjectAttempt, type QuickProjectTarget } from '@/hooks/useQuickProjectSession'
 import { isLiveLifecycleState } from '@hapi/protocol/sessionLifecycle'
@@ -2182,6 +2183,7 @@ function SessionListDock(props: {
     children: ReactNode
 }) {
     const { t } = useTranslation()
+    const parked = useContext(RetainedSessionListContext)
     const [open, setOpen] = useState(false)
     const panelId = useId()
     const frameRef = useRef<HTMLDivElement>(null)
@@ -2193,6 +2195,10 @@ function SessionListDock(props: {
 
     useLayoutEffect(() => {
         if (!open) return
+        if (parked) {
+            setOpen(false)
+            return
+        }
         const frame = frameRef.current
         const page = frame?.closest('.session-list-pwa') ?? frame?.parentElement
         if (!page) return
@@ -2204,8 +2210,12 @@ function SessionListDock(props: {
         }
         page.addEventListener('click', dismissOnBlankClick)
         return () => page.removeEventListener('click', dismissOnBlankClick)
-    }, [open, close])
+    }, [open, close, parked])
 
+    if (parked) {
+        // Keep the scroller's measured height while the destination owns input.
+        return <div className="session-dock-frame" aria-hidden="true"><div className="session-dock" /></div>
+    }
     return (
         <div className="session-dock-frame" ref={frameRef}>
             {open && (

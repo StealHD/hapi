@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Outlet, useLocation, useMatchRoute, useRouter } from '@tanstack/react-router'
+import { useLocation, useMatchRoute, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { getTelegramWebApp, isTelegramApp } from '@/hooks/useTelegram'
 import { initializeChatSurfaceColors } from '@/hooks/useChatSurfaceColors'
@@ -73,17 +73,17 @@ async function detachOwnerPush() {
     } catch { /* Push is unavailable in some browsers. */ }
 }
 
-export function App() {
+export function App({ children }: { children: ReactNode }) {
     return (
         <ToastProvider>
             <PwaUpdateProvider>
-                <AppInner />
+                <AppInner>{children}</AppInner>
             </PwaUpdateProvider>
         </ToastProvider>
     )
 }
 
-function AppInner() {
+function AppInner({ children }: { children: ReactNode }) {
     const { t } = useTranslation()
     const { serverUrl, baseUrl, setServerUrl, clearServerUrl } = useServerUrl()
     const { authSource, isLoading: isAuthSourceLoading, setAccessToken, setPasskeySession, clearAuth } = useAuthSource(baseUrl)
@@ -504,6 +504,18 @@ function AppInner() {
         enabled: sseEnabled && Boolean(sessionEventSubscription)
     })
 
+    // List rows read the Hub clock from this context. A route change alone
+    // should not invalidate every row in the retained phone list.
+    const appContext = useMemo(() => api && token ? {
+        api, token, baseUrl, titleSuggestionAvailable: isOwner && titleSuggestionAvailable,
+        signOut: authSource?.type === 'telegram' ? undefined : async () => {
+            clearAuth()
+            clearSignInUrl(true)
+            if (isOwner) await detachOwnerPush()
+            resetAccountDocument()
+        }
+    } : null, [api, token, baseUrl, isOwner, titleSuggestionAvailable, authSource?.type, clearAuth, clearSignInUrl])
+
     // Loading auth source
     if (isAuthSourceLoading) {
         return withPwaBanner(
@@ -569,7 +581,7 @@ function AppInner() {
     }
 
     // Auth error
-    if (authError || !token || !api) {
+    if (authError || !appContext) {
         // If using an access token or passkey and auth failed, show login again
         if (authSource.type === 'accessToken' || authSource.type === 'passkey') {
             return withPwaBanner(
@@ -601,15 +613,7 @@ function AppInner() {
     }
 
     return (
-        <AppContextProvider value={{
-            api, token, baseUrl, titleSuggestionAvailable: isOwner && titleSuggestionAvailable,
-            signOut: authSource.type === 'telegram' ? undefined : async () => {
-                clearAuth()
-                clearSignInUrl(true)
-                if (isOwner) await detachOwnerPush()
-                resetAccountDocument()
-            }
-        }}>
+        <AppContextProvider value={appContext}>
             <VoiceProvider>
                 <SyncingBanner isSyncing={revealSyncing} />
                 <ReconnectingBanner
@@ -639,7 +643,7 @@ function AppInner() {
                     />
                     <RunnerVersionSkewBanner inStatusStack={connectionBannerHeight > 0} />
                     <div className="flex min-h-0 flex-1 flex-col">
-                        <Outlet />
+                        {children}
                     </div>
                 </div>
                 <ToastContainer />

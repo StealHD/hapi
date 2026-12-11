@@ -15,6 +15,7 @@ async function openList(page: Page, options: {
     empty?: boolean
     multipleMachines?: boolean
     archivedPerProject?: number
+    eventStream?: Promise<string>
     displayMode?: 'browser' | 'ios' | 'standalone'
 } = {}) {
     const now = Date.now()
@@ -97,7 +98,9 @@ async function openList(page: Page, options: {
             const payload = Buffer.from(JSON.stringify({ exp: Math.floor(now / 1000) + 3600, ns: 'fixture' })).toString('base64url')
             return route.fulfill({ json: { token: 'fixture.' + payload + '.fixture', user: { id: 'fixture' } } })
         }
-        if (path === '/api/events') return route.fulfill({ status: 200, contentType: 'text/event-stream', body: ': fixture\n\n' })
+        if (path === '/api/events') return route.fulfill({
+            status: 200, contentType: 'text/event-stream', body: await options.eventStream ?? ': fixture\n\n',
+        })
         if (path === '/api/sessions') return route.fulfill({ json: { sessions } })
         if (path === '/api/machines') return route.fulfill({ json: { machines: options.multipleMachines ? [mac, windows] : [mac] } })
         if (path === '/api/features') return route.fulfill({ json: { githubPrAwareness: { enabled: false }, inputTranslation: { available: false } } })
@@ -463,6 +466,64 @@ test('keeps PWA search responsive with a large list after returning from each do
     await trigger.tap()
     await expect(archived).toHaveAttribute('aria-pressed', 'true')
     await dismissInTopBlank()
+})
+
+for (const [label, pathname] of [['创建项目', '/sessions/new'], ['浏览', '/browse'], ['设置', '/settings']]) {
+    test(`returns from ${label} directly to the existing filtered PWA rows`, async ({ page }) => {
+        await openList(page, { archivedPerProject: 75 })
+        const panel = findPanel(page)
+        const trigger = findButton(page)
+        await trigger.tap()
+        await panel.getByRole('button', { name: '归档', exact: true }).tap()
+        await panel.getByRole('searchbox').fill('HAPI')
+        await expect(panel.getByText('匹配 75 条会话')).toBeVisible()
+        const row = page.locator('[data-scroll-restoration-id="session-list"] .session-list-item').first()
+        await expect(row).toBeVisible()
+        const original = await row.elementHandle()
+        await dock(page).getByRole('button', { name: label, exact: true }).tap()
+        await expect.poll(() => new URL(page.url()).pathname).toBe(pathname)
+        await expect(dock(page)).toHaveCount(0)
+
+        // Age the list past its five-second stale time while the destination is open.
+        await page.clock.setFixedTime(new Date(Date.now() + 60_000))
+        let listRequests = 0
+        await page.route('**/api/sessions', route => { listRequests++; return route.abort() })
+        await page.getByRole('button', { name: '返回', exact: true }).tap()
+        await trigger.tap()
+        await expect(panel.getByRole('searchbox')).toHaveValue('HAPI')
+        expect(await row.evaluate((current, previous) => current === previous, original!)).toBe(true)
+        await expect(panel.getByRole('button', { name: '归档', exact: true })).toHaveAttribute('aria-pressed', 'true')
+        await dock(page).getByRole('button', { name: label, exact: true }).tap()
+        await expect.poll(() => new URL(page.url()).pathname).toBe(pathname)
+        await page.goBack()
+        await trigger.tap()
+        await expect(panel.getByRole('searchbox')).toHaveValue('HAPI')
+        expect(await row.evaluate((current, previous) => current === previous, original!)).toBe(true)
+        expect(listRequests).toBe(0)
+        await original?.dispose()
+    })
+}
+
+test('applies live session changes while the phone list is behind Settings', async ({ page }) => {
+    let deliver!: (body: string) => void
+    const eventStream = new Promise<string>(resolve => { deliver = resolve })
+    await openList(page, { eventStream })
+    const row = page.locator('.session-list-item').filter({ hasText: '调整手机底部操作栏' })
+    await expect(row).toBeVisible()
+    await findButton(page).tap()
+    await dock(page).getByRole('button', { name: '设置' }).tap()
+    await expect(page).toHaveURL(/\/settings$/)
+    await expect(row).toHaveCount(1)
+    deliver('data: ' + JSON.stringify({ type: 'session-removed', sessionId: 'chat-0' }) + '\n\n')
+    await expect(row).toHaveCount(0)
+    await page.getByRole('button', { name: '返回', exact: true }).tap()
+    await expect(dock(page)).toBeVisible()
+    await expect(row).toHaveCount(0)
+
+    // Entering Settings in a fresh document must not mount a hidden session list.
+    await page.goto('/settings')
+    await expect(page.getByRole('button', { name: '返回', exact: true })).toBeVisible()
+    await expect(page.locator('[data-device-id]')).toHaveCount(0)
 })
 
 test('an empty list with no authorized roots still offers project creation and settings', async ({ page }) => {

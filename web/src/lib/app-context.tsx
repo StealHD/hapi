@@ -10,6 +10,8 @@ type AppContextValue = {
 }
 
 const AppContext = createContext<AppContextValue | null>(null)
+// The phone workspace keeps its live session list behind a dock destination.
+export const RetainedSessionListContext = createContext(false)
 
 export function AppContextProvider(props: {
     value: AppContextValue

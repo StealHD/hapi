@@ -293,3 +293,23 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   ]
 }
 ```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-11",
+  "result": "手机 PWA 经由创建项目、浏览或设置往返时保留同一份实时会话列表、搜索词和滚动位置。切换页面时关闭搜索面板，项目创建页复用已有列表订阅。",
+  "status": "completed",
+  "task_id": "2026-12-11-hapi-pwa-retain-list-across-dock-pages",
+  "unresolved": [
+    "用户 iPhone 主屏幕 PWA 的实际触感待真机验收。"
+  ],
+  "validation": [
+    "生产 Web 构建、类型检查和 Chromium、WebKit 的 38 项底栏端到端用例通过。覆盖页面返回、浏览器后退、缓存过期、重新打开面板、停留期间收到会话删除事件及直接打开设置。",
+    "用 1138 条会话回放三个入口。原 VPS 版本在六项保留筛选结果的浏览器检查中全部失败，修复后原列表行可直接交互。",
+    "Web 全量检查中设置导出的本地存储键分类有一项失败。用原 VPS 版本单独复测也缺少 hapi-device-sections 分类。"
+  ]
+}
+```
