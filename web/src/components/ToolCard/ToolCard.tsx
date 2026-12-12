@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import type { ChatBlock, ChatToolCall, ToolCallBlock } from '@/chat/types'
 import type { ApiClient } from '@/api/client'
 import type { SessionMetadataSummary } from '@/types/api'
@@ -118,7 +119,7 @@ export function ToolTimingSummary(props: {
     ].filter((item): item is string => item !== null).join(' · ')
 
     return (
-        <span className="text-xs text-[var(--app-hint)]" title={tooltip}>
+        <span className="whitespace-nowrap text-[0.8125rem] tabular-nums text-[var(--app-hint)]" title={tooltip}>
             {formatDuration(props.durationMs)}
         </span>
     )
@@ -485,13 +486,16 @@ function ToolCardInner(props: ToolCardProps) {
     const isRequestUserInput = isRequestUserInputToolName(toolName)
     const isQuestionTool = isAskUserQuestion || isRequestUserInput
     const showsPermissionFooter = permissionFooterContent(permission, toolName, props.block.tool.input) !== null
-    const hasBody = showInline || taskSummary !== null || showsPermissionFooter
+    const showsPlanFooter = (toolName === 'ExitPlanMode' || toolName === 'exit_plan_mode') && !permission
+    const hasBody = showInline || taskSummary !== null || showsPermissionFooter || showsPlanFooter
     // Header/content padding already supplies 12-16px below timing; add only
     // the remainder needed to match the detail dialog's 16px section gap.
     const inlineBodySpacing = props.block.tool.state === 'pending'
         ? 'mt-3'
         : (subtitle ? 'mt-1' : 'mt-0')
-    const stateColor = toolStatusColorClass(props.block.tool.state)
+    const awaitingApproval = permission?.status === 'pending' && !isQuestionTool
+    const summaryState = permission?.status === 'pending' ? 'pending' : props.block.tool.state
+    const stateColor = toolStatusColorClass(summaryState)
     const { suppressFocusRing, onTriggerPointerDown, onTriggerKeyDown, onTriggerBlur } = usePointerFocusRing()
     const inlineDetailInvokerRef = useRef<HTMLElement | null>(null)
     const openDetails = () => setDetailsOpen(true)
@@ -510,59 +514,50 @@ function ToolCardInner(props: ToolCardProps) {
     }
 
     const header = (
-        <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0 flex flex-1 flex-col gap-1">
-                <div className="min-w-0 flex items-center gap-2">
-                    <div className="shrink-0 flex h-3.5 w-3.5 items-center justify-center text-[var(--app-tool-card-accent)] leading-none">
-                        {presentation.icon}
-                    </div>
-                    <CardTitle className={cn(
-                        'min-w-0 text-sm font-medium leading-tight text-[var(--app-fg)]',
-                        isCodexAgentCard ? 'truncate whitespace-nowrap' : 'break-words'
-                    )}>
-                        {toolTitle}
-                    </CardTitle>
-                </div>
-
-                {subtitle ? (
-                    <CardDescription className={cn(
-                        'font-mono text-xs text-[var(--app-tool-card-subtitle)]',
-                        isCodexAgentCard || useCompactTerminalCard ? 'truncate whitespace-nowrap' : 'break-all'
-                    )}>
-                        {truncate(subtitle, 160)}
-                    </CardDescription>
-                ) : null}
-            </div>
-
-            <div className={cn(
-                'flex shrink-0 items-center gap-2 self-center text-[var(--app-hint)]',
-                subtitle ? '-translate-y-0.5' : null
-            )}>
-                <ToolCardTimingSummary tool={props.block.tool} />
-                {subagentModel ? (
-                    <span
-                        className="inline-block max-w-28 truncate rounded-full bg-[var(--app-subtle-bg)] px-1.5 py-px font-mono text-[10px] leading-tight text-[var(--app-hint)] sm:max-w-40"
-                        title={subagentModel}
-                    >
-                        {subagentModel}
-                    </span>
-                ) : null}
-                <span className={stateColor}>
-                    <ToolStatusIcon state={props.block.tool.state} />
+        <div className="flex min-h-[44px] flex-col justify-center gap-1">
+            <div className="flex min-w-0 items-center gap-2">
+                <span className="flex size-4 shrink-0 items-center justify-center text-[var(--app-tool-card-accent)]">
+                    {presentation.icon}
                 </span>
-                <span className="text-[var(--app-hint)]">
+                <CardTitle className={cn(
+                    'min-w-0 flex-1 text-[0.9375rem] font-medium leading-tight text-[var(--app-fg)]',
+                    !awaitingApproval && (isCodexAgentCard || useCompactTerminalCard) ? 'truncate' : 'break-words'
+                )}>
+                    {toolTitle}
+                </CardTitle>
+                <div className="flex shrink-0 items-center gap-1.5 text-[0.8125rem] text-[var(--app-hint)]">
+                    <span className={stateColor}><ToolStatusIcon state={summaryState} /></span>
+                    <span>{t(`toolGroup.rowStatus.${summaryState}`)}</span>
+                    {!awaitingApproval && <ToolCardTimingSummary tool={props.block.tool} />}
                     <DetailsIcon />
-                </span>
+                </div>
             </div>
+            {subtitle ? (
+                <CardDescription className={cn(
+                    'font-mono text-[0.8125rem] text-[var(--app-tool-card-subtitle)]',
+                    awaitingApproval ? 'whitespace-pre-wrap break-all text-[var(--app-fg)]' :
+                        isCodexAgentCard || useCompactTerminalCard ? 'truncate whitespace-nowrap' : 'break-all'
+                )}>
+                    {awaitingApproval ? subtitle : truncate(subtitle, 160)}
+                </CardDescription>
+            ) : null}
+            {subagentModel ? (
+                <span
+                    className="max-w-full self-start truncate rounded-full bg-[var(--app-subtle-bg)] px-2 py-px font-mono text-[0.8125rem] text-[var(--app-hint)]"
+                    title={subagentModel}
+                >
+                    {subagentModel}
+                </span>
+            ) : null}
         </div>
     )
 
     return (
-        <Card data-hapi-source-message-id={`tool-call:${props.block.id}`} className="overflow-hidden rounded-[20px] bg-[var(--app-tool-card-bg)] shadow-none">
-            <CardHeader className={cn('space-y-0 p-3', subtitle ? 'pb-2' : null)}>
+        <Card data-hapi-source-message-id={`tool-call:${props.block.id}`} className="overflow-hidden rounded-2xl border border-[var(--app-divider)] bg-[var(--app-tool-card-bg)] shadow-none">
+            <CardHeader className="space-y-0 px-3 py-2">
                 <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
                     <DialogTrigger asChild>
-                        <button
+                        <ControlButton
                             type="button"
                             className={cn(
                                 'w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]',
@@ -573,7 +568,7 @@ function ToolCardInner(props: ToolCardProps) {
                             onBlur={onTriggerBlur}
                         >
                             {header}
-                        </button>
+                        </ControlButton>
                     </DialogTrigger>
                     <DialogContent
                         className="max-w-2xl"
@@ -612,7 +607,7 @@ function ToolCardInner(props: ToolCardProps) {
                             ) : <div
                                 className={cn(
                                     inlineBodySpacing,
-                                    'cursor-pointer rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]'
+                                    'cursor-pointer rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]'
                                 )}
                                 role="button"
                                 tabIndex={0}
@@ -624,7 +619,7 @@ function ToolCardInner(props: ToolCardProps) {
                         ) : (
                             <div className={cn(inlineBodySpacing, 'flex flex-col gap-4')}>
                                 <div
-                                    className="cursor-pointer rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
+                                    className="cursor-pointer rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
                                     role="button"
                                     tabIndex={0}
                                     onClick={openDetailsFromInlinePreview}
@@ -634,7 +629,7 @@ function ToolCardInner(props: ToolCardProps) {
                                     {renderToolInput(props.block, 'inline')}
                                 </div>
                                 <div
-                                    className="cursor-pointer rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
+                                    className="cursor-pointer rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
                                     role="button"
                                     tabIndex={0}
                                     onClick={openDetailsFromInlinePreview}
@@ -647,7 +642,7 @@ function ToolCardInner(props: ToolCardProps) {
                         )
                     ) : null}
 
-                    {(toolName === 'ExitPlanMode' || toolName === 'exit_plan_mode') && !permission ? (
+                    {showsPlanFooter ? (
                         <CodexPlanFooter planId={props.block.tool.id} />
                     ) : null}
                     {isAskUserQuestion && permission?.status === 'pending' ? (

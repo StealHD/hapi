@@ -1,3 +1,4 @@
+import { ControlTextarea } from '@/components/ui/glass-controls'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { apiErrorMessage, type ApiClient } from '@/api/client'
 import type { ChatToolCall } from '@/chat/types'
@@ -223,7 +224,7 @@ export function RequestUserInputFooter(props: {
     const showAddNote = !isPureTextQuestion && hasSelection && !isNoteExpanded
 
     return (
-        <div className="mt-3 rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] p-3">
+        <div className="glass-row mt-3 rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] p-3">
             <div className="mb-2 text-xs text-[var(--app-hint)]">
                 {t('tool.waitingForReply')}
             </div>
@@ -258,7 +259,7 @@ export function RequestUserInputFooter(props: {
 
                     {isPureTextQuestion ? (
                         // Pure text question - show only textarea
-                        <textarea
+                        <ControlTextarea
                             value={currentState?.userNote ?? ''}
                             onChange={(e) => updateUserNote(currentQuestion, e.target.value)}
                             disabled={control.blocked || loading}
@@ -291,7 +292,7 @@ export function RequestUserInputFooter(props: {
                                     <div className="text-xs text-[var(--app-hint)] mb-1">
                                         {t('tool.requestUserInput.noteLabel')}
                                     </div>
-                                    <textarea
+                                    <ControlTextarea
                                         ref={noteRef}
                                         aria-label={t('tool.requestUserInput.noteLabel')}
                                         value={currentState?.userNote ?? ''}

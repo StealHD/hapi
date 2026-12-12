@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ReactNode, TextareaHTMLAttributes } from 'react'
 import { useRef, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -137,7 +137,18 @@ function renderComposer(agentFlavor: string, overrides: Partial<Parameters<typeo
     )
 }
 
-describe('HappyComposer generic model/effort value buttons', () => {
+function picker(section: 'model' | 'effort' | 'permission' | 'settings') {
+    const panel = document.querySelector<HTMLElement>('[data-composer-picker]')
+    expect(panel).toHaveAttribute('data-composer-picker', section)
+    return within(panel!)
+}
+
+function moreTools() {
+    fireEvent.click(screen.getByRole('button', { name: 'More tools' }))
+    return within(screen.getByRole('dialog', { name: 'More tools' }))
+}
+
+describe('HappyComposer configuration controls', () => {
     afterEach(() => {
         cleanup()
         runtime.setSnapshot = null
@@ -234,12 +245,90 @@ describe('HappyComposer generic model/effort value buttons', () => {
         expect(screen.getByRole('button', { name: 'Default effort' })).toBeTruthy()
     })
 
-    it('hides value buttons on narrow viewports, keeping settings', () => {
+    it('switches directly between independent model, effort and permission pickers on phones', () => {
         runtime.narrowViewport = true
-        renderComposer('claude')
-        expect(screen.queryByRole('button', { name: 'Sonnet 4' })).toBeNull()
-        expect(screen.queryByRole('button', { name: 'High' })).toBeNull()
-        expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy()
+        const onPermissionModeChange = vi.fn()
+        renderComposer('codex', {
+            phoneLayout: true,
+            model: 'gpt-5.6',
+            availableModelOptions: [{ value: 'gpt-5.6', label: 'GPT-5.6' }],
+            modelReasoningEffort: 'high',
+            onModelReasoningEffortChange: vi.fn(),
+            onCollaborationModeChange: vi.fn(),
+            onPermissionModeChange,
+        })
+        const model = screen.getByRole('button', { name: 'GPT-5.6' })
+        const effort = screen.getByRole('button', { name: 'High' })
+        const permission = screen.getByRole('button', { name: 'Permission Mode · Default' })
+        expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Expand message editor' })).toBeNull()
+        fireEvent.click(model)
+        expect(model).toHaveAttribute('aria-expanded', 'true')
+        expect(picker('model').getByRole('button', { name: 'GPT-5.6', pressed: true })).toBeInTheDocument()
+        fireEvent.pointerDown(effort)
+        fireEvent.click(effort)
+        expect(model).toHaveAttribute('aria-expanded', 'false')
+        expect(effort).toHaveAttribute('aria-expanded', 'true')
+        expect(picker('effort').getByRole('button', { name: 'High', pressed: true })).toBeInTheDocument()
+        fireEvent.pointerDown(permission)
+        fireEvent.click(permission)
+        expect(model).toHaveAttribute('aria-expanded', 'false')
+        expect(effort).toHaveAttribute('aria-expanded', 'false')
+        expect(permission).toHaveAttribute('aria-expanded', 'true')
+        const choices = picker('permission')
+        expect(choices.queryByText('Model')).toBeNull()
+        expect(choices.queryByText('Effort')).toBeNull()
+        expect(choices.queryByText('Collaboration Mode')).toBeNull()
+        expect(choices.getByRole('button', { name: 'Default', pressed: true })).toBeInTheDocument()
+        expect(onPermissionModeChange).not.toHaveBeenCalled()
+        fireEvent.click(choices.getByRole('button', { name: 'Read Only', pressed: false }))
+        expect(onPermissionModeChange).toHaveBeenCalledTimes(1)
+        expect(onPermissionModeChange).toHaveBeenCalledWith('read-only')
+        expect(permission).toHaveAttribute('aria-expanded', 'false')
+        expect(document.querySelector('[data-composer-picker]')).toBeNull()
+    })
+
+    it('does not allow a second permission change while configuration is pending', () => {
+        runtime.narrowViewport = true
+        const onPermissionModeChange = vi.fn()
+        renderComposer('codex', { configurationPending: true, onPermissionModeChange })
+        const permission = screen.getByRole('button', { name: 'Permission Mode · Default' })
+        expect(permission).toBeDisabled()
+        fireEvent.click(permission)
+        expect(document.querySelector('[data-composer-picker]')).toBeNull()
+        expect(onPermissionModeChange).not.toHaveBeenCalled()
+    })
+
+    it('dismisses the permission picker on Escape and restores focus without aborting or changing mode', () => {
+        runtime.narrowViewport = true
+        runtime.snapshot.thread.isRunning = true
+        localStorage.setItem('hapi.fue.v1.rich-composer-mentions', '1')
+        const onPermissionModeChange = vi.fn()
+        renderComposer('codex', { permissionMode: 'read-only', onPermissionModeChange })
+        const permission = screen.getByRole('button', { name: 'Permission Mode · Read Only' })
+        fireEvent.click(permission)
+        const selected = picker('permission').getByRole('button', { name: 'Read Only', pressed: true })
+        selected.focus()
+        fireEvent.keyDown(selected, { key: 'Escape' })
+        expect(document.querySelector('[data-composer-picker]')).toBeNull()
+        expect(permission).toHaveFocus()
+        expect(onPermissionModeChange).not.toHaveBeenCalled()
+        expect(runtime.cancelRun).not.toHaveBeenCalled()
+    })
+
+    it('opens catalog retry from the model trigger even when no model can currently be selected', () => {
+        runtime.narrowViewport = true
+        const retry = vi.fn()
+        renderComposer('codex', {
+            model: null, availableModelOptions: [], onModelChange: undefined,
+            modelCatalogNotice: { message: 'Catalog unavailable', retry },
+        })
+        fireEvent.click(screen.getByRole('button', { name: 'Model' }))
+        const panel = picker('model')
+        expect(panel.getByRole('status')).toHaveTextContent('Catalog unavailable')
+        expect(panel.queryByText('Permission Mode')).toBeNull()
+        fireEvent.click(panel.getByRole('button', { name: 'Retry' }))
+        expect(retry).toHaveBeenCalledTimes(1)
     })
 
     it('opens only the Model section from the model button (anchored open)', () => {
@@ -270,11 +359,15 @@ describe('HappyComposer generic model/effort value buttons', () => {
         expect(onServiceTierChange).toHaveBeenCalledWith('fast')
     })
 
-    it('offers the fast toggle on narrow screens and turns fast off', () => {
+    it('keeps fast mode and settings in More tools without editor expansion on phones', () => {
         runtime.narrowViewport = true
         const onServiceTierChange = vi.fn()
         renderComposer('codex', { serviceTier: 'fast', onServiceTierChange })
-        const fast = screen.getByRole('button', { name: 'Fast Mode' })
+        expect(screen.queryByRole('button', { name: 'Fast Mode' })).toBeNull()
+        const tools = moreTools()
+        expect(tools.getByRole('button', { name: 'Settings' })).toBeEnabled()
+        expect(tools.queryByRole('button', { name: 'Expand message editor' })).toBeNull()
+        const fast = tools.getByRole('button', { name: 'Fast Mode' })
         expect(fast).toHaveAttribute('aria-pressed', 'true')
         fireEvent.click(fast)
         expect(onServiceTierChange).toHaveBeenCalledWith('standard')
@@ -361,10 +454,14 @@ describe('HappyComposer generic model/effort value buttons', () => {
             hidden: ['settings', 'abort'],
         }
         renderComposer('claude')
-        // Narrow mode collapses the value buttons into the settings sheet, so the
-        // gear must stay visible regardless of the persisted layout.
+        // A persisted custom layout without visible pickers still needs a way
+        // to access all three configuration sections.
         expect(screen.queryByRole('button', { name: 'Sonnet 4' })).toBeNull()
-        expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy()
+        fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+        const settings = picker('settings')
+        expect(settings.getByText('Model')).toBeInTheDocument()
+        expect(settings.getByText('Effort')).toBeInTheDocument()
+        expect(settings.getByText('Permission Mode')).toBeInTheDocument()
     })
 
     it('keeps the Pi settings gear live mid-turn on narrow viewports', () => {
@@ -376,13 +473,13 @@ describe('HappyComposer generic model/effort value buttons', () => {
             ],
             piSelectedModel: { provider: 'gemini', modelId: 'gemini-2.5-pro' },
         })
-        // Value buttons are collapsed on narrow; the gear is the only trigger and
-        // must stay clickable while a Pi turn is running (#1442).
-        const gear = screen.getByRole('button', { name: 'Settings' })
+        // Both direct controls and the fallback menu stay live mid-turn (#1442).
+        expect(screen.getByRole('button', { name: 'Gemini 2.5 Pro' })).toBeEnabled()
+        expect(screen.getByRole('button', { name: 'High' })).toBeEnabled()
+        const gear = moreTools().getByRole('button', { name: 'Settings' })
         expect(gear).not.toBeDisabled()
         fireEvent.click(gear)
-        expect(screen.getByText('Model')).toBeTruthy()
-        expect(screen.getByText('Gemini 2.5 Pro')).toBeTruthy()
+        expect(picker('settings').getByRole('button', { name: 'Gemini 2.5 Pro', pressed: true })).toBeEnabled()
     })
 
     it('highlights only the matching provider row when model IDs collide across providers', () => {
@@ -394,14 +491,9 @@ describe('HappyComposer generic model/effort value buttons', () => {
             piSelectedModel: { provider: 'vertex', modelId: 'gemini-2.5-pro' },
         })
         fireEvent.click(screen.getByRole('button', { name: 'Vertex Gemini 2.5 Pro' }))
-        const sheetRow = (name: string) => screen.getAllByText(name)
-            .map((el) => el.closest('button'))
-            .find((btn) => btn?.className.includes('w-full'))!
-        const geminiRow = sheetRow('Gemini 2.5 Pro')
-        const vertexRow = sheetRow('Vertex Gemini 2.5 Pro')
-        const selectedClass = 'text-[var(--app-link)]'
-        expect(geminiRow.querySelector('span')!.className).not.toContain(selectedClass)
-        expect(vertexRow.querySelector('span')!.className).toContain(selectedClass)
+        const models = picker('model')
+        expect(models.getByRole('button', { name: 'Gemini 2.5 Pro', pressed: false })).toBeInTheDocument()
+        expect(models.getByRole('button', { name: 'Vertex Gemini 2.5 Pro', pressed: true })).toBeInTheDocument()
     })
 
     it('does not show provider-less model rows when the Pi catalog is empty', () => {
@@ -440,8 +532,7 @@ describe('HappyComposer generic model/effort value buttons', () => {
         fireEvent.click(valueButton)
         // Drill into the multi-variant base row: the Model section is replaced
         // by the variant sub-list with a back control.
-        const baseRow = screen.getAllByRole('button', { name: 'Composer 2.5' })
-            .find((btn) => btn.className.includes('w-full'))!
+        const baseRow = picker('model').getByRole('button', { name: 'Composer 2.5' })
         fireEvent.click(baseRow)
         expect(screen.queryByText('Model')).toBeNull()
         expect(screen.getByText('← Models')).toBeTruthy()
@@ -477,7 +568,7 @@ describe('HappyComposer generic model/effort value buttons', () => {
         fireEvent.click(screen.getByRole('button', { name: 'GPT-5.5' }))
         // Browsing: no request, and no variant of the unapplied base is marked.
         expect(onModelChange).not.toHaveBeenCalled()
-        expect(screen.getByRole('button', { name: 'Medium' }).innerHTML).not.toContain('bg-[var(--app-link)]')
+        expect(screen.getByRole('button', { name: 'Medium' })).toHaveAttribute('aria-pressed', 'false')
         // Going back leaves the session untouched.
         fireEvent.click(screen.getByText('← Models'))
         expect(onModelChange).not.toHaveBeenCalled()
@@ -517,10 +608,7 @@ describe('HappyComposer generic model/effort value buttons', () => {
         })
         // Open the sheet from the 'High' value button, then re-click the 'High' row.
         fireEvent.click(screen.getByRole('button', { name: 'High' }))
-        const effortRows = screen.getAllByRole('button', { name: 'High' })
-        expect(effortRows.length).toBeGreaterThan(1)
-        // The sheet renders before the toolbar in the DOM, so the first match is the row.
-        fireEvent.click(effortRows[0])
+        fireEvent.click(picker('effort').getByRole('button', { name: 'High', pressed: true }))
         expect(effortChanges).toEqual([null])
     })
 
@@ -546,8 +634,7 @@ describe('HappyComposer generic model/effort value buttons', () => {
         )
         // Open the sheet while controls are live.
         fireEvent.click(screen.getByRole('button', { name: 'Gemini 2.5 Pro' }))
-        const sheetRow = () => screen.getAllByRole('button', { name: 'Gemini 2.5 Pro' })
-            .find((btn) => btn.className.includes('w-full'))!
+        const sheetRow = () => picker('model').getByRole('button', { name: 'Gemini 2.5 Pro' })
         expect(sheetRow()).not.toBeDisabled()
         // Inactive session disables configuration controls; the sheet rows must follow.
         rerender(
@@ -586,6 +673,18 @@ describe('HappyComposer generic model/effort value buttons', () => {
         fireEvent.click(effortButton)
         expect(screen.queryByText('Effort')).toBeNull()
     })
+    it('keeps the mention introduction inline and remembers explicit dismissal', () => {
+        renderComposer('claude')
+        const toggle = screen.getByRole('button', { name: 'New: @mention another session' })
+        expect(toggle).toHaveAttribute('aria-expanded', 'false')
+        expect(screen.getByTestId('composer-shell')).toContainElement(toggle)
+        fireEvent.click(toggle)
+        expect(toggle).toHaveAttribute('aria-expanded', 'true')
+        fireEvent.click(screen.getByRole('button', { name: 'Close explainer' }))
+        expect(screen.queryByRole('dialog')).toBeNull()
+        expect(localStorage.getItem('hapi.fue.v1.rich-composer-mentions')).toBe('1')
+    })
+
     it('first-use Escape dismisses FUE before settings and never aborts the running turn', () => {
         localStorage.removeItem('hapi.fue.v1.rich-composer-mentions')
         runtime.snapshot.thread.isRunning = true

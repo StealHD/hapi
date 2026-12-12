@@ -1,10 +1,12 @@
+import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
 import { accountStorage } from '@/lib/accountStorage'
-import { RetainedSessionListContext } from '@/lib/app-context'
+import { createPortal } from 'react-dom'
+import { useWorkspaceSearchPanel } from '@/components/WorkspaceDock'
 import { DeviceProjectList } from './DeviceProjectList'
+import { ActivityViewToggle, RecentSessionActivity } from './RecentSessionActivity'
 import { getQuickProjectKey, type QuickProjectAttempt, type QuickProjectTarget } from '@/hooks/useQuickProjectSession'
 import { isLiveLifecycleState } from '@hapi/protocol/sessionLifecycle'
-import { createContext, Fragment, memo, useCallback, useContext, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { SessionListActionButton, SessionListNavigationButton, SessionListNavigationContext } from './SessionListActionButton'
+import { createContext, Fragment, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import * as Popover from '@radix-ui/react-popover'
 import { SessionListScrollAnchor } from './SessionListScrollAnchor'
 import type { SessionContentSearchResponse, SessionSummary } from '@/types/api'
@@ -31,7 +33,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { ArchiveSessionDialog } from '@/components/ArchiveSessionDialog'
 import { DeleteSessionDialog } from '@/components/DeleteSessionDialog'
 import { ProjectGroupRow } from '@/components/ProjectGroupRow'
-import { ArchiveIcon, CheckIcon, CopyIcon, InfoIcon, LoaderIcon, MarkAllReadIcon, PinOffIcon } from '@/components/icons'
+import { ArchiveIcon, CheckIcon, CopyIcon, InfoIcon, LoaderIcon, MarkAllReadIcon, PinOffIcon, SearchIcon } from '@/components/icons'
 import { useFue } from '@/lib/use-fue'
 import { FueCallout, FueDot } from '@/components/Fue'
 import { safeCopyToClipboard } from '@/lib/clipboard'
@@ -82,7 +84,7 @@ function SessionListHeaderOverflow(props: { children: ReactNode }) {
     return (
         <Popover.Root>
             <Popover.Trigger asChild>
-                <button
+                <ControlButton
                     type="button"
                     data-testid="session-list-header-overflow"
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
@@ -90,13 +92,13 @@ function SessionListHeaderOverflow(props: { children: ReactNode }) {
                     aria-label={t('sessions.toolbar.more')}
                 >
                     <MoreHorizontalIcon className="h-5 w-5" />
-                </button>
+                </ControlButton>
             </Popover.Trigger>
             <Popover.Portal>
                 <Popover.Content
                     align="end"
                     sideOffset={6}
-                    className="z-50 flex max-w-[min(100vw-1rem,20rem)] flex-wrap items-center justify-end gap-1 rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)] p-1.5 shadow-xl"
+                    className="glass-panel z-50 flex max-w-[min(100vw-1rem,20rem)] flex-wrap items-center justify-end gap-1 rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)] p-1.5 shadow-xl"
                 >
                     {props.children}
                 </Popover.Content>
@@ -113,9 +115,10 @@ import {
     effectiveSessionListView,
     getShowCodexWorktrees,
     useSessionListView,
+    type SessionListSort,
     type SessionListView
 } from '@/hooks/useSessionListView'
-import { isCustomizedView, SessionListDockSearchPanel, SessionListViewMenu, type SessionListViewOptions } from '@/components/SessionListViewMenu'
+import { ActiveSessionFilters, SessionListDockSearchPanel, SessionListViewMenu, type SessionListViewOptions } from '@/components/SessionListViewMenu'
 import { useKeepUnreadSessionsVisible } from '@/hooks/useKeepUnreadSessionsVisible'
 import {
     usePinInProgressSessions,
@@ -227,6 +230,8 @@ export type SessionGroup = {
     hasActiveSession: boolean
     hasPinnedSession: boolean
 }
+
+type ProjectLocation = Pick<SessionGroup, 'machineId' | 'directory'>
 
 export type SessionSearchMode = 'default' | 'exclude'
 const MIN_CONTENT_SEARCH_QUERY_LENGTH = 2
@@ -407,21 +412,21 @@ function SessionsEmptyState(props: {
                 {t('sessions.empty.hint')}
             </div>
             <div className="flex items-center gap-2 mt-2">
-                <button
+                <ControlButton
                     type="button"
                     onClick={props.onNewSession}
                     className="px-4 py-1.5 text-sm rounded-lg bg-[var(--app-button)] text-[var(--app-button-text)] font-medium hover:opacity-90 transition-opacity"
                 >
                     {t('sessions.empty.startSession')}
-                </button>
+                </ControlButton>
                 {props.onBrowse && (
-                    <button
+                    <ControlButton
                         type="button"
                         onClick={props.onBrowse}
                         className="px-4 py-1.5 text-sm rounded-lg border border-[var(--app-border)] text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)] transition-colors"
                     >
                         {t('sessions.empty.browse')}
-                    </button>
+                    </ControlButton>
                 )}
             </div>
         </div>
@@ -766,7 +771,7 @@ function CopyPathButton({ path, className }: { path: string; className?: string 
     useEffect(() => () => clearTimeout(timerRef.current), [])
 
     return (
-        <button
+        <ControlButton
             type="button"
             className={`shrink-0 p-0.5 rounded transition-colors ${copied ? 'text-[var(--app-badge-success-text)]' : 'text-[var(--app-hint)] hover:text-[var(--app-fg)]'} ${className ?? ''}`}
             title={copied ? 'Copied!' : `Copy: ${path}`}
@@ -776,30 +781,10 @@ function CopyPathButton({ path, className }: { path: string; className?: string 
                 ? <CheckIcon className="h-3.5 w-3.5" />
                 : <CopyIcon className="h-3.5 w-3.5" />
             }
-        </button>
+        </ControlButton>
     )
 }
 
-
-function SearchIcon(props: { className?: string }) {
-    return (
-        <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className={props.className}
-        >
-            <circle cx="11" cy="11" r="8" />
-            <path d="m21 21-4.35-4.35" />
-        </svg>
-    )
-}
 
 function ChevronDownIcon(props: { className?: string }) {
     return (
@@ -1090,7 +1075,7 @@ export function SessionListSearch(props: {
 
     const renderDateButton = (variant: 'standalone' | 'embedded') => (
         <div className={cn('shrink-0', variant === 'embedded' && 'flex items-stretch')}>
-            <button
+            <ControlButton
                 ref={dateButtonRef}
                 type="button"
                 data-testid={variant === 'embedded'
@@ -1131,7 +1116,7 @@ export function SessionListSearch(props: {
                         aria-hidden="true"
                     />
                 ) : null}
-            </button>
+            </ControlButton>
         </div>
     )
 
@@ -1184,7 +1169,7 @@ export function SessionListSearch(props: {
 
     const renderSearchScope = () => canSearchContent ? (
         <>
-            <button
+            <ControlButton
                 ref={scopeButtonRef}
                 type="button"
                 data-testid="session-list-search-scope"
@@ -1213,7 +1198,7 @@ export function SessionListSearch(props: {
                         ariaLabel={t('fue.newFeatureDot')}
                     />
                 ) : null}
-            </button>
+            </ControlButton>
             {scopeFue.status === 'engaging' ? (
                 <FueCallout
                     title={t('sessions.search.scope.fueTitle')}
@@ -1229,7 +1214,7 @@ export function SessionListSearch(props: {
 
     const renderSearchMatchMode = () => canChangeSearchMatchMode && searchMode === 'metadata' ? (
         <div className="relative shrink-0">
-            <button
+            <ControlButton
                 type="button"
                 aria-label={t('sessions.search.scope.toggle')}
                 aria-expanded={searchMatchModeOpen}
@@ -1247,14 +1232,14 @@ export function SessionListSearch(props: {
                     props.dock && 'motion-reduce:transition-none',
                     searchMatchModeOpen && 'rotate-180'
                 )} />
-            </button>
+            </ControlButton>
             {searchMatchModeOpen ? (
                 <div className={cn(
-                    'absolute left-0 z-30 flex w-max min-w-full flex-col gap-0.5 overflow-hidden rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] p-0.5 shadow-lg',
+                    'glass-panel absolute left-0 z-30 flex w-max min-w-full flex-col gap-0.5 overflow-hidden rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] p-0.5 shadow-lg',
                     props.dock ? 'session-dock-search-reveal bottom-full mb-1' : 'top-full mt-1'
                 )}>
                     {(['default', 'exclude'] as const).map(mode => (
-                        <button
+                        <ControlButton
                             key={mode}
                             type="button"
                             aria-pressed={searchMatchMode === mode}
@@ -1271,7 +1256,7 @@ export function SessionListSearch(props: {
                             )}
                         >
                             {t(`sessions.search.scope.${mode}`)}
-                        </button>
+                        </ControlButton>
                     ))}
                 </div>
             ) : null}
@@ -1316,7 +1301,7 @@ export function SessionListSearch(props: {
                         ? 'max-w-[9rem] bg-[var(--app-chat-user-chip-bg)] text-[var(--app-chat-user-chip-fg)]'
                         : 'shrink-0'
                 )}>
-                    <button
+                    <ControlButton
                         ref={collapsedButtonRef}
                         type="button"
                         onClick={() => props.onExpandedChange(true)}
@@ -1347,9 +1332,9 @@ export function SessionListSearch(props: {
                         {hasTextQuery ? (
                             <span className="min-w-0 truncate text-xs font-medium">{props.value}</span>
                         ) : null}
-                    </button>
+                    </ControlButton>
                     {hasTextQuery ? (
-                        <button
+                        <ControlButton
                             type="button"
                             onClick={() => {
                                 props.onChange('')
@@ -1361,7 +1346,7 @@ export function SessionListSearch(props: {
                             aria-label={t('sessions.search.clear')}
                         >
                             <XIcon className="h-4 w-4" />
-                        </button>
+                        </ControlButton>
                     ) : null}
                 </div>
 
@@ -1397,7 +1382,7 @@ export function SessionListSearch(props: {
                 </div>}
                 {renderSearchScope()}
                 {renderSearchMatchMode()}
-                <input
+                <ControlInput
                     ref={inputRef}
                     type="search"
                     enterKeyHint={props.dock ? 'search' : undefined}
@@ -1420,7 +1405,7 @@ export function SessionListSearch(props: {
                 {showDateFilter ? renderDateButton('embedded') : null}
 
                 {props.value ? (
-                    <button
+                    <ControlButton
                         type="button"
                         onClick={() => {
                             props.onChange('')
@@ -1431,7 +1416,7 @@ export function SessionListSearch(props: {
                         aria-label={t('sessions.search.clear')}
                     >
                         <XIcon className="h-5 w-5" />
-                    </button>
+                    </ControlButton>
                 ) : null}
             </div>
 
@@ -1503,6 +1488,7 @@ type SessionItemProps = {
     lastSeenVersion: number
     /** Stopped rows show the stop time they are ordered by (Active first). */
     showStoppedTime?: boolean
+    recentSort?: SessionListSort
     /** Leader of a session group: its members, folded under this row. */
     groupSummary?: SessionGroupRowSummary
     /** Every member of the group this row leads, for the dissolve action. */
@@ -1578,7 +1564,7 @@ function GroupSummaryLine(props: {
                     {content}
                 </span>
             ) : (
-                <button
+                <ControlButton
                     type="button"
                     aria-expanded={summary.open}
                     onClick={() => onToggle?.(leaderId, summary.open === true)}
@@ -1586,7 +1572,7 @@ function GroupSummaryLine(props: {
                 >
                     {content}
                     <ChevronIcon className="h-3 w-3 shrink-0" collapsed={!summary.open} />
-                </button>
+                </ControlButton>
             )}
         </div>
     )
@@ -1616,6 +1602,7 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
         targetMessageQuery,
         lastSeenVersion,
         showStoppedTime = false,
+        recentSort,
         groupSummary,
         groupMembers,
         onToggleGroup
@@ -1884,7 +1871,7 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                 data-quick-action-count={quickActionCount > 0 ? quickActionCount : undefined}
                 data-quick-action-pending={quickArchivePending || quickUnpinPending ? '' : undefined}
             >
-                <button
+                <ControlButton
                     ref={rowButtonRef}
                     type="button"
                     {...longPressHandlers}
@@ -1894,6 +1881,7 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                             && event.target.closest('[data-session-pending-request-id]') !== null
                     }}
                     data-session-scroll-anchor
+                    data-glass-flat
                     className="session-list-item group/session-row flex min-w-0 flex-1 flex-col gap-1 py-2 pl-2.5 pr-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)] select-none rounded-lg"
                     style={{ WebkitTouchCallout: 'none' }}
                     aria-current={selected ? 'page' : undefined}
@@ -1919,8 +1907,9 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                         contentSearchTruncated={contentSearchTruncated}
                         trailingClassName={hasQuickAction ? 'session-row-trailing' : undefined}
                         showStoppedTime={showStoppedTime}
+                        recentSort={recentSort}
                     />
-                </button>
+                </ControlButton>
                 {githubPrAwarenessEnabled && primaryPrRef ? (
                     <div
                         data-testid="session-pr-chip-wrap"
@@ -1940,7 +1929,7 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                 {hasQuickAction ? (
                     <div className="session-row-quick-action absolute right-1 top-1.5 items-center gap-0.5">
                         {showQuickUnpin ? (
-                            <button
+                            <ControlButton
                                 type="button"
                                 className={QUICK_ACTION_BUTTON_CLASS_NAME}
                                 aria-label={t('session.action.unpin')}
@@ -1951,10 +1940,10 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                                 {quickUnpinPending
                                     ? <LoaderIcon className="h-4 w-4 animate-spin" />
                                     : <PinOffIcon className="h-4 w-4" />}
-                            </button>
+                            </ControlButton>
                         ) : null}
                         {showQuickArchive ? (
-                            <button
+                            <ControlButton
                                 type="button"
                                 className={QUICK_ACTION_BUTTON_CLASS_NAME}
                                 aria-label={t('session.action.archive')}
@@ -1965,7 +1954,7 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                                 {quickArchivePending
                                     ? <LoaderIcon className="h-4 w-4 animate-spin" />
                                     : <ArchiveIcon className="h-4 w-4" />}
-                            </button>
+                            </ControlButton>
                         ) : null}
                     </div>
                 ) : null}
@@ -1983,6 +1972,7 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                 onClose={() => setMenuOpen(false)}
                 sessionId={s.id}
                 sessionTitle={sessionName}
+                projectPath={recentSort ? getSessionProjectPath(s.metadata) ?? undefined : undefined}
                 sessionActive={s.active}
                 canArchive={canArchive}
                 sessionPinned={Boolean(s.pinned)}
@@ -2173,126 +2163,29 @@ function PullRefreshIcon(props: { rotation: number }) {
     )
 }
 
-function SessionListDock(props: {
+function WorkspaceSessionFilters(props: {
     searchOptions: Pick<React.ComponentProps<typeof SessionListSearch>, 'value' | 'onChange' | 'searchMode' | 'onSearchModeChange' | 'searchMatchMode' | 'onSearchMatchModeChange'>
     viewOptions: SessionListViewOptions
     matchingCount?: number
     markAllReadLabel?: string
     onMarkAllRead: () => void
-    onNewSession?: () => void
-    children: ReactNode
 }) {
-    const { t } = useTranslation()
-    const parked = useContext(RetainedSessionListContext)
-    const [open, setOpen] = useState(false)
-    const panelId = useId()
-    const frameRef = useRef<HTMLDivElement>(null)
-    const triggerRef = useRef<HTMLButtonElement>(null)
-    const pendingNavigation = useRef<(() => void) | null>(null)
-    const leaveList = useCallback((navigate: () => void) => {
-        if (pendingNavigation.current) return
-        if (!open) {
-            navigate()
-            return
-        }
-        pendingNavigation.current = navigate
-        setOpen(false)
-    }, [open])
-
-    useLayoutEffect(() => {
-        if (parked) {
-            pendingNavigation.current = null
-            return
-        }
-        const navigate = pendingNavigation.current
-        if (open || !navigate) return
-        // WebKit snapshots the outgoing list at pushState. Allow a closed-panel
-        // frame to paint before it captures the image used by a native back swipe.
-        let frame = requestAnimationFrame(() => {
-            frame = requestAnimationFrame(() => {
-                pendingNavigation.current = null
-                navigate()
-            })
-        })
-        return () => {
-            cancelAnimationFrame(frame)
-            pendingNavigation.current = null
-        }
-    }, [open, parked])
-
-    const close = useCallback(() => {
-        setOpen(false)
-        triggerRef.current?.focus({ preventScroll: true })
-    }, [])
-
-    useLayoutEffect(() => {
-        if (!open) return
-        if (parked) {
-            setOpen(false)
-            return
-        }
-        const frame = frameRef.current
-        const page = frame?.closest('.session-list-pwa') ?? frame?.parentElement
-        if (!page) return
-        const dismissOnBlankClick = (event: Event) => {
-            const target = event.target
-            if (event.defaultPrevented || !(target instanceof Element)) return
-            if (target.closest('.session-dock, .session-dock-search-panel, button, a[href], [role="button"], [role="link"], input, select, textarea, [contenteditable]')) return
-            close()
-        }
-        page.addEventListener('click', dismissOnBlankClick)
-        return () => page.removeEventListener('click', dismissOnBlankClick)
-    }, [open, close, parked])
-
-    if (parked) {
-        // Keep the scroller's measured height while the destination owns input.
-        return <div className="session-dock-frame" aria-hidden="true"><div className="session-dock" /></div>
-    }
-    return (
-        <div className="session-dock-frame" ref={frameRef}>
-            {open && (
-                <SessionListDockSearchPanel
-                    {...props.viewOptions}
-                    id={panelId}
-                    onClose={close}
-                    search={<SessionListSearch {...props.searchOptions} dock expanded onExpandedChange={close} />}
-                    matchingCount={props.matchingCount}
-                    markAllReadLabel={props.markAllReadLabel}
-                    onMarkAllRead={() => {
-                        close()
-                        props.onMarkAllRead()
-                    }}
-                />
-            )}
-            <div className="session-dock" role="group" aria-label={t('sessions.dock.label')}>
-                <SessionListActionButton
-                    ref={triggerRef}
-                    dock
-                    label={t('sessions.dock.searchAndFilter')}
-                    icon={<SearchIcon className="h-5 w-5" />}
-                    active={open || Boolean(normalizeSearch(props.searchOptions.value)) || isCustomizedView(props.viewOptions)}
-                    aria-expanded={open}
-                    aria-controls={open ? panelId : undefined}
-                    onClick={() => open ? close() : setOpen(true)}
-                    onKeyDown={event => {
-                        if (open && event.key === 'Escape') close()
-                    }}
-                    data-testid="session-list-view-button"
-                />
-                <SessionListNavigationContext.Provider value={leaveList}>
-                    {props.onNewSession && (
-                        <SessionListNavigationButton
-                            dock primary
-                            label={t('sessions.dock.new')}
-                            title={t('newSession.quick.createProject')}
-                            icon={<PlusIcon className="h-5 w-5" />}
-                            onNavigate={props.onNewSession}
-                        />
-                    )}
-                    {props.children}
-                </SessionListNavigationContext.Provider>
-            </div>
-        </div>
+    const panel = useWorkspaceSearchPanel()
+    if (!panel) return null
+    return createPortal(
+        <SessionListDockSearchPanel
+            {...props.viewOptions}
+            id={panel.id}
+            onClose={panel.close}
+            search={<SessionListSearch {...props.searchOptions} dock expanded onExpandedChange={panel.close} />}
+            matchingCount={props.matchingCount}
+            markAllReadLabel={props.markAllReadLabel}
+            onMarkAllRead={() => {
+                panel.close()
+                props.onMarkAllRead()
+            }}
+        />,
+        panel.host
     )
 }
 
@@ -2372,7 +2265,7 @@ export function SessionList(props: {
     const hasDesktop = useMemo(() => props.sessions.some(session => !!session.metadata?.codexDesktop)
         || Object.values(machinesById).some(machine => Boolean(machine.metadata?.codexProjects?.projects.length)), [props.sessions, machinesById])
     const hasCodexWorktrees = useMemo(() => props.sessions.some(isCodexWorktreeSession), [props.sessions])
-    const { view: preferences, setView: setListView } = useSessionListView(hasDesktop)
+    const { view: preferences, setView: setListView } = useSessionListView()
     const requestedView = useMemo(() => effectiveSessionListView(preferences, hasDesktop), [preferences, hasDesktop])
     const lastSeenVersion = useSessionLastSeenVersion()
 
@@ -2433,7 +2326,8 @@ export function SessionList(props: {
         workingOnly: showWorkingOnly,
     } = appliedFilters
     const listComparator = useMemo(() => createSessionComparator(listView), [listView])
-    const compareSearchTies = phonePwa ? listComparator : undefined
+    const recentLayout = listView.layout === 'recent'
+    const compareSearchTies = phonePwa || recentLayout ? listComparator : undefined
     const {
         sessionIds: scratchlistSessionIds,
         isLoading: isScratchlistStatusLoading,
@@ -2601,14 +2495,18 @@ export function SessionList(props: {
         && contentSearchResponse?.hasPotentiallyIncompleteResults === true
 
     const resolveMachineLabel = (machineId: string | null): string => {
-        if (machineId && machineLabelsById[machineId]) {
-            return machineLabelsById[machineId]
-        }
         if (machineId) {
-            return machineId.slice(0, 8)
+            return machineLabelsById[machineId] || machinesById[machineId]?.metadata?.host || machineId.slice(0, 8)
         }
         return t('machine.unknown')
     }
+
+    const getRecentProjectLabel = (session: SessionSummary) => {
+        const path = getSessionProjectPath(session.metadata)
+        return session.metadata?.codexProject?.name || path?.split(/[\\/]+/).filter(Boolean).at(-1) || 'Other'
+    }
+
+    const getRecentMachineLabel = (session: SessionSummary) => resolveMachineLabel(session.metadata?.machineId ?? null)
 
     const sidebarSessions = useMemo(
         () => prepareSidebarSessions(listView.sort === 'codex'
@@ -2889,20 +2787,31 @@ export function SessionList(props: {
         listView.unreadOnly,
         visibleSessions
     ])
-    const machineFilteredSessions = useMemo(
-        () => activeMachineFilter === null
-            ? sessionFilteredSessions
-            : sessionFilteredSessions.filter(session =>
-                (session.metadata?.machineId ?? UNKNOWN_MACHINE_ID) === activeMachineFilter
-            ),
-        [sessionFilteredSessions, activeMachineFilter]
-
-    )
+    const machineFilteredSessions = useMemo(() => {
+        // Count actual matches before pinned/running rows are lifted or a
+        // parent is inserted purely as a container for its matching children.
+        const matches = new Map<string, SessionSummary>()
+        for (const session of sessionFilteredSessions) {
+            const machine = session.metadata?.machineId ?? null
+            if (activeMachineFilter !== null && (machine ?? UNKNOWN_MACHINE_ID) !== activeMachineFilter) continue
+            if (matches.has(session.id)) continue
+            matches.set(session.id, session)
+        }
+        return [...matches.values()]
+    }, [sessionFilteredSessions, activeMachineFilter])
     // Members of a session group render under their leader, so every section
     // below works with leaders and ungrouped sessions only.
+    const activityTree = recentLayout && listView.activityGrouping === 'machine'
+    const groupScope = activityTree ? 'project' : 'all'
+    const activityMatches = useMemo(() => {
+        if (!activityTree) return null
+        return searchScoreIndex && hasTextQuery
+            ? sortSessionsBySearchRelevance(machineFilteredSessions, searchScoreIndex, listComparator)
+            : [...machineFilteredSessions].sort(listComparator)
+    }, [activityTree, machineFilteredSessions, searchScoreIndex, hasTextQuery, listComparator])
     const sessionGroupLayout = useMemo(
-        () => layoutSessionGroups(allSessions, machineFilteredSessions),
-        [allSessions, machineFilteredSessions]
+        () => layoutSessionGroups(allSessions, machineFilteredSessions, groupScope),
+        [allSessions, machineFilteredSessions, groupScope]
     )
     const topLevelSessions = sessionGroupLayout.topLevel
     // Whole groups, for actions that reach members the list is not showing.
@@ -2952,6 +2861,14 @@ export function SessionList(props: {
         if (listView.sort === 'codex' && !hasTextQuery) return { jobs: [], working: [], pending: [] }
         return bucketRunningGroups(topLevelSessions, groupMembersByLeader, effectivePinInProgressMode, byRelevanceOrRecent, api?.hubClock?.now())
     }, [api, listClockTick, topLevelSessions, groupMembersByLeader, effectivePinInProgressMode, rowSearchScoreIndex, hasTextQuery, listComparator, compareSearchTies, listView.sort])
+    const separatelyShownSessions = useMemo(() => new Set(Object.values(runningSessions).flat().map(session => session.id)), [runningSessions])
+    const recentSessions = useMemo(() => {
+        if (!recentLayout) return []
+        const rows = topLevelSessions.filter(session => !session.globalPinned && !separatelyShownSessions.has(session.id))
+        return rowSearchScoreIndex && hasTextQuery
+            ? sortSessionsBySearchRelevance(rows, rowSearchScoreIndex, listComparator)
+            : rows.sort(listComparator)
+    }, [recentLayout, topLevelSessions, separatelyShownSessions, rowSearchScoreIndex, hasTextQuery, listComparator])
     // Keep last activity visible in text search results.
     const stoppedTimeShown = listView.activeFirst && !hasTextQuery
     const runningSessionTotal = runningSessions.jobs.length
@@ -2959,9 +2876,8 @@ export function SessionList(props: {
         + runningSessions.pending.length
     const groups = useMemo(
         () => {
-            const inProgressIds = new Set(Object.values(runningSessions).flat().map(session => session.id))
             const grouped = groupSessionsByDirectory(
-                topLevelSessions.filter(session => !session.globalPinned && !inProgressIds.has(session.id)),
+                topLevelSessions.filter(session => !session.globalPinned && !separatelyShownSessions.has(session.id)),
                 // The standalone filter panel also orders equally relevant
                 // projects. The toolbar keeps the original recency order.
                 hasTextQuery && !phonePwa ? undefined : listView
@@ -2971,7 +2887,7 @@ export function SessionList(props: {
             }
             return grouped
         },
-        [runningSessions, topLevelSessions, rowSearchScoreIndex, hasTextQuery, listView, phonePwa, compareSearchTies]
+        [separatelyShownSessions, topLevelSessions, rowSearchScoreIndex, hasTextQuery, listView, phonePwa, compareSearchTies]
     )
     // Directory groups whose rows all floated to the pinned sections still
     // render an action-only header so copy-path / new-session-in-directory
@@ -3245,16 +3161,21 @@ export function SessionList(props: {
                                             selected={s.id === selectedSessionId}
                                             showDetailedStatus={showDetailedStatus}
                                             inRunningSection
-                                            projectLabel={getSessionProjectLabel(getSessionProjectPath(s.metadata) ?? 'Other')}
-                                            machineLabel={showMachineFilterBar && activeMachineFilter === null
-                                                ? resolveMachineLabel(s.metadata?.machineId ?? null)
-                                                : undefined}
+                                            projectLabel={recentLayout
+                                                ? getRecentProjectLabel(s)
+                                                : getSessionProjectLabel(getSessionProjectPath(s.metadata) ?? 'Other')}
+                                            machineLabel={recentLayout
+                                                ? getRecentMachineLabel(s)
+                                                : showMachineFilterBar && activeMachineFilter === null
+                                                    ? resolveMachineLabel(s.metadata?.machineId ?? null)
+                                                    : undefined}
                                             contentSnippet={contentSnippetBySessionId.get(s.id)}
                                             contentSearchTruncated={contentSearchTruncatedBySessionId.has(s.id)}
                                             targetMessageId={contentTargetMessageIdBySessionId.get(s.id)}
                                             targetMessageQuery={contentSearchActive ? normalizedQuery : undefined}
                                             lastSeenVersion={lastSeenVersion}
                                             showStoppedTime={stoppedTimeShown}
+                                            recentSort={recentLayout ? listView.sort : undefined}
                                             {...getGroupRowProps(s)}
                                         />
                                         {renderGroupMembers(s)}
@@ -3269,21 +3190,21 @@ export function SessionList(props: {
         )
     }
 
-    const getNewSessionInGroup = (group: SessionGroup) => {
+    const getNewSessionInGroup = (group: ProjectLocation) => {
         if (!onNewSessionInDirectory || group.directory === 'Other') return undefined
         const machine = group.machineId ? machinesById[group.machineId] : undefined
         if (machine?.active === false || !workspaceAllowsDirectory(machine?.metadata, group.directory)) return undefined
         return () => onNewSessionInDirectory({ machineId: group.machineId, directory: group.directory })
     }
 
-    const renderNewSessionInGroupButton = (group: SessionGroup) => {
+    const renderNewSessionInGroupButton = (group: ProjectLocation) => {
         const advanced = getNewSessionInGroup(group)
         const location = group.machineId ? { machineId: group.machineId, directory: group.directory } : null
         const quick = advanced && location && machinesById[location.machineId]?.active && props.onQuickProjectSession
         const attempt = location ? props.quickProjectAttempts?.[getQuickProjectKey(location)] : undefined
         const title = t(attempt?.state === 'creating' ? 'newSession.creating' : 'sessions.group.new')
         return advanced ? (
-            <button
+            <ControlButton
                 type="button"
                 onClick={(event) => {
                     event.stopPropagation()
@@ -3297,11 +3218,11 @@ export function SessionList(props: {
                 aria-busy={attempt?.state === 'creating' || undefined}
             >
                 {attempt?.state === 'creating' ? <span aria-hidden="true">…</span> : <PlusIcon className="h-4 w-4" />}
-            </button>
+            </ControlButton>
         ) : null
     }
 
-    const renderQuickProjectStatus = ({ machineId, directory }: SessionGroup) => {
+    const renderQuickProjectStatus = ({ machineId, directory }: ProjectLocation) => {
         const attempt = machineId ? props.quickProjectAttempts?.[getQuickProjectKey({ machineId, directory })] : undefined
         if (!attempt) return null
         return (
@@ -3399,7 +3320,11 @@ export function SessionList(props: {
         }
     }
 
-    const renderGroupSessionItem = (s: SessionSummary, labels?: { projectLabel?: string; machineLabel?: string }) => (
+    const renderGroupSessionItem = (
+        s: SessionSummary,
+        labels?: { projectLabel?: string; machineLabel?: string },
+        nested = false
+    ) => (
         <SessionItem
             onRequestDelete={setDeleteTarget}
             session={s}
@@ -3421,13 +3346,13 @@ export function SessionList(props: {
             targetMessageQuery={contentSearchActive ? normalizedQuery : undefined}
             lastSeenVersion={lastSeenVersion}
             showStoppedTime={stoppedTimeShown}
-            // Labels are passed for nested members only; members never lead here.
-            {...(labels ? {} : getGroupRowProps(s))}
+            recentSort={recentLayout ? listView.sort : undefined}
+            {...(nested ? {} : getGroupRowProps(s))}
         />
     )
 
     /** The members of a session group, folded under their leader's row. */
-    const renderGroupMembers = (leader: SessionSummary) => {
+    const renderGroupMembers = (leader: SessionSummary, withinProject = false) => {
         const members = groupMembersByLeader.get(leader.id) ?? []
         if (members.length === 0) return null
         const open = isMemberListOpen(leader.id, members)
@@ -3451,14 +3376,14 @@ export function SessionList(props: {
                             const memberMachineId = member.metadata?.machineId ?? null
                             return (
                                 <Fragment key={member.id}>
-                                    {renderGroupSessionItem(member, {
-                                        projectLabel: memberProject !== leaderProject
-                                            ? getSessionProjectLabel(memberProject)
-                                            : undefined,
-                                        machineLabel: memberMachineId !== leaderMachineId
-                                            ? resolveMachineLabel(memberMachineId)
-                                            : undefined
-                                    })}
+                                    {renderGroupSessionItem(member, withinProject ? undefined : {
+                                        projectLabel: recentLayout
+                                            ? getRecentProjectLabel(member)
+                                            : memberProject !== leaderProject ? getSessionProjectLabel(memberProject) : undefined,
+                                        machineLabel: recentLayout
+                                            ? getRecentMachineLabel(member)
+                                            : memberMachineId !== leaderMachineId ? resolveMachineLabel(memberMachineId) : undefined
+                                    }, true)}
                                 </Fragment>
                             )
                         })}
@@ -3511,24 +3436,24 @@ export function SessionList(props: {
                     wrapRow('preview-controls', (
                         <div className="ml-2.5 mr-2 mt-1 mb-1.5 flex gap-1.5">
                             {canShowFewerSessions ? (
-                                <button
+                                <ControlButton
                                     type="button"
                                     onClick={() => showFewerSessions(group)}
                                     className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded-md border border-dashed border-[var(--app-border)] px-2 py-1 text-center text-xs text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)]"
                                 >
                                     <SessionPreviewArrowIcon direction="up" className="h-3 w-3 shrink-0" />
                                     {t('sessions.group.collapse', { n: collapseCount })}
-                                </button>
+                                </ControlButton>
                             ) : null}
                             {hiddenSessionCount > 0 ? (
-                                <button
+                                <ControlButton
                                     type="button"
                                     onClick={() => showMoreSessions(group)}
                                     className="flex min-w-0 flex-1 items-center justify-center gap-1 rounded-md border border-dashed border-[var(--app-border)] px-2 py-1 text-center text-xs text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)]"
                                 >
                                     <SessionPreviewArrowIcon direction="down" className="h-3 w-3 shrink-0" />
                                     {t('sessions.group.expand', { n: expandCount })}
-                                </button>
+                                </ControlButton>
                             ) : null}
                         </div>
                     ))
@@ -4006,19 +3931,29 @@ export function SessionList(props: {
             maxWidthPx={searchQuery.length > 0 ? searchMaxPx : 0}
         />
     )
+    const clearTransientFilters = () => {
+        setShowScratchlistOnly(false)
+        setShowActiveOnly(false)
+        setShowWorkingOnly(false)
+        setCustomStart('')
+        setCustomEnd('')
+        setMachineFilter(null)
+    }
     const viewOptions: SessionListViewOptions = {
         hasDesktop,
         hasCodexWorktrees,
         view: requestedView,
         onChange: setListView,
         onReset: () => {
-            setListView(hasDesktop ? { ...DEFAULT_SESSION_LIST_VIEW, sort: 'codex' } : DEFAULT_SESSION_LIST_VIEW)
-            setShowScratchlistOnly(false)
-            setShowActiveOnly(false)
-            setShowWorkingOnly(false)
-            setCustomStart('')
-            setCustomEnd('')
-            setMachineFilter(null)
+            const projectLayout = requestedView.layout === 'projects'
+            setListView({
+                ...DEFAULT_SESSION_LIST_VIEW,
+                layout: requestedView.layout,
+                activityGrouping: requestedView.activityGrouping,
+                sort: projectLayout && hasDesktop ? 'codex' : DEFAULT_SESSION_LIST_VIEW.sort,
+                activeFirst: projectLayout,
+            })
+            clearTransientFilters()
         },
         scratchlistOnly,
         onScratchlistChange: setShowScratchlistOnly,
@@ -4039,12 +3974,26 @@ export function SessionList(props: {
         totalCount: allSessions.length
     }
     const viewControl = <SessionListViewMenu {...viewOptions} datePickerCenterRef={sessionListRef} />
+    const clearFilters = () => {
+        setSearchQuery('')
+        setListView({ status: 'all', unreadOnly: false, showCodexWorktrees: false })
+        clearTransientFilters()
+    }
     const resultsPending = props.isLoading || appliedFilters !== requestedFilters
         || (showScratchlistOnly && (isScratchlistStatusLoading || scratchlistStatusError))
         || (contentSearchActive && (contentSearchLoading || contentSearchError || !contentSearchResponse))
 
     return (
-        <div ref={sessionListRef} className="flex min-h-0 w-full flex-1 flex-col">
+        <div ref={sessionListRef} className="session-list flex min-h-0 w-full flex-1 flex-col" data-list-layout={listView.layout}>
+            {renderHeader && (
+                // Let the activity lens sample the scrolling rows below the frosted heading.
+                <div data-glass-skip className={cn('session-list-heading items-center gap-2', mobileDock || recentLayout ? 'flex' : 'hidden split:flex')}>
+                    <h1 className="workspace-page-title min-w-0 flex-1">{t(recentLayout ? 'sessions.view.layout.recent' : 'sessions.heading')}</h1>
+                    {recentLayout && <ActivityViewToggle value={requestedView.activityGrouping}
+                        onChange={activityGrouping => setListView({ activityGrouping })} />}
+                </div>
+            )}
+            {mobileDock && <ActiveSessionFilters {...viewOptions} query={query} onClearSearch={() => setSearchQuery('')} />}
             {deleteTarget && <SidebarDeleteDialog key={deleteTarget.id} session={deleteTarget} api={api} onClose={() => setDeleteTarget(null)} />}
             <div className="session-list-scrollbar-offset mx-auto w-full max-w-content shrink-0">
             {showHeaderRow && !phonePwa ? (
@@ -4101,14 +4050,14 @@ export function SessionList(props: {
                                         keep: 4,
                                         widthPx: slotWidth('new', TOOLBAR_ICON_PX),
                                         node: (
-                                            <button
+                                            <ControlButton
                                                 type="button"
                                                 onClick={props.onNewSession}
                                                 className="session-list-new-button flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--app-link)] transition-colors"
                                                 title={t('sessions.new')}
                                             >
                                                 <PlusIcon className="h-5 w-5" />
-                                            </button>
+                                            </ControlButton>
                                         )
                                     })
                                 }
@@ -4136,7 +4085,7 @@ export function SessionList(props: {
                                         keep: 7,
                                         widthPx: slotWidth('mark-all', TOOLBAR_ICON_PX),
                                         node: (
-                                            <button
+                                            <ControlButton
                                                 type="button"
                                                 onClick={() => setMarkAllReadOpen(true)}
                                                 title={t('sessions.markAllRead.button', { count: unreadSessionCount })}
@@ -4144,7 +4093,7 @@ export function SessionList(props: {
                                                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
                                             >
                                                 <MarkAllReadIcon className="h-5 w-5" />
-                                            </button>
+                                            </ControlButton>
                                         )
                                     })
                                 }
@@ -4204,7 +4153,7 @@ export function SessionList(props: {
             ) : null}
             </div>
 
-            <div className="relative flex min-h-0 flex-1 flex-col">
+            <div className="session-list-viewport relative flex min-h-0 flex-1 flex-col">
             {isRefreshing || pullState !== 'idle' || props.isLoading ? (
                 <div
                     role="status"
@@ -4232,15 +4181,15 @@ export function SessionList(props: {
             <QuickUnpinFocusContext.Provider value={quickUnpinFocusRef}>
             <SessionListScrollAnchor sessions={props.sessions} className="mx-auto flex w-full max-w-content flex-col gap-1 pl-1.5 pr-2 pb-2">
                 {hasCodexWorktrees && !listView.showCodexWorktrees && sidebarSessions.length === 0 && !props.isLoading && !isFiltering ? (
-                    <button
+                    <ControlButton
                         type="button"
                         className="mx-auto px-4 py-8 text-sm text-[var(--app-link)]"
                         onClick={() => setListView({ showCodexWorktrees: true })}
                     >
                         {t('sessions.view.showCodexWorktrees')}
-                    </button>
+                    </ControlButton>
                 ) : null}
-                {props.sessions.length === 0 && !props.isLoading && !registeredDevices ? (
+                {props.sessions.length === 0 && !props.isLoading && (recentLayout || !registeredDevices) ? (
                     <SessionsEmptyState
                         onNewSession={props.onNewSession}
                         onBrowse={props.onBrowse}
@@ -4256,13 +4205,13 @@ export function SessionList(props: {
                 {props.sessions.length > 0 && scratchlistStatusError && showScratchlistOnly ? (
                     <div role="alert" className="flex flex-col items-center gap-2 px-4 py-8 text-center text-sm text-[var(--app-hint)]">
                         {t('sessions.filter.error')}
-                        <button
+                        <ControlButton
                             type="button"
                             onClick={() => { void refetchScratchlistSessionIds() }}
                             className="rounded-md px-2 py-1 text-[var(--app-link)] hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
                         >
                             {t('sessions.filter.retry')}
-                        </button>
+                        </ControlButton>
                     </div>
                 ) : null}
 
@@ -4293,7 +4242,7 @@ export function SessionList(props: {
                     </div>
                 ) : null}
 
-                {props.sessions.length > 0 && !contentSearchLoading && !contentSearchError && !contentSearchHasIncompleteResults && !isScratchlistStatusLoading && !scratchlistStatusError && (isFiltering || activeMachineFilter !== null || listView.status !== 'all' || listView.unreadOnly) && groups.length === 0 && runningSessionTotal === 0 && globalPinnedSessions.length === 0 ? (
+                {props.sessions.length > 0 && !contentSearchLoading && !contentSearchError && !contentSearchHasIncompleteResults && !isScratchlistStatusLoading && !scratchlistStatusError && (isFiltering || activeMachineFilter !== null || listView.status !== 'all' || listView.unreadOnly) && (recentLayout ? recentSessions.length === 0 : groups.length === 0) && runningSessionTotal === 0 && globalPinnedSessions.length === 0 ? (
                     <div className="px-4 py-8 text-center text-sm text-[var(--app-hint)]">
                         {contentSearchActive
                             ? contentSearchReady
@@ -4302,10 +4251,16 @@ export function SessionList(props: {
                                     : t('sessions.search.content.noResults')
                                 : t('sessions.search.content.minQuery')
                             : t('sessions.search.noResults')}
+                        {mobileDock && !resultsPending && (
+                            <ControlButton type="button" onClick={clearFilters}
+                                className="mx-auto mt-2 block min-h-[44px] rounded-full px-4 font-medium text-[var(--app-link)] hover:bg-[var(--app-subtle-bg)]">
+                                {t('sessions.filter.clearAll')}
+                            </ControlButton>
+                        )}
                     </div>
                 ) : null}
 
-                {registeredDevices && <DeviceProjectList machines={machinesById} labels={machineLabelsById} groups={groups} allGroups={allGroups}
+                {!recentLayout && registeredDevices && <DeviceProjectList machines={machinesById} labels={machineLabelsById} groups={groups} allGroups={allGroups}
                     filter={activeMachineFilter} searching={isFiltering} codexOrder={listView.sort === 'codex'} includeEmpty={!isFiltering && listView.status === 'all'} renderGroup={renderDirectoryGroup} />}
                 {globalPinnedSessions.length > 0 ? (
                     <div key="pinned-section">
@@ -4350,16 +4305,21 @@ export function SessionList(props: {
                                             selected={s.id === selectedSessionId}
                                             showDetailedStatus={showDetailedStatus}
                                             inRunningSection
-                                            projectLabel={getSessionProjectLabel(getSessionProjectPath(s.metadata) ?? 'Other')}
-                                            machineLabel={showMachineFilterBar && activeMachineFilter === null
-                                                ? resolveMachineLabel(s.metadata?.machineId ?? null)
-                                                : undefined}
+                                            projectLabel={recentLayout
+                                                ? getRecentProjectLabel(s)
+                                                : getSessionProjectLabel(getSessionProjectPath(s.metadata) ?? 'Other')}
+                                            machineLabel={recentLayout
+                                                ? getRecentMachineLabel(s)
+                                                : showMachineFilterBar && activeMachineFilter === null
+                                                    ? resolveMachineLabel(s.metadata?.machineId ?? null)
+                                                    : undefined}
                                             contentSnippet={contentSnippetBySessionId.get(s.id)}
                                             contentSearchTruncated={contentSearchTruncatedBySessionId.has(s.id)}
                                             targetMessageId={contentTargetMessageIdBySessionId.get(s.id)}
                                             targetMessageQuery={contentSearchActive ? normalizedQuery : undefined}
                                             lastSeenVersion={lastSeenVersion}
                                             showStoppedTime={stoppedTimeShown}
+                                            recentSort={recentLayout ? listView.sort : undefined}
                                             {...getGroupRowProps(s)}
                                         />
                                         {renderGroupMembers(s)}
@@ -4379,24 +4339,45 @@ export function SessionList(props: {
                     count: runningSessionTotal,
                     bucketKeys: ['jobs', 'working', 'pending'],
                 })}
-                {!registeredDevices && groups.map(renderDirectoryGroup)}
-                {actionOnlyGroups.map(renderActionOnlyGroupHeader)}
+                {recentLayout ? (
+                    <RecentSessionActivity key={identity ?? 'local'} sessions={recentSessions}
+                        matches={activityMatches} getMachineLabel={resolveMachineLabel}
+                        leaderIdByMember={sessionGroupLayout.leaderIdByMember}
+                        selectedId={folderSelectedId} searching={normalizedQuery.length > 0}
+                        storageScope={identity} isUnread={isSessionUnread} now={api?.hubClock?.now()}
+                        renderNew={renderNewSessionInGroupButton} renderAttempt={renderQuickProjectStatus}
+                        getVisibleRows={(sessions, limit) => getVisibleSessionPreview(sessions, {
+                            limit,
+                            selectedSessionId: folderSelectedId,
+                            isRequired: rowHasWaitingMember,
+                        })}
+                        renderRow={session => (
+                            <Fragment key={session.id}>
+                                {renderGroupSessionItem(session, activityTree ? undefined : {
+                                    projectLabel: getRecentProjectLabel(session),
+                                    machineLabel: getRecentMachineLabel(session),
+                                })}
+                                {renderGroupMembers(session, activityTree)}
+                            </Fragment>
+                        )} />
+                ) : (
+                    <>
+                        {!registeredDevices && groups.map(renderDirectoryGroup)}
+                        {actionOnlyGroups.map(renderActionOnlyGroupHeader)}
+                    </>
+                )}
             </SessionListScrollAnchor>
             </QuickUnpinFocusContext.Provider>
             </div>
             </div>
             {mobileDock && (
-                <SessionListDock
+                <WorkspaceSessionFilters
                     searchOptions={searchOptions}
                     viewOptions={viewOptions}
                     matchingCount={resultsPending ? undefined : machineFilteredSessions.length}
                     markAllReadLabel={unreadSessionCount > 0 ? t('sessions.markAllRead.button', { count: unreadSessionCount }) : undefined}
                     onMarkAllRead={() => setMarkAllReadOpen(true)}
-                    onNewSession={renderHeader ? props.onNewSession : undefined}
-                >
-                    {props.toolbarExtras?.map(extra => <Fragment key={extra.id}>{extra.node}</Fragment>)}
-                    {props.headerActions}
-                </SessionListDock>
+                />
             )}
             <ConfirmDialog
                 isOpen={markAllReadOpen}

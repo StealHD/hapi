@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useEffect, useId, useRef, useState } from 'react'
 import { HoverTooltip } from '@/components/HoverTooltip'
 import {
@@ -57,7 +58,7 @@ function MachineHealthHint() {
     }, [clickOpen])
 
     const target = (
-        <button
+        <ControlButton
             type="button"
             className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-current text-[9px] font-semibold leading-none text-[var(--app-hint)]"
             aria-label={t('machine.health.tooltip.hint')}
@@ -77,7 +78,7 @@ function MachineHealthHint() {
             }}
         >
             ?
-        </button>
+        </ControlButton>
     )
 
     return (

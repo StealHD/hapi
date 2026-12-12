@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { CloseIcon } from '@/components/icons'
@@ -449,7 +450,7 @@ export function ZoomableLightbox(props: ZoomableLightboxProps) {
                     >
                         <div className="pointer-events-auto flex items-center gap-2 border-b border-white/10 bg-black/70 px-3 py-2 backdrop-blur-sm">
                             <div className="min-w-0 flex-1 truncate text-sm font-medium">{title ?? ariaLabel}</div>
-                            <button
+                            <ControlButton
                                 type="button"
                                 onClick={() => zoomBy(-SCALE_STEP)}
                                 className="rounded bg-white/10 px-3 py-1 text-sm hover:bg-white/20 disabled:opacity-40"
@@ -457,16 +458,16 @@ export function ZoomableLightbox(props: ZoomableLightboxProps) {
                                 title="Zoom out"
                             >
                                 −
-                            </button>
-                            <button
+                            </ControlButton>
+                            <ControlButton
                                 type="button"
                                 onClick={resetView}
                                 className="rounded bg-white/10 px-3 py-1 text-sm hover:bg-white/20"
                                 title="Fit to screen"
                             >
                                 {zoomLabel}
-                            </button>
-                            <button
+                            </ControlButton>
+                            <ControlButton
                                 type="button"
                                 onClick={() => zoomBy(SCALE_STEP)}
                                 className="rounded bg-white/10 px-3 py-1 text-sm hover:bg-white/20 disabled:opacity-40"
@@ -474,15 +475,15 @@ export function ZoomableLightbox(props: ZoomableLightboxProps) {
                                 title="Zoom in"
                             >
                                 +
-                            </button>
-                            <button
+                            </ControlButton>
+                            <ControlButton
                                 type="button"
                                 onClick={closeViewer}
                                 className="flex h-8 w-8 items-center justify-center rounded bg-white/10 hover:bg-white/20"
                                 title="Close"
                             >
                                 <CloseIcon className="h-4 w-4" />
-                            </button>
+                            </ControlButton>
                         </div>
                     </div>
                 </DialogPrimitive.Content>

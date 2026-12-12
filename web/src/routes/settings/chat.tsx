@@ -1,3 +1,4 @@
+import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from '@/lib/use-translation'
 import { useAppContext } from '@/lib/app-context'
@@ -24,12 +25,13 @@ import { writeAutoBridgeTransientModelErrors } from '@/lib/modelErrorBridgePrefs
 
 function ChatSurfaceColorControl(props: {
     label: string
+    surface: 'tool-group' | 'user-message'
     preference: ChatSurfaceColorPreference
     onPresetChange: (preset: ChatSurfaceColorPreset) => void
     onCustomChange: (value: string) => void
 }) {
     const { t } = useTranslation()
-    const pickerValue = getChatSurfaceColorPickerValue(props.preference)
+    const pickerValue = getChatSurfaceColorPickerValue(props.preference, props.surface)
     return (
         <div className="px-3 py-3">
             <SettingsFieldLabel>{props.label}</SettingsFieldLabel>
@@ -38,16 +40,16 @@ function ChatSurfaceColorControl(props: {
                     const preference = toPresetChatSurfaceColorPreference(option.value)
                     const selected = props.preference === preference
                     return (
-                        <button key={option.value} type="button" role="radio" aria-checked={selected} onClick={() => props.onPresetChange(option.value)} className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 text-sm ${selected ? 'border-[var(--app-link)] bg-[var(--app-subtle-bg)] text-[var(--app-link)]' : 'border-[var(--app-border)] text-[var(--app-fg)]'}`}>
-                            <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: getChatSurfaceColorPickerValue(preference) }} />
+                        <ControlButton key={option.value} type="button" role="radio" aria-checked={selected} onClick={() => props.onPresetChange(option.value)} className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 text-sm ${selected ? 'border-[var(--app-link)] bg-[var(--app-subtle-bg)] text-[var(--app-link)]' : 'border-[var(--app-border)] text-[var(--app-fg)]'}`}>
+                            <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: getChatSurfaceColorPickerValue(preference, props.surface) }} />
                             <span className="truncate">{t(option.labelKey)}</span>
-                        </button>
+                        </ControlButton>
                     )
                 })}
             </div>
             <label className="mt-3 flex items-center justify-between gap-3 text-sm text-[var(--app-hint)]">
                 {t('settings.chat.surfaceColor.custom')}
-                <input type="color" value={pickerValue} onChange={(event) => props.onCustomChange(event.target.value)} className="h-9 w-12 cursor-pointer border-0 bg-transparent p-0" />
+                <ControlInput type="color" value={pickerValue} onChange={(event) => props.onCustomChange(event.target.value)} className="h-9 w-12 cursor-pointer border-0 bg-transparent p-0" />
             </label>
         </div>
     )
@@ -164,8 +166,8 @@ export default function SettingsChatPage() {
                 />
             </SettingsSection>
             <SettingsSection title={t('settings.chat.colors')}>
-                <ChatSurfaceColorControl label={t('settings.chat.groupedToolBackground')} preference={toolGroupBackground} onPresetChange={(preset) => setToolGroupBackground(toPresetChatSurfaceColorPreference(preset))} onCustomChange={(value) => setToolGroupBackground(toCustomChatSurfaceColorPreference(value))} />
-                <ChatSurfaceColorControl label={t('settings.chat.userMessageBackground')} preference={userMessageBackground} onPresetChange={(preset) => setUserMessageBackground(toPresetChatSurfaceColorPreference(preset))} onCustomChange={(value) => setUserMessageBackground(toCustomChatSurfaceColorPreference(value))} />
+                <ChatSurfaceColorControl surface="tool-group" label={t('settings.chat.groupedToolBackground')} preference={toolGroupBackground} onPresetChange={(preset) => setToolGroupBackground(toPresetChatSurfaceColorPreference(preset))} onCustomChange={(value) => setToolGroupBackground(toCustomChatSurfaceColorPreference(value))} />
+                <ChatSurfaceColorControl surface="user-message" label={t('settings.chat.userMessageBackground')} preference={userMessageBackground} onPresetChange={(preset) => setUserMessageBackground(toPresetChatSurfaceColorPreference(preset))} onCustomChange={(value) => setUserMessageBackground(toCustomChatSurfaceColorPreference(value))} />
             </SettingsSection>
             {isOwner ? (
                 <SettingsSection title={t('settings.chat.modelErrors')}>

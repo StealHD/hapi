@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react'
 import {
     AttachmentPrimitive,
@@ -104,7 +105,7 @@ function DragHandle(props: AttachmentDragHandleProps & { isFile?: boolean }) {
     const isFile = props.isFile === true
 
     return (
-        <button
+        <ControlButton
             type="button"
             data-testid="attachment-drag-handle"
             aria-label={props.ariaLabel}
@@ -122,7 +123,7 @@ function DragHandle(props: AttachmentDragHandleProps & { isFile?: boolean }) {
                     <DragHandleIcon />
                 </span>
             )}
-        </button>
+        </ControlButton>
     )
 }
 
@@ -272,7 +273,7 @@ export function AttachmentItem(props: {
             onContextMenu={props.dragHandleProps?.onSurfaceContextMenu}
         >
             {showRetry ? (
-                <button
+                <ControlButton
                     type="button"
                     className="hapi-composer-attachment-control hapi-composer-attachment-file-control -mx-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-transparent text-red-500 transition-colors hover:text-red-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--app-link)] disabled:cursor-wait disabled:opacity-60"
                     aria-label={t('attachment.retryUpload')}
@@ -281,7 +282,7 @@ export function AttachmentItem(props: {
                     onClick={() => { void retryUpload() }}
                 >
                     <RefreshIcon className="h-[18px] w-[18px]" />
-                </button>
+                </ControlButton>
             ) : props.dragHandleProps && !isError ? (
                 <DragHandle {...props.dragHandleProps} isFile />
             ) : null}

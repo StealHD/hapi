@@ -1,3 +1,5 @@
+import { ControlButton } from '@/components/ui/glass-controls'
+import '@/components/settings/settings-surfaces.css'
 import { accountStorage } from '@/lib/accountStorage'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -49,7 +51,8 @@ import {
     saveNewSessionFormDraft,
     shouldRestoreNewSessionFormDraft
 } from './newSessionFormDraft'
-import { isOpencodeReasoningEffortValid } from './types'
+import { isOpencodeReasoningEffortValid, MODEL_OPTIONS } from './types'
+import { ProjectBasics, ProjectForm, ProjectOptions } from './ProjectForm'
 import type { AgentType, LaunchEffort, CodexReasoningEffort, NewSessionServiceTier, SessionType } from './types'
 import { ActionButtons } from './ActionButtons'
 import { AgentSelector } from './AgentSelector'
@@ -103,6 +106,7 @@ import { useToast } from '@/lib/toast-context'
 
 
 export function NewSession(props: {
+    hasWorkspaceDock?: boolean
     api: ApiClient
     machines: Machine[]
     isLoading?: boolean
@@ -111,6 +115,8 @@ export function NewSession(props: {
     onChooseFolder?: (args: { machineId: string | null; directory: string }) => void
     initialDirectory?: string
     initialMachineId?: string
+    formEntryKey?: string
+    directoryPickerOrigin?: string
 }) {
     const { haptic } = usePlatform()
     const { t } = useTranslation()
@@ -150,8 +156,18 @@ export function NewSession(props: {
     const hubModelsRef = useRef(hubPeerSpawnDefaults?.models)
     hubModelsRef.current = hubPeerSpawnDefaults?.models
 
-    const [machineId, setMachineId] = useState<string | null>(props.initialMachineId ?? null)
-    const [directory, setDirectory] = useState(props.initialDirectory ?? '')
+    // Back returns to the original entry. Choosing a directory creates another
+    // entry that explicitly identifies that form. Independent Browse has neither.
+    const draft = useMemo(() => {
+        const saved = loadNewSessionFormDraft()
+        if (!saved || saved.formEntryKey === props.formEntryKey) return saved
+        return props.directoryPickerOrigin && saved.formEntryKey === props.directoryPickerOrigin ? saved : null
+    }, [props.formEntryKey, props.directoryPickerOrigin])
+    const backingOut = draft && draft.formEntryKey && draft.formEntryKey === props.formEntryKey
+    const initialMachineId = backingOut ? draft.machineId : props.initialMachineId
+    const initialDirectory = backingOut ? draft.directory : props.initialDirectory
+    const [machineId, setMachineId] = useState<string | null>(initialMachineId ?? null)
+    const [directory, setDirectory] = useState(initialDirectory ?? '')
     const [suppressSuggestions, setSuppressSuggestions] = useState(false)
     const [isDirectoryFocused, setIsDirectoryFocused] = useState(false)
     const [agent, setAgent] = useState<AgentType>(loadPreferredAgent)
@@ -305,33 +321,26 @@ export function NewSession(props: {
     }, [agent])
 
     useEffect(() => {
-        if (props.initialDirectory !== undefined) {
-            setDirectory(props.initialDirectory)
+        if (initialDirectory !== undefined) {
+            setDirectory(initialDirectory)
         }
-    }, [props.initialDirectory])
+    }, [initialDirectory])
 
     useEffect(() => {
-        if (props.initialMachineId !== undefined) {
-            setMachineId(props.initialMachineId)
+        if (initialMachineId !== undefined) {
+            setMachineId(initialMachineId)
         }
-    }, [props.initialMachineId])
+    }, [initialMachineId])
 
     const restoredFromBrowseRef = useRef(false)
     useEffect(() => {
-        if (restoredFromBrowseRef.current) {
+        if (!draft || restoredFromBrowseRef.current) {
             return
         }
-        if (!shouldRestoreNewSessionFormDraft({
-            initialDirectory: props.initialDirectory,
-            initialMachineId: props.initialMachineId
-        })) {
+        if (!backingOut && !shouldRestoreNewSessionFormDraft({ initialDirectory })) {
             return
         }
-        const draft = loadNewSessionFormDraft()
-        if (!draft) {
-            return
-        }
-        const targetMachineId = props.initialMachineId ?? machineId
+        const targetMachineId = initialMachineId ?? machineId
         if (!newSessionDraftMatchesMachine(draft, targetMachineId)) {
             clearNewSessionFormDraft()
             return
@@ -363,8 +372,10 @@ export function NewSession(props: {
         setWorktreeName(draft.worktreeName)
         clearNewSessionFormDraft()
     }, [
-        props.initialDirectory,
-        props.initialMachineId,
+        draft,
+        backingOut,
+        initialDirectory,
+        initialMachineId,
         machineId
     ])
 
@@ -439,14 +450,14 @@ export function NewSession(props: {
 
         if (foundLast) {
             setMachineId(foundLast.id)
-            if (!props.initialDirectory) {
+            if (!initialDirectory) {
                 const paths = getRecentPaths(foundLast.id)
                 if (paths[0]) setDirectory(paths[0])
             }
         } else if (props.machines[0]) {
             setMachineId(props.machines[0].id)
         }
-    }, [props.machines, machineId, getLastUsedMachineId, getRecentPaths, props.initialDirectory])
+    }, [props.machines, machineId, getLastUsedMachineId, getRecentPaths, initialDirectory])
 
     const selectedMachine = useMemo(
         () => (machineId ? props.machines.find((machine) => machine.id === machineId) ?? null : null),
@@ -1888,6 +1899,8 @@ export function NewSession(props: {
             return
         }
         saveNewSessionFormDraft({
+            formEntryKey: props.formEntryKey,
+            directory,
             agent,
             model: agent === 'agy'
                 ? (agySelectedModel ?? 'auto')
@@ -1912,6 +1925,8 @@ export function NewSession(props: {
         props.onChooseFolder({ machineId, directory: trimmedDirectory })
     }, [
         props.onChooseFolder,
+        props.formEntryKey,
+        directory,
         agent,
         model,
         opencodeSelectedModel,
@@ -2346,348 +2361,367 @@ export function NewSession(props: {
         && !hubDefaultsPending
     )
 
+    const modelOptions = agent === 'codex' ? codexModelOptions
+        : agent === 'grok' ? grokModelOptions
+        : agent === 'copilot' ? copilotModelOptions
+        : agent === 'kimi' ? kimiModelOptions
+        : agent === 'pi' ? (showPiLaunchConfig ? piModelOptions : undefined)
+        : claudeModelOptions
+    const modelError = agent === 'codex' ? codexModelsState.error
+        : agent === 'grok' ? grokModelsState.error
+        : agent === 'copilot' ? copilotModelsState.error
+        : agent === 'kimi' ? kimiModelsState.error
+        : agent === 'pi' ? piModelsState.error
+        : undefined
+    const cursorModel = cursorPicker.mode === 'dual' ? cursorBaseSelectValue : model
+    const displayModel = agent === 'agy' ? agySelectedChoice?.name ?? agySelectedModel
+        : agent === 'opencode' ? opencodeModelsState.availableModels.find(item => item.modelId === opencodeSelectedModel)?.name ?? opencodeSelectedModel
+        : agent === 'dsh' ? dshModelsState.availableModels.find(item => item.modelId === dshSelectedModel)?.name ?? dshSelectedModel
+        : agent === 'cursor' ? cursorPicker.modelOptions.find(item => item.value === cursorModel)?.label ?? cursorModel
+        : (modelOptions ?? MODEL_OPTIONS[agent]).find(item => item.value === model)?.label ?? model
+    const permission = agent === 'grok' ? grokPermissionMode : nativePermissionMode
+    const optionWarning = Boolean(modelError
+        || (agent === 'agy' && (agyModelsState.error || agyModelsState.warning))
+        || (agent === 'opencode' && opencodeModelsState.error)
+        || (agent === 'cursor' && cursorModelsState.error)
+        || (agent === 'dsh' && dshModelsState.error))
+
+    const actions = (
+        <ActionButtons
+            isPending={isCreating || isPending || isImportingCodexSession || isImportingPiSession || isImportingOpencodeSession || isImportingClaudeSession || isImportingCursorSession}
+            canCreate={canCreate}
+            isDisabled={isFormDisabled}
+            createLabel={createLabel}
+            onCancel={props.onCancel}
+            onCreate={handleCreate}
+        />
+    )
+
     return (
-        <div className="flex flex-col divide-y divide-[var(--app-divider)] [&>div]:pr-[10px] lg:[&>div]:pr-3">
-            <MachineSelector
-                machines={props.machines}
-                machineId={machineId}
-                isLoading={props.isLoading}
-                isDisabled={isFormDisabled}
-                onChange={handleMachineChange}
-            />
-            {runnerSpawnError ? (
-                <details className="px-3 py-2 text-xs text-[var(--app-hint)]">
-                    <summary className="cursor-pointer font-medium">{t('newSession.previousRunnerError')}</summary>
-                    <p className="mt-2 break-words">{runnerSpawnError}</p>
-                </details>
-            ) : null}
-            <DirectorySection
-                directory={directory}
-                suggestions={suggestions}
-                selectedIndex={selectedIndex}
-                isDisabled={isFormDisabled}
-                recentPaths={recentPaths}
-                statusMessage={directoryStatusMessage}
-                statusTone={directoryStatusTone}
-                onDirectoryChange={handleDirectoryChange}
-                onDirectoryFocus={handleDirectoryFocus}
-                onDirectoryBlur={handleDirectoryBlur}
-                onDirectoryKeyDown={handleDirectoryKeyDown}
-                onSuggestionSelect={handleSuggestionSelect}
-                onPathClick={handlePathClick}
-                onChooseFolder={props.onChooseFolder ? handleChooseFolderClick : undefined}
-            />
-            <SessionTypeSelector
-                sessionType={sessionType}
-                worktreeName={worktreeName}
-                worktreeInputRef={worktreeInputRef}
-                isDisabled={isFormDisabled}
-                onSessionTypeChange={setSessionType}
-                onWorktreeNameChange={setWorktreeName}
-            />
-            <AgentSelector
-                agent={agent}
-                agents={agentOptions}
-                isDisabled={isFormDisabled || agentAvailability.isLoading || Boolean(agentAvailability.error)}
-                onAgentChange={handleAgentChange}
-            />
-            {agentAvailability.isLoading ? (
-                <div className="px-3 py-2 text-xs text-[var(--app-hint)]">
-                    {t('newSession.agentAvailabilityLoading')}
-                </div>
-            ) : agentAvailability.error ? (
-                <div className="flex items-center justify-between gap-3 px-3 py-2 text-xs text-red-600">
-                    <span>
-                        {agentAvailability.upgradeRequired
-                            ? t('newSession.runnerUpgradeRequired')
-                            : t('newSession.agentAvailabilityFailed')}
-                    </span>
-                    <button type="button" className="underline" onClick={agentAvailability.refetch}>
-                        {t('button.retry')}
-                    </button>
-                </div>
-            ) : machineId && availableAgents.length === 0 ? (
-                <div className="px-3 py-2 text-xs text-red-600">
-                    {t('newSession.noAvailableAgents')}
-                </div>
-            ) : null}
-            {agent === 'codex' ? (
-                <CodexImportActions
-                    selectedSession={selectedCodexImportSession}
-                    isLoading={isLoadingCodexImportSessions}
+        <ProjectForm workspace={props.hasWorkspaceDock} actions={actions}>
+            <ProjectBasics>
+                <MachineSelector
+                    machines={props.machines}
+                    machineId={machineId}
+                    isLoading={props.isLoading}
                     isDisabled={isFormDisabled}
-                    error={codexImportError}
-                    onChooseHistory={() => {
-                        setIsCodexImportDialogOpen(true)
-                        void loadCodexImportSessions()
-                    }}
-                    onClear={() => setSelectedCodexImportSessionId(null)}
+                    onChange={handleMachineChange}
                 />
-            ) : null}
-            {agent === 'pi' ? (
-                <PiImportActions
-                    selectedSession={selectedPiImportSession}
-                    isLoading={piImport.isLoading}
+                {runnerSpawnError ? (
+                    <details className="px-3 py-2 text-xs text-[var(--app-hint)]">
+                        <summary data-glass-control="row" className="cursor-pointer font-medium">{t('newSession.previousRunnerError')}</summary>
+                        <p className="mt-2 break-words">{runnerSpawnError}</p>
+                    </details>
+                ) : null}
+                <DirectorySection
+                    directory={directory}
+                    suggestions={suggestions}
+                    selectedIndex={selectedIndex}
                     isDisabled={isFormDisabled}
-                    error={piImport.error}
-                    onChooseHistory={() => {
-                        setIsPiImportDialogOpen(true)
-                        void piImport.refresh()
-                    }}
-                    onClear={() => setSelectedPiImportSessionId(null)}
+                    recentPaths={recentPaths}
+                    statusMessage={directoryStatusMessage}
+                    statusTone={directoryStatusTone}
+                    onDirectoryChange={handleDirectoryChange}
+                    onDirectoryFocus={handleDirectoryFocus}
+                    onDirectoryBlur={handleDirectoryBlur}
+                    onDirectoryKeyDown={handleDirectoryKeyDown}
+                    onSuggestionSelect={handleSuggestionSelect}
+                    onPathClick={handlePathClick}
+                    onChooseFolder={props.onChooseFolder ? handleChooseFolderClick : undefined}
                 />
-            ) : null}
-            {agent === 'opencode' ? (
-                <OpencodeImportActions
-                    selectedSession={selectedOpencodeImportSession}
-                    isLoading={opencodeImport.isLoading}
+                <SessionTypeSelector
+                    sessionType={sessionType}
+                    worktreeName={worktreeName}
+                    worktreeInputRef={worktreeInputRef}
                     isDisabled={isFormDisabled}
-                    error={opencodeImport.error}
-                    onChooseHistory={() => {
-                        setIsOpencodeImportDialogOpen(true)
-                        void opencodeImport.refresh()
-                    }}
-                    onClear={() => setSelectedOpencodeImportSessionId(null)}
+                    onSessionTypeChange={setSessionType}
+                    onWorktreeNameChange={setWorktreeName}
                 />
-            ) : null}
-            {agent === 'claude' ? (
-                <ClaudeImportActions
-                    selectedSession={selectedClaudeImportSession}
-                    isLoading={claudeImport.isLoading}
-                    isDisabled={isFormDisabled}
-                    error={claudeImport.error}
-                    onChooseHistory={() => {
-                        setIsClaudeImportDialogOpen(true)
-                        void claudeImport.refresh()
-                    }}
-                    onClear={() => setSelectedClaudeImportSessionId(null)}
-                />
-            ) : null}
-            {agent === 'cursor' ? (
-                <CursorImportActions
-                    selectedSession={selectedCursorImportSession}
-                    isLoading={cursorImport.isLoading}
-                    isDisabled={isFormDisabled}
-                    error={cursorImport.error}
-                    onChooseHistory={() => {
-                        setIsCursorImportDialogOpen(true)
-                        void cursorImport.refresh()
-                    }}
-                    onClear={() => setSelectedCursorImportSessionId(null)}
-                />
-            ) : null}
-            {agent === 'dsh' ? (
-                <ModelSelector
+                <AgentSelector
                     agent={agent}
-                    model={dshSelectedModel ?? 'auto'}
-                    options={[
-                        { value: 'auto', label: 'Default' },
-                        ...dshModelsState.availableModels.map((entry) => ({
-                            value: entry.modelId,
-                            label: entry.name ?? entry.modelId
-                        }))
-                    ]}
-                    isDisabled={isFormDisabled}
-                    isLoading={dshModelsState.isLoading}
-                    error={dshModelsState.error
-                        ? `${t('newSession.model.loadFailed')}: ${dshModelsState.error}`
-                        : null}
-                    onModelChange={(value) => {
-                        editedModelRef.current = true
-                        setDshSelectedModel(value === 'auto' ? null : value)
-                    }}
+                    agents={agentOptions}
+                    isDisabled={isFormDisabled || agentAvailability.isLoading || Boolean(agentAvailability.error)}
+                    onAgentChange={handleAgentChange}
                 />
-            ) : agent === 'agy' ? (
-                <AgyModelSelector
-                    machineId={machineId}
-                    isLoading={agyModelsState.isLoading}
-                    error={agyModelsState.error}
-                    warning={agyModelsState.warning}
-                    isFetching={agyModelsState.isFetching}
-                    availableModels={agyModelChoices}
-                    selectedModel={agySelectedModel}
-                    onModelChange={(modelId) => {
-                        editedModelRef.current = true
-                        agyModelPickedByUserRef.current = modelId !== null
-                        setAgySelectedModel(modelId)
-                        const levels = agyModelChoices.find((choice) => choice.modelId === modelId)?.supportedEfforts ?? []
-                        if (!levels.some((level) => level === effort)) setEffort('auto')
-                    }}
-                    onRetry={agyModelsState.refetch}
-                />
-            ) : agent === 'opencode' ? (
-                <OpencodeModelSelector
-                    cwd={deferredDirectory}
-                    machineId={machineId}
-                    isLoading={opencodeModelsState.isLoading}
-                    error={opencodeModelsState.error}
-                    availableModels={opencodeModelsState.availableModels}
-                    currentModelId={opencodeModelsState.currentModelId}
-                    selectedModel={opencodeSelectedModel}
-                    onModelChange={(modelId) => {
-                        editedModelRef.current = true
-                        setOpencodeSelectedModel(modelId)
-                    }}
-                    onRetry={opencodeModelsState.refetch}
-                />
-            ) : (
-                agent === 'cursor' ? (
-                    <>
-                        <ModelSelector
-                            agent={agent}
-                            model={cursorPicker.mode === 'dual' ? cursorBaseSelectValue : model}
-                            options={cursorPicker.modelOptions}
-                            isDisabled={cursorModelPickersDisabled}
-                            isLoading={cursorModelsState.isLoading}
-                            error={cursorModelsState.error
-                                ? `${t('newSession.model.loadFailed')}: ${cursorModelsState.error}`
-                                : null}
-                            onModelChange={(value) => {
-                                if (cursorPicker.mode === 'dual') {
-                                    handleCursorBaseChange(value)
-                                    return
-                                }
-                                editedModelRef.current = true
-                                setModel(value)
-                                setCursorSelectedBase(
-                                    value === 'auto' ? 'auto' : resolveCursorBaseFromWire(value, cursorPicker.catalog)
-                                )
-                            }}
-                        />
-                        {showCursorVariantPicker ? (
-                            <ModelSelector
-                                agent={agent}
-                                model={cursorEffortSelectValue}
-                                label={t('misc.variant')}
-                                options={cursorVariantSelectOptions}
-                                isDisabled={cursorModelPickersDisabled}
-                                isLoading={cursorModelsState.isLoading}
-                                onModelChange={handleCursorEffortChange}
-                            />
-                        ) : null}
-                        {cursorModelsUnavailable ? (
-                            <div className="px-3 pb-3 text-xs text-[var(--app-hint)]">
-                                {t('newSession.model.cursorUnavailable')}
-                            </div>
-                        ) : null}
-                    </>
-                ) : (
+                {agentAvailability.isLoading ? (
+                    <div className="px-3 py-2 text-xs text-[var(--app-hint)]">
+                        {t('newSession.agentAvailabilityLoading')}
+                    </div>
+                ) : agentAvailability.error ? (
+                    <div className="flex items-center justify-between gap-3 px-3 py-2 text-xs text-red-600">
+                        <span>
+                            {agentAvailability.upgradeRequired
+                                ? t('newSession.runnerUpgradeRequired')
+                                : t('newSession.agentAvailabilityFailed')}
+                        </span>
+                        <ControlButton type="button" className="underline" onClick={agentAvailability.refetch}>
+                            {t('button.retry')}
+                        </ControlButton>
+                    </div>
+                ) : machineId && availableAgents.length === 0 ? (
+                    <div className="px-3 py-2 text-xs text-red-600">
+                        {t('newSession.noAvailableAgents')}
+                    </div>
+                ) : null}
+                {agent === 'codex' ? (
+                    <CodexImportActions
+                        selectedSession={selectedCodexImportSession}
+                        isLoading={isLoadingCodexImportSessions}
+                        isDisabled={isFormDisabled}
+                        error={codexImportError}
+                        onChooseHistory={() => {
+                            setIsCodexImportDialogOpen(true)
+                            void loadCodexImportSessions()
+                        }}
+                        onClear={() => setSelectedCodexImportSessionId(null)}
+                    />
+                ) : null}
+                {agent === 'pi' ? (
+                    <PiImportActions
+                        selectedSession={selectedPiImportSession}
+                        isLoading={piImport.isLoading}
+                        isDisabled={isFormDisabled}
+                        error={piImport.error}
+                        onChooseHistory={() => {
+                            setIsPiImportDialogOpen(true)
+                            void piImport.refresh()
+                        }}
+                        onClear={() => setSelectedPiImportSessionId(null)}
+                    />
+                ) : null}
+                {agent === 'opencode' ? (
+                    <OpencodeImportActions
+                        selectedSession={selectedOpencodeImportSession}
+                        isLoading={opencodeImport.isLoading}
+                        isDisabled={isFormDisabled}
+                        error={opencodeImport.error}
+                        onChooseHistory={() => {
+                            setIsOpencodeImportDialogOpen(true)
+                            void opencodeImport.refresh()
+                        }}
+                        onClear={() => setSelectedOpencodeImportSessionId(null)}
+                    />
+                ) : null}
+                {agent === 'claude' ? (
+                    <ClaudeImportActions
+                        selectedSession={selectedClaudeImportSession}
+                        isLoading={claudeImport.isLoading}
+                        isDisabled={isFormDisabled}
+                        error={claudeImport.error}
+                        onChooseHistory={() => {
+                            setIsClaudeImportDialogOpen(true)
+                            void claudeImport.refresh()
+                        }}
+                        onClear={() => setSelectedClaudeImportSessionId(null)}
+                    />
+                ) : null}
+                {agent === 'cursor' ? (
+                    <CursorImportActions
+                        selectedSession={selectedCursorImportSession}
+                        isLoading={cursorImport.isLoading}
+                        isDisabled={isFormDisabled}
+                        error={cursorImport.error}
+                        onChooseHistory={() => {
+                            setIsCursorImportDialogOpen(true)
+                            void cursorImport.refresh()
+                        }}
+                        onClear={() => setSelectedCursorImportSessionId(null)}
+                    />
+                ) : null}
+            </ProjectBasics>
+            <ProjectOptions
+                agent={agent}
+                model={displayModel}
+                permission={permission}
+                warning={optionWarning}
+                extras={[
+                    (agent === 'codex' || agent === 'opencode') && modelReasoningEffort !== 'default' && modelReasoningEffort,
+                    (agent === 'claude' || agent === 'grok' || agent === 'pi' || agent === 'agy') && effort !== 'auto' && effort,
+                    agent === 'cursor' && showCursorVariantPicker && cursorEffortSelectValue !== 'auto'
+                        && cursorVariantOptions.find(item => item.value === cursorEffortSelectValue)?.label,
+                    agent === 'codex' && collaborationMode !== 'default' && collaborationMode,
+                    agent === 'copilot' && copilotAgentMode !== 'interactive' && copilotAgentMode,
+                    showCodexFastMode && serviceTier === 'fast' && t('misc.fastModeFast'),
+                ]}
+            >
+                {agent === 'dsh' ? (
                     <ModelSelector
                         agent={agent}
-                        model={model}
-                        options={
-                            agent === 'codex'
-                                ? codexModelOptions
-                                : agent === 'grok'
-                                    ? grokModelOptions
-                                    : agent === 'copilot'
-                                        ? copilotModelOptions
-                                        : agent === 'kimi'
-                                            ? kimiModelOptions
-                                            : agent === 'pi'
-                                                ? (showPiLaunchConfig ? piModelOptions : undefined)
-                                        : claudeModelOptions
-                        }
-                        isDisabled={
-                            isFormDisabled
-                            || (agent === 'codex' && Boolean(codexModelsState.error))
-                            || (agent === 'grok' && Boolean(grokModelsState.error))
-                            || (agent === 'copilot' && Boolean(copilotModelsState.error))
-                            || (agent === 'kimi' && Boolean(kimiModelsState.error))
-                            || (agent === 'pi' && Boolean(piModelsState.error))
-                        }
-                        isLoading={(agent === 'codex' && codexModelsState.isLoading)
-                            || (agent === 'grok' && grokModelsState.isLoading)
-                            || (agent === 'copilot' && copilotModelsState.isLoading)
-                            || (agent === 'kimi' && kimiModelsState.isLoading)
-                            || (agent === 'pi' && piModelsState.isLoading)}
-                        error={agent === 'codex' && codexModelsState.error
-                            ? `${t('newSession.model.loadFailed')}: ${codexModelsState.error}`
-                            : agent === 'grok' && grokModelsState.error
-                                ? `${t('newSession.model.loadFailed')}: ${grokModelsState.error}`
-                                : agent === 'copilot' && copilotModelsState.error
-                                    ? `${t('newSession.model.loadFailed')}: ${copilotModelsState.error}`
-                                    : agent === 'kimi' && kimiModelsState.error
-                                        ? `${t('newSession.model.loadFailed')}: ${kimiModelsState.error}`
-                                        : agent === 'pi' && piModelsState.error
-                                            ? `${t('newSession.model.loadFailed')}: ${piModelsState.error}`
-                                    : null}
+                        model={dshSelectedModel ?? 'auto'}
+                        options={[
+                            { value: 'auto', label: 'Default' },
+                            ...dshModelsState.availableModels.map((entry) => ({
+                                value: entry.modelId,
+                                label: entry.name ?? entry.modelId
+                            }))
+                        ]}
+                        isDisabled={isFormDisabled}
+                        isLoading={dshModelsState.isLoading}
+                        error={dshModelsState.error
+                            ? `${t('newSession.model.loadFailed')}: ${dshModelsState.error}`
+                            : null}
                         onModelChange={(value) => {
                             editedModelRef.current = true
-                            setModel(value)
+                            setDshSelectedModel(value === 'auto' ? null : value)
                         }}
                     />
-                )
-            )}
-            {showPiLaunchConfig ? (
-                <EffortField
+                ) : agent === 'agy' ? (
+                    <AgyModelSelector
+                        isDisabled={isFormDisabled}
+                        machineId={machineId}
+                        isLoading={agyModelsState.isLoading}
+                        error={agyModelsState.error}
+                        warning={agyModelsState.warning}
+                        isFetching={agyModelsState.isFetching}
+                        availableModels={agyModelChoices}
+                        selectedModel={agySelectedModel}
+                        onModelChange={(modelId) => {
+                            editedModelRef.current = true
+                            agyModelPickedByUserRef.current = modelId !== null
+                            setAgySelectedModel(modelId)
+                            const levels = agyModelChoices.find((choice) => choice.modelId === modelId)?.supportedEfforts ?? []
+                            if (!levels.some((level) => level === effort)) setEffort('auto')
+                        }}
+                        onRetry={agyModelsState.refetch}
+                    />
+                ) : agent === 'opencode' ? (
+                    <OpencodeModelSelector
+                        isDisabled={isFormDisabled}
+                        cwd={deferredDirectory}
+                        machineId={machineId}
+                        isLoading={opencodeModelsState.isLoading}
+                        error={opencodeModelsState.error}
+                        availableModels={opencodeModelsState.availableModels}
+                        currentModelId={opencodeModelsState.currentModelId}
+                        selectedModel={opencodeSelectedModel}
+                        onModelChange={(modelId) => {
+                            editedModelRef.current = true
+                            setOpencodeSelectedModel(modelId)
+                        }}
+                        onRetry={opencodeModelsState.refetch}
+                    />
+                ) : (
+                    agent === 'cursor' ? (
+                        <>
+                            <ModelSelector
+                                agent={agent}
+                                model={cursorModel}
+                                options={cursorPicker.modelOptions}
+                                isDisabled={cursorModelPickersDisabled}
+                                isLoading={cursorModelsState.isLoading}
+                                error={cursorModelsState.error
+                                    ? `${t('newSession.model.loadFailed')}: ${cursorModelsState.error}`
+                                    : null}
+                                onModelChange={(value) => {
+                                    if (cursorPicker.mode === 'dual') {
+                                        handleCursorBaseChange(value)
+                                        return
+                                    }
+                                    editedModelRef.current = true
+                                    setModel(value)
+                                    setCursorSelectedBase(
+                                        value === 'auto' ? 'auto' : resolveCursorBaseFromWire(value, cursorPicker.catalog)
+                                    )
+                                }}
+                            />
+                            {showCursorVariantPicker ? (
+                                <ModelSelector
+                                    agent={agent}
+                                    model={cursorEffortSelectValue}
+                                    label={t('misc.variant')}
+                                    options={cursorVariantSelectOptions}
+                                    isDisabled={cursorModelPickersDisabled}
+                                    isLoading={cursorModelsState.isLoading}
+                                    onModelChange={handleCursorEffortChange}
+                                />
+                            ) : null}
+                            {cursorModelsUnavailable ? (
+                                <div className="px-3 pb-3 text-xs text-[var(--app-hint)]">
+                                    {t('newSession.model.cursorUnavailable')}
+                                </div>
+                            ) : null}
+                        </>
+                    ) : (
+                        <ModelSelector
+                            agent={agent}
+                            model={model}
+                            options={modelOptions}
+                            isDisabled={isFormDisabled || Boolean(modelError)}
+                            isLoading={(agent === 'codex' && codexModelsState.isLoading)
+                                || (agent === 'grok' && grokModelsState.isLoading)
+                                || (agent === 'copilot' && copilotModelsState.isLoading)
+                                || (agent === 'kimi' && kimiModelsState.isLoading)
+                                || (agent === 'pi' && piModelsState.isLoading)}
+                            error={modelError ? `${t('newSession.model.loadFailed')}: ${modelError}` : null}
+                            onModelChange={(value) => {
+                                editedModelRef.current = true
+                                setModel(value)
+                            }}
+                        />
+                    )
+                )}
+                {showPiLaunchConfig ? (
+                    <EffortField
+                        agent={agent}
+                        effort={effort}
+                        onEffortChange={setEffort}
+                        reasoningEffort={modelReasoningEffort}
+                        onReasoningEffortChange={setModelReasoningEffort}
+                        isDisabled={isFormDisabled || (agent === 'codex' && codexModelsState.isLoading)}
+                        grokOptions={agent === 'grok' ? grokEffortOptions : undefined}
+                        agyOptions={agyEffortOptions}
+                        claudeOptions={claudeEffortOptions}
+                        codexReasoningOptions={agent === 'codex' ? codexReasoningEffortOptions : undefined}
+                        opencodeVariantOptions={agent === 'opencode' ? opencodeVariantOptions : undefined}
+                        piSelectedModel={agent === 'pi' ? piSelectedModel : null}
+                    />
+                ) : null}
+                <PermissionField
                     agent={agent}
-                    effort={effort}
-                    onEffortChange={setEffort}
-                    reasoningEffort={modelReasoningEffort}
-                    onReasoningEffortChange={setModelReasoningEffort}
-                    isDisabled={isFormDisabled || (agent === 'codex' && codexModelsState.isLoading)}
-                    grokOptions={agent === 'grok' ? grokEffortOptions : undefined}
-                    agyOptions={agyEffortOptions}
-                    claudeOptions={claudeEffortOptions}
-                    codexReasoningOptions={agent === 'codex' ? codexReasoningEffortOptions : undefined}
-                    opencodeVariantOptions={agent === 'opencode' ? opencodeVariantOptions : undefined}
-                    piSelectedModel={agent === 'pi' ? piSelectedModel : null}
+                    nativeValue={permission}
+                    yoloMode={yoloMode}
+                    autoPermissionModeSupported={agent === 'grok' ? grokModelsState.autoPermissionModeSupported : null}
+                    isDisabled={isFormDisabled}
+                    onNativeChange={(mode) => {
+                        editedPermissionRef.current = true
+                        if (agent === 'grok') {
+                            setGrokPermissionMode(mode as PermissionModeOf<typeof Flavors.grok>)
+                        } else {
+                            setNativePermissionMode(mode)
+                        }
+                    }}
+                    onYoloToggle={(value) => {
+                        editedPermissionRef.current = true
+                        setYoloMode(value)
+                        savePreferredYoloMode(value)
+                    }}
                 />
-            ) : null}
-            <PermissionField
-                agent={agent}
-                nativeValue={agent === 'grok' ? grokPermissionMode : nativePermissionMode}
-                yoloMode={yoloMode}
-                autoPermissionModeSupported={agent === 'grok' ? grokModelsState.autoPermissionModeSupported : null}
-                isDisabled={isFormDisabled}
-                onNativeChange={(mode) => {
-                    editedPermissionRef.current = true
-                    if (agent === 'grok') {
-                        setGrokPermissionMode(mode as PermissionModeOf<typeof Flavors.grok>)
-                    } else {
-                        setNativePermissionMode(mode)
-                    }
-                }}
-                onYoloToggle={(value) => {
-                    editedPermissionRef.current = true
-                    setYoloMode(value)
-                    savePreferredYoloMode(value)
-                }}
-            />
-            <CollaborationModeSelector
-                agent={agent}
-                value={collaborationMode}
-                isDisabled={isFormDisabled}
-                onChange={setCollaborationMode}
-            />
-            <CopilotAgentModeSelector
-                agent={agent}
-                value={copilotAgentMode}
-                isDisabled={isFormDisabled}
-                onChange={setCopilotAgentMode}
-            />
-            <FastModeSelector
-                visible={showCodexFastMode}
-                value={serviceTier}
-                isDisabled={isFormDisabled}
-                onChange={setServiceTier}
-            />
+                <CollaborationModeSelector
+                    agent={agent}
+                    value={collaborationMode}
+                    isDisabled={isFormDisabled}
+                    onChange={setCollaborationMode}
+                />
+                <CopilotAgentModeSelector
+                    agent={agent}
+                    value={copilotAgentMode}
+                    isDisabled={isFormDisabled}
+                    onChange={setCopilotAgentMode}
+                />
+                <FastModeSelector
+                    visible={showCodexFastMode}
+                    value={serviceTier}
+                    isDisabled={isFormDisabled}
+                    onChange={setServiceTier}
+                />
+            </ProjectOptions>
 
             {(error ?? spawnError) ? (
-                <div className="px-3 py-2 text-sm text-red-600">
+                <div role="alert" className="px-3 py-2 text-sm text-red-600">
                     {error ?? spawnError}
                 </div>
             ) : null}
 
-            <ActionButtons
-                isPending={isCreating || isPending || isImportingCodexSession || isImportingPiSession || isImportingOpencodeSession || isImportingClaudeSession || isImportingCursorSession}
-                canCreate={canCreate}
-                isDisabled={isFormDisabled}
-                createLabel={createLabel}
-                onCancel={props.onCancel}
-                onCreate={handleCreate}
-            />
             <CodexSessionSyncDialog
                 isOpen={isCodexImportDialogOpen}
                 onClose={() => setIsCodexImportDialogOpen(false)}
@@ -2803,6 +2837,6 @@ export function NewSession(props: {
                 isPending={isMergingDuplicateSessions}
                 centerTitle
             />
-        </div>
+        </ProjectForm>
     )
 }

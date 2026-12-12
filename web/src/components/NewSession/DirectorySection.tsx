@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { Suggestion } from '@/hooks/useActiveSuggestions'
 import { Autocomplete } from '@/components/ChatInput/Autocomplete'
@@ -91,7 +92,7 @@ export function DirectorySection(props: {
                     )}
                 </div>
                 {props.onChooseFolder && (
-                    <button
+                    <ControlButton
                         type="button"
                         onClick={props.onChooseFolder}
                         disabled={props.isDisabled}
@@ -100,11 +101,11 @@ export function DirectorySection(props: {
                     >
                         <FolderIcon className="h-3.5 w-3.5" />
                         {t('newSession.browse')}
-                    </button>
+                    </ControlButton>
                 )}
 
                 {props.onImportCodexHistory ? (
-                    <button
+                    <ControlButton
                         type="button"
                         onClick={props.onImportCodexHistory}
                         disabled={props.isDisabled || props.isImportingCodexHistory}
@@ -115,16 +116,16 @@ export function DirectorySection(props: {
                     >
                         <CodexImportIcon className={`h-3.5 w-3.5 ${props.isImportingCodexHistory ? 'animate-spin' : ''}`} />
                         {t('codexSync.newSessionAction')}
-                    </button>
+                    </ControlButton>
                 ) : null}
             </div>
 
             {props.recentPaths.length > 0 && (
                 <div className="flex flex-col gap-1 mt-1">
                     <span className="text-xs text-[var(--app-hint)]">{t('newSession.recent')}:</span>
-                    <div className="flex flex-wrap gap-1">
+                    <div className="project-recent-paths flex flex-wrap gap-1">
                         {props.recentPaths.map((path) => (
-                            <button
+                            <ControlButton
                                 key={path}
                                 type="button"
                                 onClick={() => {
@@ -137,7 +138,7 @@ export function DirectorySection(props: {
                                 aria-label={path}
                             >
                                 {getPathDisplayName(path)}
-                            </button>
+                            </ControlButton>
                         ))}
                     </div>
                 </div>

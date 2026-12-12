@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { accountStorage } from '@/lib/accountStorage'
 import '@assistant-ui/react-markdown/styles/dot.css'
 
@@ -406,16 +407,17 @@ function CodeHeader(props: CodeHeaderProps) {
     const language = props.language && props.language !== 'unknown' ? props.language : 'text'
 
     return (
-        <div data-hapi-code-header="true" className="aui-code-shell-header flex items-center justify-between gap-3 rounded-t-xl bg-[var(--app-code-header-bg)] pl-[22px] pr-[10px] py-2 text-[11px] uppercase tracking-[0.08em] text-[var(--app-code-header-fg)]">
+        <div data-hapi-code-header="true" className="aui-code-shell-header flex items-center justify-between gap-3 rounded-t-lg border-b border-[var(--app-divider)] bg-[var(--app-code-header-bg)] py-1.5 pl-[22px] pr-[10px] text-[11px] uppercase tracking-[0.08em] text-[var(--app-code-header-fg)]">
             <div className="min-w-0 flex-1 truncate font-mono">
                 {language}
             </div>
             <div className="flex shrink-0 items-center gap-1">
-                <button
+                <ControlButton
                     type="button"
                     data-hapi-code-wrap-toggle="true"
                     data-hapi-wrap-enable-label={t('code.wrap.enable')}
                     data-hapi-wrap-disable-label={t('code.wrap.disable')}
+                    data-glass-flat
                     data-hapi-share-export-exclude="true"
                     onClick={(event) => setCodeWrap(!codeWrap, event.currentTarget)}
                     className={`rounded-md p-1 transition-colors hover:bg-[var(--app-code-copy-hover-bg)] hover:text-[var(--app-fg)] ${codeWrap ? 'text-[var(--app-fg)]' : 'text-[var(--app-code-header-fg)]'}`}
@@ -423,12 +425,13 @@ function CodeHeader(props: CodeHeaderProps) {
                     aria-pressed={codeWrap}
                 >
                     <WrapIcon className="h-3.5 w-3.5" />
-                </button>
-                <button
+                </ControlButton>
+                <ControlButton
                     type="button"
                     data-hapi-code-copy="true"
                     data-hapi-copy-label={t('code.copy')}
                     data-hapi-copied-label={t('message.copied')}
+                    data-glass-flat
                     data-hapi-share-export-exclude="true"
                     onClick={() => copy(props.code)}
                     className="rounded-md p-1 text-[var(--app-code-header-fg)] transition-colors hover:bg-[var(--app-code-copy-hover-bg)] hover:text-[var(--app-fg)]"
@@ -440,7 +443,7 @@ function CodeHeader(props: CodeHeaderProps) {
                     <span data-hapi-copy-success="true" className={copied ? '' : 'hidden'}>
                         <CheckIcon className="h-3.5 w-3.5" />
                     </span>
-                </button>
+                </ControlButton>
             </div>
         </div>
     )

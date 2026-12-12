@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { getTelegramWebApp } from './useTelegram'
-import { applyColorTheme, getColorThemeBackground, getColorThemeStorageKey, getStoredColorTheme, type ColorScheme } from './useColorTheme'
+import { getColorThemeStorageKey, type ColorScheme } from './useColorTheme'
+import { applyThemeColors } from './useThemeColors'
+
+export { getThemeColor } from './useThemeColors'
 
 export type AppearancePreference = 'system' | 'dark' | 'light' | 'oled'
 
 const APPEARANCE_KEY = 'hapi-appearance'
-const THEME_COLORS: Record<ColorScheme, string> = {
-    light: '#ffffff',
-    dark: '#1c1c1e',
-    oled: '#000000',
-}
 
 function isBrowser(): boolean {
     return typeof window !== 'undefined' && typeof document !== 'undefined'
@@ -82,29 +80,10 @@ function isIOS(): boolean {
     return /iPad|iPhone|iPod/.test(navigator.userAgent)
 }
 
-function applyBrowserThemeColor(scheme: ColorScheme): void {
-    if (!isBrowser()) return
-
-    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-    if (!meta) {
-        meta = document.createElement('meta')
-        meta.name = 'theme-color'
-        document.head.appendChild(meta)
-    }
-
-    meta.content = getColorThemeBackground(getStoredColorTheme(), scheme) ?? THEME_COLORS[scheme]
-    meta.removeAttribute('media')
-}
-
-export function getThemeColor(scheme: ColorScheme): string {
-    return THEME_COLORS[scheme]
-}
-
 function applyTheme(scheme: ColorScheme): void {
     document.documentElement.style.removeProperty('background-color')
     document.documentElement.setAttribute('data-theme', scheme)
-    applyColorTheme(getStoredColorTheme(), scheme)
-    applyBrowserThemeColor(scheme)
+    applyThemeColors()
 }
 
 function applyPlatform(): void {

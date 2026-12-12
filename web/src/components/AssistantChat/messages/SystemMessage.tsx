@@ -114,7 +114,7 @@ export function HappySystemMessage() {
                     </div>
                     <GoalSummary result={goal} surface="inline" />
                     <details className="mt-3 min-w-0 text-xs text-[var(--app-hint)]">
-                        <summary className="cursor-pointer py-1">{t('tool.goal.raw')}</summary>
+                        <summary className="glass-row cursor-pointer py-1">{t('tool.goal.raw')}</summary>
                         <CodeBlock code={goalMessage} language="json" />
                     </details>
                 </section>

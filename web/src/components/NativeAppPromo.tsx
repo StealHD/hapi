@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import { useNavigate } from '@tanstack/react-router'
@@ -50,7 +51,7 @@ function StoreButtons(props: { platform: StorePlatform }) {
     return (
         <div className="flex gap-2">
             {links.map((link, index) => (
-                <a
+                <a data-glass-control="link"
                     key={link.href}
                     href={link.href}
                     target="_blank"
@@ -128,7 +129,7 @@ export function NativeAppPromoButton(props: { className?: string }) {
     return (
         <div ref={rootRef} className={`relative shrink-0 ${props.className ?? ''}`} data-testid="native-app-promo-button">
             <div className="group flex h-8 items-center rounded-full border border-[var(--app-border)] text-[var(--app-hint)] transition-colors hover:text-[var(--app-fg)]">
-                <button
+                <ControlButton
                     type="button"
                     onClick={() => setOpen((value) => !value)}
                     aria-haspopup="dialog"
@@ -138,8 +139,8 @@ export function NativeAppPromoButton(props: { className?: string }) {
                 >
                     <PhoneIcon className="h-4 w-4" />
                     <span className="hidden xl:inline">{t('nativeAppPromo.pill')}</span>
-                </button>
-                <button
+                </ControlButton>
+                <ControlButton
                     type="button"
                     onClick={dismiss}
                     aria-label={t('nativeAppPromo.dismiss')}
@@ -147,14 +148,14 @@ export function NativeAppPromoButton(props: { className?: string }) {
                     className="flex h-full items-center rounded-r-full pl-0.5 pr-2 opacity-60 hover:opacity-100"
                 >
                     <CloseIcon className="h-3 w-3" />
-                </button>
+                </ControlButton>
             </div>
 
             {open ? (
                 <div
                     role="dialog"
                     aria-label={t('nativeAppPromo.title')}
-                    className="absolute right-0 top-10 z-50 w-80 space-y-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-dialog-bg)] p-4 shadow-2xl"
+                    className="glass-panel absolute right-0 top-10 z-50 w-80 space-y-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-dialog-bg)] p-4 shadow-2xl"
                 >
                     <div className="flex items-center gap-2 text-sm font-semibold text-[var(--app-fg)]">
                         <HeartIcon className="h-4 w-4 text-[#FF3B30]" />
@@ -167,7 +168,7 @@ export function NativeAppPromoButton(props: { className?: string }) {
                     </div>
                     <StoreButtons platform={platform} />
                     <div className="flex items-center justify-between text-xs">
-                        <button
+                        <ControlButton
                             type="button"
                             className="text-[var(--app-link)] hover:underline"
                             onClick={() => {
@@ -176,8 +177,8 @@ export function NativeAppPromoButton(props: { className?: string }) {
                             }}
                         >
                             {t('nativeAppPromo.alreadyInstalled')}
-                        </button>
-                        <button
+                        </ControlButton>
+                        <ControlButton
                             type="button"
                             className="text-[var(--app-hint)] hover:text-[var(--app-fg)]"
                             onClick={() => {
@@ -186,7 +187,7 @@ export function NativeAppPromoButton(props: { className?: string }) {
                             }}
                         >
                             {t('nativeAppPromo.dontShowAgain')}
-                        </button>
+                        </ControlButton>
                     </div>
                 </div>
             ) : null}

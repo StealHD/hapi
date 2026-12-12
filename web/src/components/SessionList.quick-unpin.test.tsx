@@ -12,6 +12,7 @@ import { SessionList } from './SessionList'
 
 beforeEach(() => {
     localStorage.clear()
+    localStorage.setItem('hapi-session-list-layout', 'projects')
 })
 
 afterEach(cleanup)

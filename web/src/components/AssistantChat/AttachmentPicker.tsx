@@ -1,6 +1,7 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { useCallback, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
-import { CloseIcon } from '@/components/icons'
+import { CloseIcon, PlusIcon } from '@/components/icons'
 import { useTranslation } from '@/lib/use-translation'
 
 type AttachmentSource = 'photos' | 'camera' | 'files'
@@ -8,25 +9,6 @@ type AttachmentSource = 'photos' | 'camera' | 'files'
 export type AttachmentPickerProps = {
     disabled?: boolean
     onFilesSelected: (files: readonly File[]) => void | Promise<void>
-}
-
-function PaperclipIcon() {
-    return (
-        <svg
-            aria-hidden="true"
-            xmlns="http://www.w3.org/2000/svg"
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-        >
-            <path d="M21.44 11.05l-8.49 8.49a5.5 5.5 0 0 1-7.78-7.78l8.49-8.49a3.5 3.5 0 0 1 4.95 4.95l-8.49 8.49a1.5 1.5 0 0 1-2.12-2.12l7.78-7.78" />
-        </svg>
-    )
 }
 
 function PhotoIcon() {
@@ -97,7 +79,7 @@ function PickerAction(props: {
     testId: string
 }) {
     return (
-        <button
+        <ControlButton
             type="button"
             data-testid={props.testId}
             onClick={props.onClick}
@@ -107,7 +89,7 @@ function PickerAction(props: {
                 {props.icon}
             </span>
             <span>{props.label}</span>
-        </button>
+        </ControlButton>
     )
 }
 
@@ -141,37 +123,38 @@ export function AttachmentPicker(props: AttachmentPickerProps) {
     return (
         <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
             <DialogPrimitive.Trigger asChild>
-                <button
+                <ControlButton
                     type="button"
                     data-testid="composer-attachment-picker-trigger"
                     aria-label={t('composer.attach')}
                     title={t('composer.attach')}
                     disabled={props.disabled}
-                    className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-fg)]/60 transition-colors hover:bg-[var(--app-bg)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-50"
+                    data-glass-flat
+                    className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--app-fg)]/60 transition-colors hover:bg-[var(--app-bg)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                    <PaperclipIcon />
-                </button>
+                    <PlusIcon className="size-[22px]" />
+                </ControlButton>
             </DialogPrimitive.Trigger>
 
             <DialogPrimitive.Portal>
                 <DialogPrimitive.Overlay className="fixed inset-0 z-[70] bg-black/45" />
                 <DialogPrimitive.Content
                     data-testid="composer-attachment-picker"
-                    className="fixed inset-x-0 bottom-0 z-[71] mx-auto w-full max-w-lg rounded-t-[28px] border border-[var(--app-border)] bg-[var(--app-dialog-bg)] p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-2xl animate-slide-up sm:bottom-4 sm:rounded-2xl"
+                    className="glass-panel fixed inset-x-0 bottom-0 z-[71] mx-auto w-full max-w-lg rounded-t-[28px] border border-[var(--app-border)] bg-[var(--app-dialog-bg)] p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-2xl animate-slide-up sm:bottom-4 sm:rounded-2xl"
                 >
                     <div className="flex items-center justify-between gap-3 px-1">
                         <DialogPrimitive.Title className="text-base font-semibold text-[var(--app-fg)]">
                             {t('composer.attachmentPicker.title')}
                         </DialogPrimitive.Title>
                         <DialogPrimitive.Close asChild>
-                            <button
+                            <ControlButton
                                 type="button"
                                 aria-label={t('button.close')}
                                 title={t('button.close')}
                                 className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-link)]"
                             >
                                 <CloseIcon className="h-4 w-4" />
-                            </button>
+                            </ControlButton>
                         </DialogPrimitive.Close>
                     </div>
                     <DialogPrimitive.Description className="sr-only">

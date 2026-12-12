@@ -1,13 +1,17 @@
 import { accountKey, accountStorage } from '@/lib/accountStorage'
-import { useCallback, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 
 /**
  * The session list and menu share sort and filter preferences across tabs.
  */
 export type SessionListSort = 'last-message' | 'created' | 'codex'
+export type SessionListLayout = 'recent' | 'projects'
+export type SessionActivityGrouping = 'session' | 'machine'
 export type SessionListStatus = 'all' | 'active' | 'archived'
 
 export type SessionListView = {
+    layout: SessionListLayout
+    activityGrouping: SessionActivityGrouping
     sort: SessionListSort
     status: SessionListStatus
     activeFirst: boolean
@@ -16,13 +20,17 @@ export type SessionListView = {
 }
 
 export const DEFAULT_SESSION_LIST_VIEW: SessionListView = {
+    layout: 'recent',
+    activityGrouping: 'session',
     sort: 'last-message',
     status: 'all',
-    activeFirst: true,
+    activeFirst: false,
     unreadOnly: false,
     showCodexWorktrees: false
 }
 
+const LAYOUT_KEY = 'hapi-session-list-layout'
+const ACTIVITY_GROUPING_KEY = 'hapi-session-list-activity-grouping'
 const SORT_KEY = 'hapi-session-list-sort'
 const STATUS_KEY = 'hapi-session-list-status'
 const ACTIVE_FIRST_KEY = 'hapi-session-list-active-first'
@@ -30,7 +38,7 @@ const UNREAD_ONLY_KEY = 'hapi-session-list-unread-only'
 const SHOW_CODEX_WORKTREES_KEY = 'hapi-session-list-show-codex-worktrees'
 // Pre-status "Show active sessions only" setting; read once as the default status.
 const LEGACY_ACTIVE_ONLY_KEY = 'hapi-show-active-sessions-only'
-const VIEW_KEYS = [SORT_KEY, STATUS_KEY, ACTIVE_FIRST_KEY, UNREAD_ONLY_KEY, SHOW_CODEX_WORKTREES_KEY, LEGACY_ACTIVE_ONLY_KEY]
+const VIEW_KEYS = [LAYOUT_KEY, ACTIVITY_GROUPING_KEY, SORT_KEY, STATUS_KEY, ACTIVE_FIRST_KEY, UNREAD_ONLY_KEY, SHOW_CODEX_WORKTREES_KEY, LEGACY_ACTIVE_ONLY_KEY]
 
 const SORTS: readonly SessionListSort[] = ['last-message', 'created', 'codex']
 const STATUSES: readonly SessionListStatus[] = ['all', 'active', 'archived']
@@ -54,7 +62,10 @@ function safeSetItem(key: string, value: string | null): boolean {
     }
 }
 
-export function effectiveSessionListView(view: SessionListView, hasDesktop: boolean): SessionListView {
+export function effectiveSessionListView(view: SessionListView, hasDesktop = false): SessionListView {
+    if (view.layout === 'recent') {
+        return view.sort === 'codex' ? { ...view, sort: 'last-message' } : view
+    }
     if (view.sort === 'codex' || (hasDesktop && !safeGetItem(SORT_KEY) && !unsaved)) {
         return { ...view, sort: 'codex', activeFirst: false }
     }
@@ -63,15 +74,23 @@ export function effectiveSessionListView(view: SessionListView, hasDesktop: bool
 
 export function readSessionListView(): SessionListView {
     const sort = safeGetItem(SORT_KEY)
+    const storedLayout = safeGetItem(LAYOUT_KEY)
+    // An explicitly saved Codex order belongs in the project tree. A
+    // device supporting Codex is not itself a saved layout preference.
+    const layout = storedLayout === 'recent' || storedLayout === 'projects'
+        ? storedLayout
+        : sort === 'codex' ? 'projects' : DEFAULT_SESSION_LIST_VIEW.layout
     const status = safeGetItem(STATUS_KEY)
     const activeFirst = safeGetItem(ACTIVE_FIRST_KEY)
     const unreadOnly = safeGetItem(UNREAD_ONLY_KEY)
     return {
+        layout,
+        activityGrouping: safeGetItem(ACTIVITY_GROUPING_KEY) === 'machine' ? 'machine' : 'session',
         sort: SORTS.includes(sort as SessionListSort) ? sort as SessionListSort : DEFAULT_SESSION_LIST_VIEW.sort,
         status: STATUSES.includes(status as SessionListStatus)
             ? status as SessionListStatus
             : safeGetItem(LEGACY_ACTIVE_ONLY_KEY) === 'true' ? 'active' : DEFAULT_SESSION_LIST_VIEW.status,
-        activeFirst: activeFirst === null ? DEFAULT_SESSION_LIST_VIEW.activeFirst : activeFirst === 'true',
+        activeFirst: activeFirst === null ? layout === 'projects' : activeFirst === 'true',
         unreadOnly: unreadOnly === null ? DEFAULT_SESSION_LIST_VIEW.unreadOnly : unreadOnly === 'true',
         showCodexWorktrees: safeGetItem(SHOW_CODEX_WORKTREES_KEY) === 'true'
     }
@@ -109,20 +128,28 @@ function subscribe(listener: () => void): () => void {
     }
 }
 
-export function updateSessionListView(patch: Partial<SessionListView>, hasDesktop = false): void {
+export function updateSessionListView(patch: Partial<SessionListView>): void {
     const previous = getSnapshot()
-    const next = { ...previous, ...patch }
-    // Defaults are stored as absent keys, like the other display preferences.
+    const next: SessionListView = { ...previous, ...patch, ...(patch.sort === 'codex' ? { layout: 'projects' } : {}) }
+    // Keep a user's explicit Recent layout when their Project sort is Codex.
     let saved = true
+    if (patch.activityGrouping !== undefined) {
+        saved = safeSetItem(ACTIVITY_GROUPING_KEY, next.activityGrouping === 'machine' ? 'machine' : null) && saved
+    }
+    if (patch.layout !== undefined || patch.sort !== undefined) {
+        saved = safeSetItem(LAYOUT_KEY, next.layout === DEFAULT_SESSION_LIST_VIEW.layout && next.sort !== 'codex'
+            ? null
+            : next.layout) && saved
+    }
     if (patch.sort !== undefined) {
-        saved = safeSetItem(SORT_KEY, next.sort === DEFAULT_SESSION_LIST_VIEW.sort && !hasDesktop ? null : next.sort) && saved
+        saved = safeSetItem(SORT_KEY, next.sort === DEFAULT_SESSION_LIST_VIEW.sort && next.layout === 'recent' ? null : next.sort) && saved
     }
     if (patch.status !== undefined) {
         saved = safeSetItem(STATUS_KEY, next.status === DEFAULT_SESSION_LIST_VIEW.status ? null : next.status) && saved
         saved = safeSetItem(LEGACY_ACTIVE_ONLY_KEY, null) && saved
     }
     if (patch.activeFirst !== undefined) {
-        saved = safeSetItem(ACTIVE_FIRST_KEY, next.activeFirst === DEFAULT_SESSION_LIST_VIEW.activeFirst ? null : String(next.activeFirst)) && saved
+        saved = safeSetItem(ACTIVE_FIRST_KEY, next.activeFirst === (next.layout === 'projects') ? null : String(next.activeFirst)) && saved
     }
     if (patch.unreadOnly !== undefined) {
         saved = safeSetItem(UNREAD_ONLY_KEY, next.unreadOnly === DEFAULT_SESSION_LIST_VIEW.unreadOnly ? null : String(next.unreadOnly)) && saved
@@ -130,8 +157,6 @@ export function updateSessionListView(patch: Partial<SessionListView>, hasDeskto
     if (patch.showCodexWorktrees !== undefined) {
         saved = safeSetItem(SHOW_CODEX_WORKTREES_KEY, next.showCodexWorktrees ? 'true' : null) && saved
     }
-    // An in-memory filter change must preserve the implicit desktop sort.
-    if (!saved && patch.sort === undefined) next.sort = effectiveSessionListView(previous, hasDesktop).sort
     unsaved = saved ? null : next
     emit()
 }
@@ -146,18 +171,19 @@ export function useShowCodexWorktrees(): boolean {
 }
 
 export function isDefaultSessionListView(view: SessionListView, hasDesktop = false): boolean {
-    return view.sort === (hasDesktop ? 'codex' : DEFAULT_SESSION_LIST_VIEW.sort)
+    const projectLayout = view.layout === 'projects'
+    const defaultSort = projectLayout && hasDesktop ? 'codex' : DEFAULT_SESSION_LIST_VIEW.sort
+    return view.sort === defaultSort
         && view.status === DEFAULT_SESSION_LIST_VIEW.status
-        && (hasDesktop || view.activeFirst === DEFAULT_SESSION_LIST_VIEW.activeFirst)
+        && (view.sort === 'codex' || view.activeFirst === projectLayout)
         && view.unreadOnly === DEFAULT_SESSION_LIST_VIEW.unreadOnly
         && view.showCodexWorktrees === DEFAULT_SESSION_LIST_VIEW.showCodexWorktrees
 }
 
-export function useSessionListView(hasDesktop = false): {
+export function useSessionListView(): {
     view: SessionListView
     setView: (patch: Partial<SessionListView>) => void
 } {
     const view = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
-    const setView = useCallback((patch: Partial<SessionListView>) => updateSessionListView(patch, hasDesktop), [hasDesktop])
-    return { view, setView }
+    return { view, setView: updateSessionListView }
 }

@@ -1,3 +1,4 @@
+import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { HubMember, MemberAction } from '@hapi/protocol/apiTypes'
@@ -61,10 +62,10 @@ export default function SettingsMembersPage() {
         <SettingsPageContent description={t('members.description')}>
             <SettingsSection title={t('members.add')}>
                 <form className="flex gap-2 p-3" onSubmit={e => { e.preventDefault(); void run(name.trim()) }}>
-                    <input className="min-w-0 flex-1 rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] px-3"
+                    <ControlInput className="min-w-0 flex-1 rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] px-3"
                         aria-label={t('members.name')} placeholder={t('members.name')} value={name}
                         maxLength={64} required autoComplete="off" disabled={busy} onChange={e => setName(e.target.value)} />
-                    <button type="submit" className={button} disabled={busy || !name.trim()}>{t('members.add')}</button>
+                    <ControlButton type="submit" className={button} disabled={busy || !name.trim()}>{t('members.add')}</ControlButton>
                 </form>
                 {error && <p role="alert" className="px-3 pb-3 text-sm text-red-500">{error}</p>}
                 {issued && (
@@ -72,13 +73,13 @@ export default function SettingsMembersPage() {
                         <p className="break-words text-sm">{t('members.once', { username: issued.username })}</p>
                         <code className="block select-all break-all rounded-lg bg-[var(--app-subtle-bg)] p-3">{issued.key}</code>
                         <div className="flex gap-2">
-                            <button className={button} onClick={async () => {
+                            <ControlButton className={button} onClick={async () => {
                                 try {
                                     await safeCopyToClipboard(issued.key)
                                     setCopied(true)
                                 } catch { setError(t('members.copyFailed')) }
-                            }}>{t(copied ? 'members.copied' : 'members.copy')}</button>
-                            <button className={button} onClick={() => { setIssued(null); setError('') }}>{t('members.done')}</button>
+                            }}>{t(copied ? 'members.copied' : 'members.copy')}</ControlButton>
+                            <ControlButton className={button} onClick={() => { setIssued(null); setError('') }}>{t('members.done')}</ControlButton>
                         </div>
                     </div>
                 )}
@@ -105,8 +106,8 @@ export default function SettingsMembersPage() {
                                 })}</p>
                             </div>
                             <div className="flex gap-2">
-                                {actions.map(action => <button key={action} disabled={busy} className={button}
-                                    onClick={() => void run(member.username, { member, action })}>{t('members.' + action)}</button>)}
+                                {actions.map(action => <ControlButton key={action} disabled={busy} className={button}
+                                    onClick={() => void run(member.username, { member, action })}>{t('members.' + action)}</ControlButton>)}
                             </div>
                         </div>
                     )

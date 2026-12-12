@@ -1,3 +1,4 @@
+import { ControlTextarea } from '@/components/ui/glass-controls'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { apiErrorMessage, type ApiClient } from '@/api/client'
 import type { ChatToolCall } from '@/chat/types'
@@ -310,7 +311,7 @@ export function AskUserQuestionFooter(props: {
 
     return (
         <div
-            className="rounded-2xl border border-[var(--app-border)] bg-[var(--app-bg)] p-3"
+            className="glass-row rounded-2xl border border-[var(--app-border)] bg-[var(--app-bg)] p-3"
             onKeyDown={(e) => {
                 if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing) return
                 e.preventDefault()
@@ -352,7 +353,7 @@ export function AskUserQuestionFooter(props: {
                     <div className="text-sm text-[var(--app-hint)]">
                         {t('tool.askUserQuestion.fallback')}
                     </div>
-                    <textarea
+                    <ControlTextarea
                         value={fallbackText}
                         onChange={(e) => setFallbackText(e.target.value)}
                         disabled={control.blocked || loading}
@@ -410,7 +411,7 @@ export function AskUserQuestionFooter(props: {
                         ) : null}
 
                         {questions[clampedStep].allowFreeText && (otherSelectedByQuestion[clampedStep] ?? false) ? (
-                            <textarea
+                            <ControlTextarea
                                 value={otherTextByQuestion[clampedStep] ?? ''}
                                 onChange={(e) => updateOtherText(clampedStep, e.target.value)}
                                 disabled={control.blocked || loading}

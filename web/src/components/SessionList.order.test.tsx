@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, expect, it, vi } from 'vitest'
 import { toSessionSummary, type Session } from '@hapi/protocol'
@@ -11,8 +11,8 @@ afterEach(() => {
     window.localStorage.clear()
 })
 
-it('keeps rendered rows and machine filters stable by default, but promotes new user input', () => {
-    window.localStorage.clear()
+it('keeps project rows and machine filters stable, but promotes new user input', () => {
+    window.localStorage.setItem('hapi-session-list-layout', 'projects')
     // An obsolete stored preference must not prevent the new default behavior.
     window.localStorage.setItem('hapi-fixed-session-order', 'true')
     const sessions = ['A', 'B', 'C'].map((id, index): Session => ({
@@ -63,7 +63,7 @@ function renderSessions(rows: Array<{
     active: boolean
     lastUserMessageAt: number
     metadata?: Partial<NonNullable<Session['metadata']>>
-}>) {
+}>, machineLabelsById?: Record<string, string>) {
     const sessions = rows.map((row): Session => ({
         id: row.id, namespace: 'default', seq: 1, createdAt: 1, lastUserMessageAt: row.lastUserMessageAt, updatedAt: row.lastUserMessageAt,
         active: row.active, activeAt: 1, thinking: false, thinkingAt: 1,
@@ -78,7 +78,8 @@ function renderSessions(rows: Array<{
                     <SessionList
                         sessions={sessions.map(s => toSessionSummary(s))}
                         onSelect={vi.fn()} onNewSession={vi.fn()} onRefresh={vi.fn()}
-                        isLoading={false} renderHeader={false} api={null}
+                        isLoading={false} renderHeader={Boolean(machineLabelsById)} api={null}
+                        machineLabelsById={machineLabelsById}
                     />
                 </I18nProvider>
             </ToastProvider>
@@ -99,6 +100,7 @@ const checkout = {
 }
 
 it('hides an entire Codex checkout group across sorts and lets the user reveal and reset it', () => {
+    window.localStorage.setItem('hapi-session-list-sort', 'codex')
     const rowOrder = renderSessions([checkout, MIXED_ROWS[1]!])
     expect(rowOrder()).toEqual(['liveOld'])
     expect(screen.queryByText('temporary-project')).toBeNull()
@@ -126,10 +128,75 @@ it('offers a way back when all sessions are in Codex worktrees', () => {
     expect(rowOrder()).toEqual(['checkout'])
 })
 
-it('lists active sessions ahead of archived ones by default', () => {
+it('defaults to last user activity across projects, regardless of whether a session is active', () => {
     const rowOrder = renderSessions(MIXED_ROWS)
-    // Archived-only /b stays collapsed as before; within /a the live row leads.
-    expect(rowOrder()).toEqual(['liveOld', 'archivedNew'])
+    expect(rowOrder()).toEqual(['archivedNew', 'archivedOther', 'liveOld'])
+})
+
+it('groups recent rows by machine ID before pagination and keeps sessions with missing machine metadata', () => {
+    localStorage.setItem('hapi-session-list-activity-grouping', 'machine')
+    renderSessions([
+        ...Array.from({ length: 101 }, (_, index) => ({
+            id: `large-${index}`, path: '/same', active: false, lastUserMessageAt: 1000 - index
+        })),
+        { id: 'second', path: '/same', active: false, lastUserMessageAt: 10, metadata: { machineId: 'm2' } },
+        { id: 'unknown', path: '/same', active: false, lastUserMessageAt: 1, metadata: { machineId: undefined } },
+    ], { m1: 'Workstation', m2: 'Workstation' })
+    const headers = screen.getAllByRole('button', { name: /^Workstation 1 project · \d+ sessions?$/ })
+    expect(headers).toHaveLength(2)
+    expect(headers[0]).toHaveAccessibleName('Workstation 1 project · 101 sessions')
+    const unknown = screen.getByRole('button', { name: 'Unknown host 1 project · 1 session' })
+    const large = headers[0]!.closest('[data-activity-machine-id]')!.querySelector<HTMLElement>('[data-activity-project="/same"]')!
+    expect(large.querySelector('button')).toHaveAttribute('aria-expanded', 'true')
+    expect(within(large).getByText('101')).toBeInTheDocument()
+    for (const [host, title] of [[headers[1]!, 'Row second'], [unknown, 'Row unknown']] as const) {
+        const project = host.closest('[data-activity-machine-id]')!.querySelector<HTMLElement>('[data-activity-project="/same"]')!
+        const button = project.querySelector('button')!
+        expect(button).toHaveAttribute('aria-expanded', 'false')
+        expect(button).toHaveTextContent(title)
+        fireEvent.click(button)
+        expect(within(project).getByText(title).closest('[data-session-row-id]')).toBeInTheDocument()
+    }
+    expect(screen.queryByText('Row large-100')).toBeNull()
+    fireEvent.click(within(large).getByText(/Show more sessions/))
+    expect(within(large).getByText('Row large-100')).toBeInTheDocument()
+    fireEvent.click(headers[0]!)
+    expect(headers[0]).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Row large-0')).toBeNull()
+    expect(screen.getByText('Row second')).toBeInTheDocument()
+})
+
+it('uses the shortest distinct project labels per host and sorts projects by their most recent row', () => {
+    localStorage.setItem('hapi-session-list-activity-grouping', 'machine')
+    renderSessions([
+        { id: 'old', path: '/Users/dev/work/hapi', active: true, lastUserMessageAt: 10 },
+        { id: 'middle', path: '/Users/dev/oss/hapi', active: true, lastUserMessageAt: 20 },
+        { id: 'recent', path: '/Users/dev/work/hapi', active: true, lastUserMessageAt: 30 },
+        { id: 'remote', path: '/Users/dev/work/hapi', active: true, lastUserMessageAt: 5, metadata: { machineId: 'm2' } },
+    ], { m1: 'Mac', m2: 'Linux' })
+    const titles = Array.from(document.querySelectorAll('[data-activity-project]'), project => project.querySelector('button')!)
+    expect(titles).toHaveLength(3)
+    expect(within(titles[0]!).getByText('work/hapi')).toBeInTheDocument()
+    expect(within(titles[0]!).getByText('2')).toBeInTheDocument()
+    expect(within(titles[1]!).getByText('oss/hapi')).toBeInTheDocument()
+    expect(within(titles[2]!).getByText('hapi')).toBeInTheDocument()
+})
+
+it('switches the recent list with one click without clearing the active status filter', async () => {
+    localStorage.setItem('hapi-session-list-status', 'active')
+    renderSessions(MIXED_ROWS, { m1: 'Workstation' })
+    const view = screen.getByRole('button', { name: 'Activity view' })
+    expect(view).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(view)
+    expect(view).toHaveAttribute('aria-pressed', 'true')
+    expect(await screen.findByRole('button', { name: 'Workstation 1 project · 1 session' })).toBeInTheDocument()
+    expect(screen.getByText('Row liveOld')).toBeInTheDocument()
+    expect(screen.queryByText('Row archivedNew')).toBeNull()
+    fireEvent.click(view)
+    expect(view).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByRole('button', { name: 'Workstation 1 project · 1 session' })).toBeNull()
+    expect(screen.getByText('Row liveOld')).toBeInTheDocument()
+    expect(screen.queryByText('Row archivedNew')).toBeNull()
 })
 
 it('shows archived sessions expanded when filtering to archived only', () => {
@@ -139,6 +206,7 @@ it('shows archived sessions expanded when filtering to archived only', () => {
 })
 
 it('keeps the default project order for equally relevant search results', () => {
+    window.localStorage.setItem('hapi-session-list-layout', 'projects')
     window.localStorage.setItem('hapi-session-list-sort', 'created')
     const rowOrder = renderSessions([
         { id: 'archivedNewer', path: '/x', active: false, lastUserMessageAt: 9_000 },

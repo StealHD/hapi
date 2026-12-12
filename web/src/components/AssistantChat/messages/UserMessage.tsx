@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useState } from 'react'
 import { MessagePrimitive, useAuiState, type TextMessagePart } from '@assistant-ui/react'
 import { useHappyChatContext } from '@/components/AssistantChat/context'
@@ -171,7 +172,7 @@ export function HappyUserMessage() {
                     <div className="min-w-0 flex-1">
                         {hasText ? <UserBubbleContent text={visibleText} /> : null}
                         {importedReference ? <details className="mt-2 text-xs">
-                            <summary className="cursor-pointer">{t('branch.importedReference')}</summary>
+                            <summary className="glass-row cursor-pointer">{t('branch.importedReference')}</summary>
                             <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words">{importedReference}</pre>
                         </details> : null}
                         {hasAttachments ? <MessageAttachments attachments={attachments} /> : null}
@@ -183,7 +184,7 @@ export function HappyUserMessage() {
                     )}
                 </div>
                 {isTranslated ? (
-                    <button
+                    <ControlButton
                         type="button"
                         aria-pressed={showSentText}
                         onClick={() => setShowSentText((value) => !value)}
@@ -192,7 +193,7 @@ export function HappyUserMessage() {
                         <span>{t('chat.translated.label')}</span>
                         <span aria-hidden="true">·</span>
                         <span>{t(showSentText ? 'chat.translated.showOriginal' : 'chat.translated.showSent')}</span>
-                    </button>
+                    </ControlButton>
                 ) : translationFailed ? (
                     <span
                         title={t('chat.translated.failedTitle')}

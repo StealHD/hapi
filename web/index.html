@@ -8,7 +8,7 @@
         />
 
         <!-- PWA Meta Tags -->
-        <meta name="theme-color" content="#ffffff" />
+        <meta name="theme-color" content="#fbfbfc" />
         <meta name="description" content="AI-powered development assistant" />
 
         <!-- iOS PWA Meta Tags -->
@@ -21,7 +21,7 @@
         <link rel="icon" href="/icon.svg" sizes="any" type="image/svg+xml" />
 
         <!-- Safari Pinned Tab -->
-        <link rel="mask-icon" href="/mask-icon.svg" color="#111827" />
+        <link rel="mask-icon" href="/mask-icon.svg" color="#0b0b0c" />
 
         <script>
             (function () {
@@ -38,8 +38,8 @@
         </script>
         <script>
             (function () {
-                var lightColor = '#ffffff'
-                var darkColor = '#1c1c1e'
+                var lightColor = '#fbfbfc'
+                var darkColor = '#08090a'
                 var oledColor = '#000000'
                 var themeBackgrounds = {
                     notion: { light: '#fafafa', dark: '#191919' },
@@ -77,7 +77,7 @@
                 var colorTheme = 'default'
                 try {
                     var storedColorTheme = localStorage.getItem('hapi-color-theme')
-                    if (storedColorTheme && themeBackgrounds[storedColorTheme]) colorTheme = storedColorTheme
+                    if (Object.prototype.hasOwnProperty.call(themeBackgrounds, storedColorTheme)) colorTheme = storedColorTheme
                 } catch (error) {
                     // Ignore storage errors.
                 }
@@ -85,6 +85,13 @@
                 var color = colorTheme === 'default'
                     ? (scheme === 'oled' ? oledColor : (scheme === 'dark' ? darkColor : lightColor))
                     : themeBackgrounds[colorTheme][paletteScheme]
+                try {
+                    var custom = JSON.parse(localStorage.getItem('hapi-theme-colors') || '{}')
+                    var background = custom?.[scheme]?.background
+                    if (typeof background === 'string' && /^#[0-9a-f]{6}$/i.test(background.trim())) color = background.trim()
+                } catch (error) {
+                    // Keep the selected palette if storage is unavailable or malformed.
+                }
                 document.documentElement.setAttribute('data-theme', scheme)
                 document.documentElement.setAttribute('data-color-theme', colorTheme)
                 document.documentElement.style.backgroundColor = color
@@ -93,10 +100,9 @@
         </script>
         <!-- Prevent flash of mismatched background on app launch -->
         <style>
-            html { background: #fff }
-            html[data-theme="dark"] { background: #1c1c1e; color-scheme: dark }
-            html[data-theme="oled"] { background: #000; color-scheme: dark }
-            html[data-color-theme]:not([data-color-theme="default"]) { background: inherit }
+            html { background: var(--app-bg, #fbfbfc) }
+            html[data-theme="dark"] { background: var(--app-bg, #08090a); color-scheme: dark }
+            html[data-theme="oled"] { background: var(--app-bg, #000); color-scheme: dark }
         </style>
 
         <title>HAPI</title>

@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useState, useCallback, useEffect, useLayoutEffect, useRef, type FC, type KeyboardEvent, type PropsWithChildren, type UIEvent } from 'react'
 import {
     useAuiState,
@@ -204,8 +205,8 @@ export const ReasoningGroup: FC<HappyReasoningGroupProps> = ({
     }, [])
 
     return (
-        <div data-hapi-share-exclude="true" className="aui-reasoning-group my-3 overflow-hidden rounded-2xl bg-[var(--app-reasoning-bg)]">
-            <button
+        <div data-hapi-share-exclude="true" className="aui-reasoning-group my-3 overflow-hidden rounded-xl border border-[var(--app-divider)] bg-[var(--app-reasoning-bg)]">
+            <ControlButton
                 type="button"
                 onClick={handleToggle}
                 className={cn(
@@ -221,7 +222,7 @@ export const ReasoningGroup: FC<HappyReasoningGroupProps> = ({
                         <ShimmerDot />
                     </span>
                 )}
-            </button>
+            </ControlButton>
 
             <div
                 className={cn(

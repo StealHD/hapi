@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useState } from 'react'
 import type { TeamState } from '@hapi/protocol/types'
 
@@ -33,7 +34,7 @@ export function TeamPanel(props: { teamState: TeamState }) {
 
     return (
         <div className="mx-3 mt-3">
-            <button
+            <ControlButton
                 type="button"
                 onClick={() => setExpanded(!expanded)}
                 className="flex w-full items-center gap-2 rounded-md bg-[var(--app-subtle-bg)] px-3 py-2 text-left text-sm transition-colors hover:bg-[var(--app-subtle-bg-hover)]"
@@ -63,7 +64,7 @@ export function TeamPanel(props: { teamState: TeamState }) {
                 >
                     <path d="m6 9 6 6 6-6" />
                 </svg>
-            </button>
+            </ControlButton>
 
             {expanded && (
                 <div className="mt-1 rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2">

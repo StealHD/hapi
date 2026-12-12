@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useCallback, useEffect, useState } from 'react'
 import { isMachineCapabilitySkewed, cliBinaryUpdatedOnDisk } from '@hapi/protocol/runnerCapabilities'
 import type { Machine } from '@/types/api'
@@ -112,14 +113,14 @@ export function RunnerVersionSkewBanner({ inStatusStack = false }: { inStatusSta
                 data-state="minimized"
                 className={placement}
             >
-                <button
+                <ControlButton
                     type="button"
                     data-testid="runner-version-skew-expand"
                     onClick={onExpand}
                     className="w-full rounded-md border-2 border-amber-500 bg-amber-50 px-3 py-1.5 text-left text-xs font-medium text-amber-950 shadow dark:bg-amber-950/90 dark:text-amber-50"
                 >
                     {t('runner.skew.banner.minimized', { count: skewed.length, hosts })}
-                </button>
+                </ControlButton>
             </div>
         )
     }
@@ -141,22 +142,22 @@ export function RunnerVersionSkewBanner({ inStatusStack = false }: { inStatusSta
                     </p>
                 </div>
                 <div className="flex shrink-0 gap-1">
-                    <button
+                    <ControlButton
                         type="button"
                         data-testid="runner-version-skew-minimize"
                         onClick={onMinimize}
                         className="rounded px-2 py-1 text-xs font-medium text-amber-950 hover:bg-amber-200/60 dark:text-amber-50 dark:hover:bg-amber-900"
                     >
                         {t('runner.skew.banner.minimize')}
-                    </button>
-                    <button
+                    </ControlButton>
+                    <ControlButton
                         type="button"
                         data-testid="runner-version-skew-dismiss"
                         onClick={onTempDismiss}
                         className="rounded px-2 py-1 text-xs font-medium text-amber-950 hover:bg-amber-200/60 dark:text-amber-50 dark:hover:bg-amber-900"
                     >
                         {t('runner.skew.banner.dismissTemp')}
-                    </button>
+                    </ControlButton>
                 </div>
             </div>
 
@@ -193,7 +194,7 @@ export function RunnerVersionSkewBanner({ inStatusStack = false }: { inStatusSta
                                         </span>
                                     )}
                                 </div>
-                                <button
+                                <ControlButton
                                     type="button"
                                     data-testid={`runner-version-skew-restart-${machine.id}`}
                                     disabled={!canRestart || restartBusy}
@@ -206,7 +207,7 @@ export function RunnerVersionSkewBanner({ inStatusStack = false }: { inStatusSta
                                         : canRestart
                                             ? t('runner.skew.banner.restart')
                                             : t('runner.skew.banner.restartUnavailable')}
-                                </button>
+                                </ControlButton>
                             </div>
                         </li>
                     )

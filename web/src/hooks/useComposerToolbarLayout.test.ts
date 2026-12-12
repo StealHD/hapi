@@ -10,6 +10,8 @@ describe('DEFAULT_COMPOSER_TOOLBAR_LAYOUT', () => {
     it('keeps abort last in the default order', () => {
         expect(DEFAULT_COMPOSER_TOOLBAR_LAYOUT.left).toEqual([
             'attachment',
+            'permission',
+            'context',
             'settings',
             'expand',
             'fast',
@@ -64,6 +66,49 @@ describe('normalizeComposerToolbarLayout', () => {
         expect(layout.right.slice(0, 2)).toEqual(['fast', 'model'])
     })
 
+    it('migrates permission and context beside attachment in its saved group without reordering other buttons', () => {
+        const layout = normalizeComposerToolbarLayout({
+            mode: 'split', left: ['terminal'], right: ['model', 'attachment', 'effort'], hidden: ['settings'],
+        })
+        expect(layout.right).toEqual(['fast', 'model', 'attachment', 'permission', 'context', 'effort'])
+        expect(layout.hidden).toEqual(['settings'])
+        expect(normalizeComposerToolbarLayout(layout)).toEqual(layout)
+    })
+
+    it('keeps permission visible when attachment was hidden and honors an explicit permission override', () => {
+        const layout = normalizeComposerToolbarLayout({ mode: 'left', left: ['settings'], hidden: ['attachment'] })
+        expect(layout.left[0]).toBe('permission')
+        expect(layout.hidden).toEqual(['attachment'])
+
+        const hidden = moveComposerToolbarItem(layout, 'permission', 'hidden', 0)
+        expect(normalizeComposerToolbarLayout(hidden)).toEqual(hidden)
+        const moved = moveComposerToolbarItem(hidden, 'permission', 'right', 0)
+        expect(normalizeComposerToolbarLayout(moved)).toEqual(moved)
+    })
+
+    it('places context after a moved permission and keeps its own saved position or visibility', () => {
+        const layout = normalizeComposerToolbarLayout({
+            mode: 'split', left: ['attachment'], right: ['permission', 'effort'],
+        })
+        expect(layout.right).toEqual(['permission', 'context', 'effort'])
+        const moved = moveComposerToolbarItem(layout, 'context', 'left', 0)
+        expect(normalizeComposerToolbarLayout(moved)).toEqual(moved)
+        const hidden = moveComposerToolbarItem(moved, 'context', 'hidden', 0)
+        expect(normalizeComposerToolbarLayout(hidden)).toEqual(hidden)
+    })
+
+    it('places context after attachment or at the left edge when permission is hidden', () => {
+        const layout = normalizeComposerToolbarLayout({
+            mode: 'split', left: ['settings'], right: ['attachment', 'effort'], hidden: ['permission'],
+        })
+        expect(layout.right).toEqual(['attachment', 'context', 'effort'])
+        const noAnchor = normalizeComposerToolbarLayout({
+            mode: 'split', left: ['settings'], hidden: ['attachment', 'permission'],
+        })
+        expect(noAnchor.left[0]).toBe('context')
+        expect(noAnchor.hidden).toEqual(['attachment', 'permission'])
+    })
+
     it('moves tools between visible and hidden groups without duplication', () => {
         const hidden = moveComposerToolbarItem(DEFAULT_COMPOSER_TOOLBAR_LAYOUT, 'terminal', 'hidden', 0)
         expect(hidden.hidden).toEqual(['terminal'])
@@ -80,9 +125,11 @@ describe('normalizeComposerToolbarLayout', () => {
             left: ['attachment', 'settings', 'model', 'effort', 'terminal'],
             right: ['abort', 'switch', 'voiceMic', 'scratchlist', 'schedule'],
         })
-        const result = moveComposerToolbarItemInSingleLayout(layout, 'attachment', 7)
+        const result = moveComposerToolbarItemInSingleLayout(layout, 'attachment', 9)
 
-        expect([...result.left, ...result.right].slice(0, 10)).toEqual([
+        expect([...result.left, ...result.right].slice(0, 12)).toEqual([
+            'permission',
+            'context',
             'settings',
             'fast',
             'model',

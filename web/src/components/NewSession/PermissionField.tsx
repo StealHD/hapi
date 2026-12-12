@@ -8,7 +8,7 @@ import {
 } from '@hapi/protocol'
 import { useTranslation } from '@/lib/use-translation'
 import type { AgentType } from './types'
-import { SelectControl } from '@/components/ui/select-control'
+import { SessionPicker } from './SessionPicker'
 import { YoloToggle } from './YoloToggle'
 
 export type PermissionFieldProps = {
@@ -67,22 +67,20 @@ export function PermissionField(props: PermissionFieldProps) {
                 <label className="text-xs font-medium text-[var(--app-hint)]">
                     {t('misc.permissionMode')}
                 </label>
-                <SelectControl
+                <SessionPicker
+                    label={t('misc.permissionMode')}
                     value={props.nativeValue}
-                    onChange={(event) => props.onNativeChange(event.target.value as PermissionMode)}
                     disabled={props.isDisabled}
-                    className="py-2 pl-3 text-sm rounded-lg border border-[var(--app-divider)] bg-[var(--app-bg)] text-[var(--app-text)] focus:outline-none focus:ring-2 focus:ring-[var(--app-link)] disabled:opacity-50"
-                >
-                    {options.map((mode) => {
-                        const unavailable = mode === 'auto'
-                            && props.autoPermissionModeSupported === false
-                        return (
-                            <option key={mode} value={mode} disabled={unavailable}>
-                                {getPermissionModeLabel(mode)}{unavailable ? ` (${t('newSession.grokAutoUnavailable')})` : ''}
-                            </option>
-                        )
+                    onChange={value => props.onNativeChange(value as PermissionMode)}
+                    options={options.map(mode => {
+                        const unavailable = mode === 'auto' && props.autoPermissionModeSupported === false
+                        return {
+                            value: mode,
+                            label: getPermissionModeLabel(mode) + (unavailable ? ` (${t('newSession.grokAutoUnavailable')})` : ''),
+                            disabled: unavailable,
+                        }
                     })}
-                </SelectControl>
+                />
                 {props.autoPermissionModeSupported === false ? (
                     <span className="text-xs text-[var(--app-hint)]">
                         {t('newSession.grokAutoUnavailableDesc')}

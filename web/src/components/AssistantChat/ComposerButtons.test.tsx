@@ -139,7 +139,7 @@ describe('UnifiedButton — routesToScratchlist visual state', () => {
         )
         const btn = getButton('Send')
         expect(btn.className).not.toContain('bg-amber-500')
-        expect(btn.className).toContain('bg-black')
+        expect(btn.className).toContain('bg-[var(--app-button)]')
     })
 
     it('defaults routesToScratchlist to false when omitted', () => {
@@ -484,7 +484,7 @@ describe('DictationButton', () => {
         expect(btn.getAttribute('data-variant')).toBe('toolbar')
         expect(btn.className).toContain('h-8')
         expect(btn.className).toContain('w-8')
-        expect(btn.className).toContain('rounded-full')
+        expect(btn.className).toContain('rounded-md')
         fireEvent.click(btn)
         expect(onVoiceToggle).toHaveBeenCalledOnce()
     })
@@ -713,6 +713,45 @@ describe('ComposerButtons attachment entrypoint', () => {
         resolveFirst()
         await pending
         expect(addAttachment).toHaveBeenCalledTimes(2)
+    })
+})
+
+describe('ComposerButtons compact tools', () => {
+    afterEach(() => {
+        cleanup()
+        vi.restoreAllMocks()
+        localStorage.removeItem('hapi.fue.v1.composer-terminal-to-agent')
+    })
+
+    it('keeps the main controls accessible and anchors an opened picker after the menu closes', () => {
+        stubViewport(true)
+        render(composerToolbar({
+            showSettingsButton: true, showTerminalButton: true, onScratchlistToggle: vi.fn(), onSchedule: vi.fn(),
+        }))
+        expect(getButton('Settings')).toBeVisible()
+        expect(screen.queryByRole('button', { name: 'Terminal' })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Schedule send' })).toBeNull()
+        fireEvent.click(getButton('More tools'))
+        const menu = screen.getByRole('dialog', { name: 'More tools' })
+        expect(within(menu).getByRole('button', { name: 'Terminal' })).toBeVisible()
+        expect(within(menu).queryByRole('button', { name: 'Scratchlist drawer' })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Expand message editor' })).toBeNull()
+        fireEvent.click(getButton('Schedule send'))
+        expect(screen.queryByRole('dialog', { name: 'More tools' })).toBeNull()
+        expect(screen.getByRole('dialog', { name: 'Schedule send' })).toBeVisible()
+    })
+
+    it('preserves the terminal hint after closing the menu and scheduled send restrictions', () => {
+        stubViewport(true)
+        const onTerminal = vi.fn()
+        render(composerToolbar({ showTerminalButton: true, onTerminal, onSchedule: vi.fn(), hasAttachments: true }))
+        fireEvent.click(getButton('More tools'))
+        expect(getButton('Schedule send')).toBeDisabled()
+        fireEvent.click(getButton('Terminal'))
+        expect(screen.queryByRole('dialog', { name: 'More tools' })).toBeNull()
+        expect(onTerminal).not.toHaveBeenCalled()
+        fireEvent.click(getButton('Got it'))
+        expect(onTerminal).toHaveBeenCalledOnce()
     })
 })
 

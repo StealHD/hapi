@@ -33,7 +33,8 @@ function session(): SessionSummary {
     }
 }
 
-function renderList() {
+function renderList(layout: 'recent' | 'projects') {
+    localStorage.setItem('hapi-session-list-layout', layout)
     return render(
         <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
             <ToastProvider>
@@ -57,6 +58,7 @@ function renderList() {
 afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+    localStorage.removeItem('hapi-session-list-layout')
     if (originalExecCommand) {
         Object.defineProperty(document, 'execCommand', originalExecCommand)
     } else {
@@ -74,7 +76,7 @@ describe('SessionList copy path in the project group header', () => {
             value: execCommand,
         })
 
-        renderList()
+        renderList('projects')
         const header = screen.getByTitle('/work/app')
         expect(header).toHaveAttribute('aria-expanded', 'true')
 
@@ -85,5 +87,20 @@ describe('SessionList copy path in the project group header', () => {
             expect(screen.getByRole('button', { name: 'Copied!' })).toBeTruthy()
         })
         expect(header).toHaveAttribute('aria-expanded', 'true')
+    })
+
+    it('copies the full project path from a recent session menu', async () => {
+        const writeText = vi.fn(async () => {})
+        const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+        try {
+            renderList('recent')
+            fireEvent.contextMenu(screen.getByRole('button', { name: /Copy path session/ }))
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Copy path' }))
+            await waitFor(() => expect(writeText).toHaveBeenCalledWith('/work/app'))
+        } finally {
+            if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+            else delete (navigator as { clipboard?: Clipboard }).clipboard
+        }
     })
 })

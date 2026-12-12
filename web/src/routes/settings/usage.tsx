@@ -1,3 +1,5 @@
+import { ControlButton } from '@/components/ui/glass-controls'
+import { SettingsSegmentedControl } from '@/components/settings/SettingsSegmentedControl'
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AgentQuotaAccount, AgentQuotaBucket, UsageSummaryBucket } from '@hapi/protocol/apiTypes'
@@ -262,16 +264,16 @@ export default function SettingsUsagePage() {
                     <h2 className="text-base font-semibold text-[var(--app-fg)]">
                         {t('settings.usage.quotas.title')}
                     </h2>
-                    <button
+                    <ControlButton
                         type="button"
                         onClick={() => void handleRefreshQuotas()}
                         disabled={quotasQuery.isLoading || isRefreshingQuotas}
                         className="rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] px-2.5 py-1 text-xs font-medium text-[var(--app-fg)] transition-colors hover:bg-[var(--app-subtle-bg)] disabled:opacity-50"
                     >
                         {isRefreshingQuotas ? t('settings.usage.quotas.refreshing') : t('settings.usage.quotas.refresh')}
-                    </button>
+                    </ControlButton>
                 </div>
-                <div className="overflow-hidden rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)] shadow-sm divide-y divide-[var(--app-divider)]">
+                <div className="settings-group">
                     {quotaErrorMessage ? (
                         <SettingsRow
                             label={t('settings.usage.quotas.status.error')}
@@ -306,20 +308,13 @@ export default function SettingsUsagePage() {
                 </div>
             </section>
 
-            <div className="inline-flex overflow-hidden rounded-lg border border-[var(--app-border)]" role="radiogroup" aria-label={t('settings.usage.range.label')}>
-                {(['7d', '30d', 'all'] as const).map((option) => (
-                    <button
-                        key={option}
-                        type="button"
-                        role="radio"
-                        aria-checked={range === option}
-                        onClick={() => setRange(option)}
-                        className={`border-r border-[var(--app-border)] px-3 py-2 text-sm font-medium transition-colors last:border-r-0 ${range === option ? 'bg-[var(--app-subtle-bg)] text-[var(--app-link)]' : 'text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)]'}`}
-                    >
-                        {t(`settings.usage.range.${option}`)}
-                    </button>
-                ))}
-            </div>
+            <SettingsSegmentedControl
+                hideLabel
+                label={t('settings.usage.range.label')}
+                value={range}
+                onChange={setRange}
+                options={(['7d', '30d', 'all'] as const).map(value => ({ value, label: t(`settings.usage.range.${value}`) }))}
+            />
 
             {query.isLoading ? <SettingsSection><SettingsRow label={t('settings.usage.loading')} /></SettingsSection> : null}
             {query.error ? <SettingsSection><SettingsRow label={t('settings.usage.error')} description={query.error instanceof Error ? query.error.message : undefined} /></SettingsSection> : null}
@@ -336,7 +331,7 @@ export default function SettingsUsagePage() {
                             ['settings.usage.cacheHitRate', cacheHitRate],
                             ['settings.usage.requests', query.data.totals.requests]
                         ].map(([label, value]) => (
-                            <div key={label} className="rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-3 shadow-sm">
+                            <div key={label} className="settings-group px-3 py-3">
                                 <div className="text-xs text-[var(--app-hint)]">{t(label as string)}</div>
                                 <div className="mt-1 text-xl font-semibold text-[var(--app-fg)]">{typeof value === 'number' ? formatTokens(value) : value}</div>
                             </div>

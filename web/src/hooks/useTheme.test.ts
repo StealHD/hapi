@@ -15,6 +15,7 @@ describe('useTheme', () => {
         initializeTheme()
 
         expect(document.documentElement).toHaveAttribute('data-theme', 'dark')
+        expect(getThemeColor('dark')).toBe('#08090a')
         expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe(getThemeColor('dark'))
     })
 
@@ -22,12 +23,20 @@ describe('useTheme', () => {
         initializeTheme()
 
         const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+        expect(getThemeColor('light')).toBe('#fbfbfc')
         expect(meta?.content).toBe(getThemeColor('light'))
         expect(meta?.hasAttribute('media')).toBe(false)
     })
 
+    it('keeps the stored custom background on first paint over the chosen palette', () => {
+        localStorage.setItem('hapi-appearance', 'dark')
+        localStorage.setItem('hapi-color-theme', 'notion')
+        localStorage.setItem('hapi-theme-colors', JSON.stringify({ dark: { background: '#011223' } }))
+        initializeTheme()
 
-
+        expect(document.documentElement.style.getPropertyValue('--app-bg')).toBe('#011223')
+        expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe('#011223')
+    })
 
 
     it('clears the boot-time inline html background when runtime theme initializes', () => {

@@ -1,3 +1,4 @@
+import { ControlInput } from '@/components/ui/glass-controls'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -130,7 +131,7 @@ export function LocalSessionImportDialog(props: {
                                 <option value={ALL_DIRECTORIES}>{labels.allDirectories}</option>
                                 {directories.map((value) => <option key={value} value={value}>{value}</option>)}
                             </SelectControl>
-                            <input
+                            <ControlInput
                                 type="search"
                                 className="h-9 rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] px-2 text-sm text-[var(--app-fg)]"
                                 value={query}
@@ -151,7 +152,7 @@ export function LocalSessionImportDialog(props: {
                                     const checked = selectedIds.includes(session.id)
                                     return (
                                         <label key={session.id} className="flex cursor-pointer items-start gap-3 px-3 py-2 hover:bg-[var(--app-subtle-bg)]">
-                                            <input type="checkbox" className="mt-1 h-4 w-4 accent-[var(--app-link)]" checked={checked} onChange={() => toggle(session.id)} />
+                                            <ControlInput type="checkbox" className="mt-1 h-4 w-4 accent-[var(--app-link)]" checked={checked} onChange={() => toggle(session.id)} />
                                             <span className="min-w-0 flex-1">
                                                 <span className="flex items-center gap-2 text-sm font-medium text-[var(--app-fg)]">
                                                     <span className="truncate">{session.title}</span>

@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
-import { applyColorTheme, getColorThemePickerValue, getColorThemeStorageKey, getStoredColorTheme, type ColorScheme } from './useColorTheme'
+import {
+    applyColorTheme,
+    getColorThemeBackground,
+    getColorThemePickerValue,
+    getColorThemePreview,
+    getColorThemeStorageKey,
+    getStoredColorTheme,
+    type ColorScheme,
+    type ColorThemePreset,
+} from './useColorTheme'
 
 /**
  * Per-appearance "key color" customization.
@@ -12,7 +21,7 @@ import { applyColorTheme, getColorThemePickerValue, getColorThemeStorageKey, get
  * pure black.
  */
 
-export type ThemeScheme = 'light' | 'dark' | 'oled'
+export type ThemeScheme = ColorScheme
 
 export type ThemeColorKeyId =
     | 'background'
@@ -71,7 +80,7 @@ export const THEME_COLOR_KEYS: readonly ThemeColorKey[] = [
     {
         id: 'accent',
         labelKey: 'settings.display.themeColors.key.accent',
-        targets: ['--app-link', '--app-chat-user-chip-fg'],
+        targets: ['--app-accent', '--app-link', '--app-chat-user-chip-fg'],
     },
     {
         id: 'border',
@@ -85,25 +94,27 @@ export const THEME_COLOR_KEYS: readonly ThemeColorKey[] = [
     },
 ]
 
+const defaultPreview = getColorThemePreview('default')
+
 /** Fallback swatch values that mirror the CSS theme defaults (no override set). */
 const DEFAULT_HEX: Record<ThemeScheme, Record<ThemeColorKeyId, string>> = {
     light: {
-        background: '#ffffff',
-        surface: '#f2f4f6',
-        text: '#111827',
-        hint: '#6b7280',
-        accent: '#111827',
-        border: '#e2e8f0',
-        userBubble: '#f2f4f6',
+        background: defaultPreview.light,
+        surface: '#ffffff',
+        text: '#0b0b0c',
+        hint: '#66666e',
+        accent: defaultPreview.accent,
+        border: '#e7e7e8',
+        userBubble: '#f3f3f5',
     },
     dark: {
-        background: '#1c1c1e',
-        surface: '#2b2f34',
-        text: '#ffffff',
-        hint: '#8e8e93',
-        accent: '#ffffff',
-        border: '#2a2a2c',
-        userBubble: '#2b2f34',
+        background: defaultPreview.dark,
+        surface: '#0d0e10',
+        text: '#f4f4f5',
+        hint: '#8e8f98',
+        accent: defaultPreview.accent,
+        border: '#1a1b1c',
+        userBubble: '#131416',
     },
     oled: {
         background: '#000000',
@@ -239,14 +250,31 @@ function writeStoredThemeColors(value: StoredThemeColors): void {
     }
 }
 
-/** Re-apply the stored overrides for the currently-active appearance. */
+export function getThemeColor(scheme: ThemeScheme): string {
+    return DEFAULT_HEX[scheme].background
+}
+
+function applyBrowserThemeColor(background: string): void {
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+    if (!meta) {
+        meta = document.createElement('meta')
+        meta.name = 'theme-color'
+        document.head.appendChild(meta)
+    }
+    meta.content = background
+    meta.removeAttribute('media')
+}
+
+/** Apply the same background to the page and status bar, including live picker edits. */
 export function applyThemeColors(): void {
     if (!isBrowser()) return
 
     const scheme = getThemeScheme()
-    applyColorTheme(getStoredColorTheme(), scheme as ColorScheme)
+    const theme = getStoredColorTheme()
+    applyColorTheme(theme, scheme)
 
     const overrides = getStoredThemeColors()[scheme] ?? {}
+    applyBrowserThemeColor(overrides.background ?? getColorThemeBackground(theme, scheme) ?? getThemeColor(scheme))
     const rootStyle = document.documentElement.style
 
     for (const key of THEME_COLOR_KEYS) {
@@ -297,7 +325,7 @@ export function initializeThemeColors(): void {
 export function useThemeColors(): {
     scheme: ThemeScheme
     keys: readonly ThemeColorKey[]
-    getPickerValue: (id: ThemeColorKeyId) => string
+    getPickerValue: (id: ThemeColorKeyId, theme?: ColorThemePreset) => string
     isCustomized: (id: ThemeColorKeyId) => boolean
     hasAnyCustom: boolean
     setColor: (id: ThemeColorKeyId, value: string) => void
@@ -379,7 +407,7 @@ export function useThemeColors(): {
     }, [])
 
     const getPickerValue = useCallback(
-        (id: ThemeColorKeyId) => overrides[id] ?? getColorThemePickerValue(getStoredColorTheme(), scheme, id) ?? DEFAULT_HEX[scheme][id],
+        (id: ThemeColorKeyId, theme = getStoredColorTheme()) => overrides[id] ?? getColorThemePickerValue(theme, scheme, id) ?? DEFAULT_HEX[scheme][id],
         [overrides, scheme],
     )
 

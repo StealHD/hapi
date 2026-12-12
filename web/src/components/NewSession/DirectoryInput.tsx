@@ -1,3 +1,4 @@
+import { ControlInput } from '@/components/ui/glass-controls'
 import { useEffect, useLayoutEffect, useRef, type ComponentProps } from 'react'
 
 type Gesture = {
@@ -5,6 +6,21 @@ type Gesture = {
     y: number
     scrollLeft: number
     dragging: boolean
+}
+
+function revealTail(input: HTMLInputElement) {
+    input.scrollLeft = input.scrollWidth
+    if (document.fonts?.status !== 'loading') return
+
+    // A font swap can widen the path after layout. Follow only the offset we
+    // set, never a newer path, an active caret or a user's manual inspection.
+    const { scrollLeft, value } = input
+    void document.fonts.ready.then(() => {
+        if (!input.isConnected || document.activeElement === input) return
+        if (input.value === value && input.scrollLeft === scrollLeft) {
+            input.scrollLeft = input.scrollWidth
+        }
+    })
 }
 
 export function DirectoryInput({ revealTailKey, ...props }: Omit<ComponentProps<'input'>, 'ref'> & {
@@ -28,7 +44,7 @@ export function DirectoryInput({ revealTailKey, ...props }: Omit<ComponentProps<
         // autocomplete) reveal the tail. Typing must keep the native caret.
         if (props.value !== editedValue.current || revealTailKey !== previousTailKey.current) {
             const input = inputRef.current
-            if (input) input.scrollLeft = input.scrollWidth
+            if (input) revealTail(input)
         }
         editedValue.current = props.value
         previousTailKey.current = revealTailKey
@@ -94,7 +110,7 @@ export function DirectoryInput({ revealTailKey, ...props }: Omit<ComponentProps<
         }
     }, [])
 
-    return <input
+    return <ControlInput
         {...props}
         ref={inputRef}
         onChange={(event) => {
@@ -115,7 +131,7 @@ export function DirectoryInput({ revealTailKey, ...props }: Omit<ComponentProps<
                 blurFrame.current = null
                 const input = inputRef.current
                 if (input && document.activeElement !== input) {
-                    input.scrollLeft = input.scrollWidth
+                    revealTail(input)
                 }
             })
             blurFrame.current = frame

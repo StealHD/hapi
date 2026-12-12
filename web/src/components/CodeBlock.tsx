@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { type CSSProperties, type ReactNode } from 'react'
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard'
 import { useCodeWrapToggle } from '@/hooks/useCodeWrap'
@@ -94,18 +95,19 @@ export function CodeBlock(props: {
             : { overflowY: 'hidden' as const }
 
     return (
-        <div data-hapi-code-block="true" className="aui-code-surface relative min-w-0 max-w-full overflow-hidden rounded-xl bg-[var(--app-code-bg)] shadow-none">
-            <div className="aui-code-surface-header flex items-center justify-between gap-3 bg-[var(--app-code-header-bg)] pl-[22px] pr-[10px] py-2">
+        <div data-hapi-code-block="true" className="aui-code-surface relative min-w-0 max-w-full overflow-hidden rounded-lg bg-[var(--app-code-bg)] ring-1 ring-inset ring-[var(--app-divider)]">
+            <div className="aui-code-surface-header flex items-center justify-between gap-3 border-b border-[var(--app-divider)] bg-[var(--app-code-header-bg)] py-1.5 pl-[22px] pr-[10px]">
                 <div className="min-w-0 flex-1 truncate font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--app-code-header-fg)]">
                     {label}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                     {showWrapToggle ? (
-                        <button
+                        <ControlButton
                             type="button"
                             data-hapi-code-wrap-toggle="true"
                             data-hapi-wrap-enable-label={t('code.wrap.enable')}
                             data-hapi-wrap-disable-label={t('code.wrap.disable')}
+                            data-glass-flat
                             data-hapi-share-export-exclude="true"
                             onClick={(event) => {
                                 event.stopPropagation()
@@ -116,14 +118,15 @@ export function CodeBlock(props: {
                             aria-pressed={codeWrap}
                         >
                             <WrapIcon className="h-3.5 w-3.5" />
-                        </button>
+                        </ControlButton>
                     ) : null}
                     {showCopyButton ? (
-                        <button
+                        <ControlButton
                             type="button"
                             data-hapi-code-copy="true"
                             data-hapi-copy-label={t('code.copy')}
                             data-hapi-copied-label={t('message.copied')}
+                            data-glass-flat
                             data-hapi-share-export-exclude="true"
                             onClick={(event) => {
                                 event.stopPropagation()
@@ -138,7 +141,7 @@ export function CodeBlock(props: {
                             <span data-hapi-copy-success="true" className={copied ? '' : 'hidden'}>
                                 <CheckIcon className="h-3.5 w-3.5" />
                             </span>
-                        </button>
+                        </ControlButton>
                     ) : null}
                 </div>
             </div>

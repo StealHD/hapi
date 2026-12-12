@@ -47,6 +47,8 @@ export const SETTINGS_STORAGE_KEYS: readonly string[] = [
     'hapi-session-list-status-mode',
     'hapi-session-list-status',
     'hapi-session-list-sort',
+    'hapi-session-list-layout',
+    'hapi-session-list-activity-grouping',
     'hapi-session-list-active-first',
     'hapi-session-list-unread-only',
     'hapi-session-list-show-codex-worktrees',

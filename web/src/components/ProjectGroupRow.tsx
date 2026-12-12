@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useState, type ReactNode } from 'react'
 import { MutationObserver, useMutation, useQueryClient } from '@tanstack/react-query'
 import { isLiveLifecycleState } from '@hapi/protocol'
@@ -135,7 +136,7 @@ export function ProjectGroupRow(props: {
                     className="fixed z-50 box-border w-max max-w-[calc(100vw-16px)] rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] p-1 shadow-lg animate-menu-pop"
                     style={menuStyle}
                 >
-                    <button
+                    <ControlButton
                         type="button"
                         role="menuitem"
                         className={itemClassName}
@@ -148,18 +149,18 @@ export function ProjectGroupRow(props: {
                     >
                         <CopyIcon className={iconClassName} />
                         {t('file.menu.copyPath')}
-                    </button>
+                    </ControlButton>
                     {onNewSession ? (
-                        <button type="button" role="menuitem" className={itemClassName} onClick={run(onNewSession)}>
+                        <ControlButton type="button" role="menuitem" className={itemClassName} onClick={run(onNewSession)}>
                             <PlusIcon className={iconClassName} />
                             {t('sessions.group.new')}
-                        </button>
+                        </ControlButton>
                     ) : null}
                     {api && liveSessions.length > 0 ? (
-                        <button type="button" role="menuitem" className={itemClassName} onClick={run(() => setConfirmOpen(true))}>
+                        <ControlButton type="button" role="menuitem" className={itemClassName} onClick={run(() => setConfirmOpen(true))}>
                             <ArchiveIcon className={iconClassName} />
                             {t('sessions.group.archiveAll')}
-                        </button>
+                        </ControlButton>
                     ) : null}
                 </div>
             ) : null}

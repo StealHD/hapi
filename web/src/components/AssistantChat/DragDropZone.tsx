@@ -50,7 +50,7 @@ export function DragDropZone({
             {children}
             {isDragging && !disabled && (
                 <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center rounded-lg border-2 border-dashed border-[var(--app-link)] bg-[var(--app-link)]/10">
-                    <div className="rounded-lg bg-[var(--app-bg)] px-4 py-2 text-sm font-medium text-[var(--app-link)] shadow-lg">
+                    <div className="glass-panel rounded-lg bg-[var(--app-bg)] px-4 py-2 text-sm font-medium text-[var(--app-link)] shadow-lg">
                         {t('composer.dropToAttach')}
                     </div>
                 </div>

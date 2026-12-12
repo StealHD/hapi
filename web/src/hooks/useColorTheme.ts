@@ -49,7 +49,7 @@ type ThemePalette = {
 const COLOR_THEME_KEY = 'hapi-color-theme'
 
 const COLOR_THEME_OPTIONS: ReadonlyArray<ColorThemeOption> = [
-    { value: 'default', labelKey: 'settings.display.colorTheme.default', preview: { light: '#ffffff', dark: '#1c1c1e', accent: '#111827' } },
+    { value: 'default', labelKey: 'settings.display.colorTheme.default', preview: { light: '#fbfbfc', dark: '#08090a', accent: '#3291ff' } },
     { value: 'notion', labelKey: 'settings.display.colorTheme.notion', preview: { light: '#fafafa', dark: '#191919', accent: '#3183d8' } },
     { value: 'one', labelKey: 'settings.display.colorTheme.one', preview: { light: '#fbfbff', dark: '#1f2433', accent: '#526fff' } },
     { value: 'proof', labelKey: 'settings.display.colorTheme.proof', preview: { light: '#f8f7f2', dark: '#18231f', accent: '#2f7d5b' } },
@@ -239,6 +239,7 @@ export function applyColorTheme(theme: ColorThemePreset = getStoredColorTheme(),
         '--app-bg': values.background,
         '--app-fg': values.foreground,
         '--app-hint': values.hint,
+        '--app-accent': values.accent,
         '--app-link': values.accent,
         '--app-button': values.accent,
         '--app-button-text': values.buttonText,
@@ -280,7 +281,7 @@ export function applyColorTheme(theme: ColorThemePreset = getStoredColorTheme(),
 
 function removeThemeProperties(root: HTMLElement): void {
     const properties = [
-        '--app-bg', '--app-fg', '--app-hint', '--app-link', '--app-button', '--app-button-text', '--app-banner-bg', '--app-banner-text',
+        '--app-bg', '--app-fg', '--app-hint', '--app-accent', '--app-link', '--app-button', '--app-button-text', '--app-banner-bg', '--app-banner-text',
         '--app-secondary-bg', '--app-dialog-bg', '--app-chat-user-bg', '--app-chat-user-fg', '--app-chat-user-chip-bg',
         '--app-chat-user-chip-fg', '--app-tool-card-bg', '--app-tool-card-hover-bg', '--app-tool-card-accent',
         '--app-tool-card-muted-action-fg', '--app-tool-card-subtitle', '--app-code-header-bg', '--app-code-header-fg', '--app-code-bg',

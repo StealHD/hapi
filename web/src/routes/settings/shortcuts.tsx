@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useState, type KeyboardEvent } from 'react'
 import { SettingsPageContent, SettingsRow, SettingsSection } from '@/components/settings/SettingsPrimitives'
 import { setChatShortcuts, useChatShortcuts } from '@/hooks/useChatShortcuts'
@@ -60,7 +61,7 @@ export default function SettingsShortcutsPage() {
                     return (
                         <SettingsRow key={action} label={actionLabel(action)} description={[effortDescription, scopeDescription].filter(Boolean).join(' ')} trailing={(
                             <div className="flex flex-wrap justify-end gap-1.5">
-                                <button
+                                <ControlButton
                                     type="button"
                                     className={`${buttonClass} ${active ? 'border-[var(--app-link)] text-[var(--app-link)]' : ''}`}
                                     aria-label={`${actionLabel(action)} · ${value}`}
@@ -78,8 +79,8 @@ export default function SettingsShortcutsPage() {
                                     onKeyDown={(event) => recordShortcut(event, action)}
                                 >
                                     {shortcut && !active ? <kbd>{value}</kbd> : value}
-                                </button>
-                                <button
+                                </ControlButton>
+                                <ControlButton
                                     type="button"
                                     className={`${buttonClass} disabled:opacity-40`}
                                     aria-label={`${t('settings.shortcuts.clear')} · ${actionLabel(action)}`}
@@ -87,7 +88,7 @@ export default function SettingsShortcutsPage() {
                                     onClick={() => setChatShortcuts({ ...shortcuts, [action]: null })}
                                 >
                                     {t('settings.shortcuts.clear')}
-                                </button>
+                                </ControlButton>
                             </div>
                         )}>
                             {active && error ? <p role="alert" className="mt-1 text-xs text-[var(--app-danger)]">{error}</p> : null}
@@ -95,9 +96,9 @@ export default function SettingsShortcutsPage() {
                     )
                 })}
             </SettingsSection>
-            <button type="button" className={buttonClass} onClick={() => setChatShortcuts(DEFAULT_CHAT_SHORTCUTS)}>
+            <ControlButton type="button" className={buttonClass} onClick={() => setChatShortcuts(DEFAULT_CHAT_SHORTCUTS)}>
                 {t('settings.shortcuts.reset')}
-            </button>
+            </ControlButton>
         </SettingsPageContent>
     )
 }

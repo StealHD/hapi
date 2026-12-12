@@ -1,3 +1,7 @@
+import { GlassButtonGroup, GlassButtonGroupItem } from './liquid-glass/glass-button-group'
+import { MachineIcon } from '@/components/icons'
+import { Button } from '@/components/ui/button'
+import { ControlButton } from '@/components/ui/glass-controls'
 import { accountStorage } from '@/lib/accountStorage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -6,7 +10,7 @@ import type { ApiClient } from '@/api/client'
 import type { Machine, MachineDirectoryEntry } from '@/types/api'
 import { queryKeys } from '@/lib/query-keys'
 import { useTranslation } from '@/lib/use-translation'
-import { SelectControl } from '@/components/ui/select-control'
+import { WorkspaceLocationPicker } from '@/components/WorkspaceLocationPicker'
 
 function FolderIcon(props: { className?: string }) {
     return (
@@ -36,16 +40,6 @@ function ChevronLeftIcon(props: { className?: string }) {
     )
 }
 
-function MachineIcon(props: { className?: string }) {
-    return (
-        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={props.className}>
-            <rect x="2" y="3" width="20" height="14" rx="2" />
-            <line x1="8" y1="21" x2="16" y2="21" />
-            <line x1="12" y1="17" x2="12" y2="21" />
-        </svg>
-    )
-}
-
 function RefreshIcon(props: { className?: string }) {
     return (
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={props.className}>
@@ -55,18 +49,13 @@ function RefreshIcon(props: { className?: string }) {
     )
 }
 
-function CheckboxBlankIcon(props: { className?: string }) {
+function HiddenFilesIcon({ visible }: { visible: boolean }) {
     return (
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" className={props.className}>
-            <path d="M4 3H20C20.5523 3 21 3.44772 21 4V20C21 20.5523 20.5523 21 20 21H4C3.44772 21 3 20.5523 3 20V4C3 3.44772 3.44772 3 4 3ZM5 5V19H19V5H5Z" />
-        </svg>
-    )
-}
-
-function CheckboxCheckedIcon(props: { className?: string }) {
-    return (
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" className={props.className}>
-            <path d="M4 3H20C20.5523 3 21 3.44772 21 4V20C21 20.5523 20.5523 21 20 21H4C3.44772 21 3 20.5523 3 20V4C3 3.44772 3.44772 3 4 3ZM5 5V19H19V5H5ZM11.0026 16L6.75999 11.7574L8.17421 10.3431L11.0026 13.1716L16.6595 7.51472L18.0737 8.92893L11.0026 16Z" />
+        <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+            <circle cx="12" cy="12" r="3" />
+            {!visible && <path d="M3 3l18 18" />}
         </svg>
     )
 }
@@ -171,6 +160,8 @@ export function WorkspaceBrowser(props: {
     machinesLoading: boolean
     onStartSession: (machineId: string, directory: string) => void
     initialMachineId?: string
+    hasWorkspaceDock?: boolean
+    choosingDirectory?: boolean
 }) {
     const { t } = useTranslation()
     const { api, machines, machinesLoading, initialMachineId } = props
@@ -294,29 +285,45 @@ export function WorkspaceBrowser(props: {
         return buildBreadcrumbs(currentPath, selectedRoot)
     }, [currentPath, selectedRoot])
 
+    const pathScroller = useRef<HTMLDivElement>(null)
+    useEffect(() => {
+        const path = pathScroller.current
+        if (path) path.scrollLeft = path.scrollWidth
+    }, [currentPath])
+
     const directories = useMemo(() => entries?.filter(e => e.type === 'directory') ?? [], [entries])
     const atRoot = !!(currentPath && selectedRoot && projectPathKey(currentPath) === projectPathKey(selectedRoot))
 
+    const startSessionButton = (
+        <Button
+            type="button"
+            onClick={handleStartSession}
+            disabled={!machineId || !currentPath}
+            title={currentPath ?? undefined}
+            className="h-auto min-h-[max(44px,2.75rem)] max-w-1/2 shrink-0 whitespace-normal py-1.5 [overflow-wrap:anywhere]"
+        >
+            {t(props.choosingDirectory ? 'browse.chooseDirectory' : 'browse.startSession')}
+        </Button>
+    )
+
     const machineSelector = (
-        <div className="flex items-center gap-2">
-            <MachineIcon className="h-4 w-4 text-[var(--app-hint)] shrink-0" />
-            <SelectControl
-                value={machineId ?? ''}
-                onChange={e => setMachineId(e.target.value || null)}
-                disabled={machinesLoading}
-                containerClassName="flex-1"
-                className="bg-transparent text-sm text-[var(--app-fg)] outline-none"
-            >
-                {machines.map(m => (
-                    <option key={m.id} value={m.id}>
-                        {getMachineTitle(m)}
-                        {getMachineRootsSummary(m) ? ` — ${getMachineRootsSummary(m)}` : ''}
-                    </option>
-                ))}
-                {machines.length === 0 && (
-                    <option value="">{machinesLoading ? t('loading') : t('misc.noMachines')}</option>
-                )}
-            </SelectControl>
+        <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0 max-w-sm flex-1">
+                <WorkspaceLocationPicker
+                    inToolbar={props.hasWorkspaceDock}
+                    label={t('sessions.dock.machines')}
+                    value={machineId}
+                    onChange={setMachineId}
+                    icon={<MachineIcon className="size-4" />}
+                    options={machines.map(machine => ({
+                        value: machine.id, label: getMachineTitle(machine), description: getMachineRootsSummary(machine),
+                    }))}
+                    detail={workspaceRoots.length === 1 ? workspaceRoots[0] : undefined}
+                    disabled={machinesLoading}
+                    placeholder={machinesLoading ? t('loading') : t('misc.noMachines')}
+                />
+            </div>
+            {props.hasWorkspaceDock && currentPath ? startSessionButton : null}
         </div>
     )
 
@@ -324,7 +331,7 @@ export function WorkspaceBrowser(props: {
     if (machines.length === 0 && !machinesLoading) {
         return (
             <div className="flex flex-col h-full">
-                <div className="px-3 py-2 border-b border-[var(--app-divider)]">{machineSelector}</div>
+                <div className="mx-auto w-full max-w-content px-4 pt-2 pb-1 border-b border-[var(--app-divider)]">{machineSelector}</div>
                 <div className="flex-1 flex flex-col items-center justify-center gap-3 px-6 text-center">
                     <div className="text-sm text-[var(--app-hint)]">{t('browse.noMachinesConnected')}</div>
                 </div>
@@ -336,7 +343,7 @@ export function WorkspaceBrowser(props: {
         const restricted = selectedMachine.metadata?.workspaceRootsRestricted
         return (
             <div className="flex flex-col h-full">
-                <div className="px-3 py-2 border-b border-[var(--app-divider)]">{machineSelector}</div>
+                <div className="mx-auto w-full max-w-content px-4 pt-2 pb-1 border-b border-[var(--app-divider)]">{machineSelector}</div>
                 <div className="flex-1 flex flex-col items-center justify-center gap-3 px-6 text-center">
                     <div className="text-sm text-[var(--app-fg)] font-medium">
                         {t(restricted ? 'browse.noAuthorizedRootTitle' : 'browse.noRootTitle')}
@@ -359,124 +366,113 @@ export function WorkspaceBrowser(props: {
 
     return (
         <div className="flex flex-col h-full">
-            <div className="px-3 py-2 border-b border-[var(--app-divider)]">
+            <div className="mx-auto w-full max-w-content px-4 pt-2 pb-1 border-b border-[var(--app-divider)]">
                 {machineSelector}
 
                 {workspaceRoots.length > 1 && (
-                    <div className="mt-2">
-                        <SelectControl
-                            value={selectedRoot ?? ''}
-                            onChange={(e) => setRootSelection(machineId && e.target.value ? { machineId, root: e.target.value } : null)}
-                            className="bg-transparent text-xs text-[var(--app-hint)] outline-none"
-                        >
-                            {workspaceRoots.map((root) => (
-                                <option key={root} value={root}>
-                                    {root}
-                                </option>
-                            ))}
-                        </SelectControl>
+                    <div className="mt-2 max-w-sm">
+                        <WorkspaceLocationPicker
+                            inToolbar={props.hasWorkspaceDock}
+                            label={t('newSession.directory')}
+                            value={selectedRoot}
+                            onChange={root => setRootSelection(machineId ? { machineId, root } : null)}
+                            icon={<FolderIcon className="size-4" />}
+                            options={workspaceRoots.map(root => ({ value: root, label: root }))}
+                        />
                     </div>
                 )}
 
                 {currentPath && (
-                    <div className="mt-2 flex items-center gap-1 text-xs overflow-x-auto">
-                        <button
+                    <div className="-ms-2 mt-2 mb-1 flex items-center text-[0.8125rem]">
+                        <ControlButton
                             type="button"
                             onClick={handleGoUp}
                             disabled={atRoot}
-                            className="shrink-0 p-0.5 rounded hover:bg-[var(--app-subtle-bg)] text-[var(--app-hint)] hover:text-[var(--app-fg)] transition-colors disabled:opacity-30"
+                            className="glass-tap grid size-11 min-h-[44px] min-w-[44px] shrink-0 place-items-center rounded-full text-[var(--app-icon-fg)] disabled:opacity-30"
+                            aria-label={t('browse.goUp')}
                             title={t('browse.goUp')}
                         >
-                            <ChevronLeftIcon className="h-4 w-4" />
-                        </button>
-                        {breadcrumbs.map((crumb, i) => (
-                            <span key={crumb.path} className="flex items-center gap-1 shrink-0">
-                                {i > 0 && <span className="text-[var(--app-hint)]">/</span>}
-                                <button
-                                    type="button"
-                                    onClick={() => void loadDirectory(crumb.path)}
-                                    className={`hover:underline ${i === breadcrumbs.length - 1 ? 'text-[var(--app-fg)] font-medium' : 'text-[var(--app-hint)]'}`}
-                                >
-                                    {crumb.label}
-                                </button>
-                            </span>
-                        ))}
-                        <div className="ml-auto shrink-0 flex items-center gap-1">
-                            <button
+                            <ChevronLeftIcon className="size-5" />
+                        </ControlButton>
+                        <div ref={pathScroller} className="flex min-w-0 flex-1 items-center overflow-x-auto [scrollbar-width:none]">
+                            {breadcrumbs.map((crumb, i) => (
+                                <span key={crumb.path} className="flex shrink-0 items-center gap-1">
+                                    {i > 0 && <span aria-hidden="true" className="text-[var(--app-hint)]">/</span>}
+                                    <ControlButton
+                                        type="button"
+                                        onClick={() => void loadDirectory(crumb.path)}
+                                        aria-current={i === breadcrumbs.length - 1 ? 'location' : undefined}
+                                        className="glass-tap min-h-[44px] min-w-[44px] rounded-full px-1 text-[var(--app-hint)] hover:underline aria-[current=location]:font-medium aria-[current=location]:text-[var(--app-fg)]"
+                                    >
+                                        {crumb.label}
+                                    </ControlButton>
+                                </span>
+                            ))}
+                        </div>
+                        <GlassButtonGroup material="clear" className="workspace-clear-group ms-2" aria-label={t('browse.title')}>
+                            <GlassButtonGroupItem
                                 type="button"
                                 onClick={handleToggleHidden}
                                 aria-pressed={showHidden}
+                                aria-label={t('browse.showHidden')}
+                                title={t('browse.showHidden')}
                                 disabled={isLoading}
-                                className="shrink-0 flex items-center gap-1.5 rounded px-1.5 py-0.5 text-xs text-[var(--app-hint)] hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] transition-colors disabled:pointer-events-none disabled:opacity-50"
+                                className="text-[var(--app-icon-fg)] aria-pressed:text-[var(--app-accent)] aria-pressed:bg-[var(--app-selection-tint)] disabled:opacity-50"
                             >
-                                {showHidden ? (
-                                    <CheckboxCheckedIcon className="h-3.5 w-3.5 text-[var(--app-link)] shrink-0" />
-                                ) : (
-                                    <CheckboxBlankIcon className="h-3.5 w-3.5 shrink-0" />
-                                )}
-                                {t('browse.showHidden')}
-                            </button>
-                            <button
+                                <HiddenFilesIcon visible={showHidden} />
+                            </GlassButtonGroupItem>
+                            <GlassButtonGroupItem
                                 type="button"
                                 onClick={handleRefresh}
                                 disabled={isLoading}
-                                className="shrink-0 p-0.5 rounded hover:bg-[var(--app-subtle-bg)] text-[var(--app-hint)] hover:text-[var(--app-fg)] transition-colors"
+                                className="text-[var(--app-icon-fg)] disabled:opacity-50"
                                 title={t('browse.refresh')}
+                                aria-label={t('browse.refresh')}
                             >
-                                <RefreshIcon className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-                            </button>
-                        </div>
+                                <RefreshIcon className={`size-[18px] ${isLoading ? 'motion-safe:animate-spin' : ''}`} />
+                            </GlassButtonGroupItem>
+                        </GlassButtonGroup>
                     </div>
                 )}
             </div>
 
             {error && (
-                <div className="px-3 py-2 text-sm text-red-600">{error}</div>
+                <div className="px-3 py-2 text-sm text-[var(--app-badge-error-text)]">{error}</div>
             )}
 
-            <div className="flex-1 app-scroll-y">
+            <div className="min-h-0 flex-1 app-scroll-y">
                 {isLoading && !entries?.length ? (
                     <div className="flex items-center justify-center py-8 text-sm text-[var(--app-hint)]">{t('loading')}</div>
                 ) : directories.length === 0 ? (
                     <div className="flex items-center justify-center py-8 text-sm text-[var(--app-hint)]">{t('browse.empty')}</div>
                 ) : (
-                    <div className="flex flex-col px-2 py-1">
+                    <div className="mx-auto flex w-full max-w-content flex-col px-2 py-1">
                         {directories.map(entry => (
-                            <button
+                            <ControlButton
                                 key={entry.name}
                                 type="button"
                                 onClick={() => handleEntryClick(entry)}
-                                className="flex items-center gap-2 px-2 py-2 rounded-lg text-left hover:bg-[var(--app-subtle-bg)] transition-colors w-full"
+                                className="glass-row flex min-h-[max(44px,3rem)] items-center gap-3 rounded-2xl px-2 py-2 text-left hover:bg-[var(--app-secondary-bg)] active:bg-[var(--app-subtle-bg)] transition-colors w-full"
                             >
-                                {entry.isGitRepo ? (
-                                    <GitIcon className="h-4 w-4 text-orange-500 shrink-0" />
-                                ) : (
-                                    <FolderIcon className="h-4 w-4 text-[var(--app-link)] shrink-0" />
-                                )}
-                                <span className="flex-1 text-sm text-[var(--app-fg)] truncate">{entry.name}</span>
-                                {entry.isGitRepo && (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-orange-500/10 text-orange-500 font-medium shrink-0">git</span>
-                                )}
-                            </button>
+                                <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--app-dialog-bg)] text-[var(--app-icon-fg)] ring-1 ring-[var(--app-border)]">
+                                    {entry.isGitRepo ? <GitIcon className="size-[18px]" /> : <FolderIcon className="size-[18px]" />}
+                                </span>
+                                <span className="flex-1 text-[0.9375rem] text-[var(--app-fg)] truncate">{entry.name}</span>
+                                {entry.isGitRepo && <span className="sr-only">Git</span>}
+                                <ChevronLeftIcon className="size-3.5 shrink-0 rotate-180 text-[var(--app-hint)] opacity-60" />
+                            </ControlButton>
                         ))}
                     </div>
                 )}
             </div>
 
-            {currentPath && (
-                <div className="px-3 py-2 border-t border-[var(--app-divider)]">
+            {!props.hasWorkspaceDock && currentPath && (
+                <div className="shrink-0 px-3 py-2 border-t border-[var(--app-divider)]">
                     <div className="flex items-center gap-2">
                         <div className="flex-1 text-xs text-[var(--app-hint)] truncate" title={currentPath}>
                             {currentPath}
                         </div>
-                        <button
-                            type="button"
-                            onClick={handleStartSession}
-                            disabled={!machineId || !currentPath}
-                            className="px-4 py-1.5 text-sm rounded-lg bg-[var(--app-button)] text-[var(--app-button-text)] font-medium disabled:opacity-50 transition-colors hover:opacity-90"
-                        >
-                            {t('browse.startSession')}
-                        </button>
+                        {startSessionButton}
                     </div>
                 </div>
             )}

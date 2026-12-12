@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useAui, useAuiState } from '@assistant-ui/react'
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import type { ApiClient } from '@/api/client'
@@ -519,7 +520,7 @@ export function QueuedMessagesBar({
                         return (
                             <li
                                 key={msg.localId ?? msg.id}
-                                className="flex items-start gap-2 min-w-0 rounded-lg bg-[var(--app-secondary-bg)] px-3 py-2 shadow-sm"
+                                className="glass-row flex items-start gap-2 min-w-0 rounded-lg bg-[var(--app-secondary-bg)] px-3 py-2 shadow-sm"
                             >
                                 <div className="flex-1 min-w-0">
                                     {text ? (
@@ -566,7 +567,7 @@ export function QueuedMessagesBar({
                                 </div>
                                 <div className="flex shrink-0 items-center gap-1">
                                     {needsResolution && !waitingForCompaction ? (
-                                        <button
+                                        <ControlButton
                                             type="button"
                                             aria-label={t('queuedMessages.retryOutcome')}
                                             title={t('queuedMessages.retryOutcome')}
@@ -576,10 +577,10 @@ export function QueuedMessagesBar({
                                             className="flex h-6 w-6 items-center justify-center rounded text-[var(--app-hint)] transition-colors hover:bg-[var(--app-border)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-40"
                                         >
                                             <span aria-hidden="true">↻</span>
-                                        </button>
+                                        </ControlButton>
                                     ) : null}
                                     {canSteerRow ? (
-                                        <button
+                                        <ControlButton
                                             type="button"
                                             aria-label="Steer queued message"
                                             title={t('queuedMessages.steer')}
@@ -589,9 +590,9 @@ export function QueuedMessagesBar({
                                             className="flex h-6 w-6 items-center justify-center rounded text-[var(--app-hint)] transition-colors hover:bg-[var(--app-border)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-40"
                                         >
                                             <SteerIcon />
-                                        </button>
+                                        </ControlButton>
                                     ) : null}
-                                    <button
+                                    <ControlButton
                                         type="button"
                                         aria-label="Edit queued message"
                                         disabled={!canEdit}
@@ -613,8 +614,8 @@ export function QueuedMessagesBar({
                                                 strokeLinejoin="round"
                                             />
                                         </svg>
-                                    </button>
-                                    <button
+                                    </ControlButton>
+                                    <ControlButton
                                         type="button"
                                         aria-label="Cancel queued message"
                                         disabled={!canCancel}
@@ -635,7 +636,7 @@ export function QueuedMessagesBar({
                                                 strokeLinecap="round"
                                             />
                                         </svg>
-                                    </button>
+                                    </ControlButton>
                                 </div>
                             </li>
                         )

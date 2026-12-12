@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { accountStorage } from '@/lib/accountStorage'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -158,7 +159,7 @@ function FileContentHeader(props: {
             </div>
             <div className="flex shrink-0 items-center gap-1">
                 {showWrapToggle ? (
-                    <button
+                    <ControlButton
                         type="button"
                         data-hapi-code-wrap-toggle="true"
                         data-hapi-wrap-enable-label={props.wrapEnableLabel}
@@ -170,10 +171,10 @@ function FileContentHeader(props: {
                         aria-pressed={props.codeWrap}
                     >
                         <WrapIcon className="h-3.5 w-3.5" />
-                    </button>
+                    </ControlButton>
                 ) : null}
                 {props.onCopy ? (
-                    <button
+                    <ControlButton
                         type="button"
                         onClick={props.onCopy}
                         className="rounded-md p-1 text-[var(--app-code-header-fg)] transition-colors hover:bg-[var(--app-code-copy-hover-bg)] hover:text-[var(--app-fg)]"
@@ -181,7 +182,7 @@ function FileContentHeader(props: {
                         aria-label={props.copyLabel}
                     >
                         {props.copied ? <CheckIcon className="h-3.5 w-3.5" /> : <CopyIcon className="h-3.5 w-3.5" />}
-                    </button>
+                    </ControlButton>
                 ) : null}
             </div>
         </div>
@@ -404,13 +405,13 @@ export default function FilePage() {
         <div className="flex h-full min-h-0 flex-col">
             <div className="bg-[var(--app-bg)] pt-[var(--route-safe-area-top,env(safe-area-inset-top))]">
                 <div className="mx-auto w-full max-w-content flex items-center gap-2 p-3 border-b border-[var(--app-border)]">
-                    <button
+                    <ControlButton
                         type="button"
                         onClick={goBack}
                         className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
                     >
                         <BackIcon />
-                    </button>
+                    </ControlButton>
                     <div className="min-w-0 flex-1">
                         <div className="truncate font-semibold">{fileName}</div>
                         <div className="truncate text-xs text-[var(--app-hint)]">{fileMetadata ?? (filePath || t('file.page.unknownPath'))}</div>
@@ -422,23 +423,23 @@ export default function FilePage() {
                 <div className="mx-auto w-full max-w-content px-3 py-2 flex items-center gap-2 border-b border-[var(--app-divider)]">
                     <FileIcon fileName={fileName} size={20} />
                     <span className="min-w-0 flex-1 truncate text-xs text-[var(--app-hint)]">{filePath || t('file.page.unknownPath')}</span>
-                    <button
+                    <ControlButton
                         type="button"
                         onClick={() => copyPath(filePath)}
                         className="shrink-0 rounded p-1 text-[var(--app-hint)] hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] transition-colors"
                         title={t('file.page.copyPath')}
                     >
                         {pathCopied ? <CheckIcon className="h-3.5 w-3.5" /> : <CopyIcon className="h-3.5 w-3.5" />}
-                    </button>
+                    </ControlButton>
                     {canDownload ? (
-                        <button
+                        <ControlButton
                             type="button"
                             onClick={() => downloadBase64File(fileName, fileContentResult!.content!, imageMimeType)}
                             className="shrink-0 rounded p-1 text-[var(--app-hint)] hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] transition-colors"
                             title={t('file.page.download')}
                         >
                             <DownloadIcon className="h-3.5 w-3.5" />
-                        </button>
+                        </ControlButton>
                     ) : null}
                 </div>
             </div>
@@ -448,39 +449,39 @@ export default function FilePage() {
                     <div className="mx-auto w-full max-w-content px-3 py-2 flex items-center gap-2 border-b border-[var(--app-divider)]">
                         {diffContent ? (
                             <>
-                                <button
+                                <ControlButton
                                     type="button"
                                     onClick={() => setDisplayMode('diff')}
                                     className={`rounded px-3 py-1 text-xs font-semibold ${displayMode === 'diff' ? 'bg-[var(--app-button)] text-[var(--app-button-text)] opacity-80' : 'bg-[var(--app-subtle-bg)] text-[var(--app-hint)]'}`}
                                 >
                                     {t('file.page.tab.diff')}
-                                </button>
-                                <button
+                                </ControlButton>
+                                <ControlButton
                                     type="button"
                                     onClick={() => setDisplayMode('file')}
                                     className={`rounded px-3 py-1 text-xs font-semibold ${displayMode === 'file' ? 'bg-[var(--app-button)] text-[var(--app-button-text)] opacity-80' : 'bg-[var(--app-subtle-bg)] text-[var(--app-hint)]'}`}
                                 >
                                     {t('file.page.tab.file')}
-                                </button>
+                                </ControlButton>
                             </>
                         ) : null}
                         {previewableFile && displayMode === 'file' ? (
                             <>
                                 {diffContent ? <span className="mx-1 h-4 w-px bg-[var(--app-divider)]" aria-hidden="true" /> : null}
-                                <button
+                                <ControlButton
                                     type="button"
                                     onClick={() => setMarkdownPreviewMode('source')}
                                     className={`rounded px-3 py-1 text-xs font-semibold ${showMarkdownSource ? 'bg-[var(--app-button)] text-[var(--app-button-text)] opacity-80' : 'bg-[var(--app-subtle-bg)] text-[var(--app-hint)]'}`}
                                 >
                                     {t('file.page.tab.source')}
-                                </button>
-                                <button
+                                </ControlButton>
+                                <ControlButton
                                     type="button"
                                     onClick={() => setMarkdownPreviewMode('preview')}
                                     className={`rounded px-3 py-1 text-xs font-semibold ${!showMarkdownSource ? 'bg-[var(--app-button)] text-[var(--app-button-text)] opacity-80' : 'bg-[var(--app-subtle-bg)] text-[var(--app-hint)]'}`}
                                 >
                                     {t('file.page.tab.preview')}
-                                </button>
+                                </ControlButton>
                             </>
                         ) : null}
                     </div>

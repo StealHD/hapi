@@ -1,4 +1,9 @@
+import './components/workspace-glass.css'
+import { GlassButton } from '@/components/liquid-glass/glass-button'
+import { GlassButtonGroup, GlassButtonGroupItem } from '@/components/liquid-glass/glass-button-group'
+import { ControlButton } from '@/components/ui/glass-controls'
 import { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { MessageIcon } from '@/components/icons'
 import { NativeAppPromoButton } from '@/components/NativeAppPromo'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -24,10 +29,10 @@ import {
 } from '@/lib/sessionNavigation'
 import { App } from '@/App'
 import { SessionChat } from '@/components/SessionChat'
-import { SessionListNavigationButton } from '@/components/SessionListActionButton'
+import { SessionListActionButton } from '@/components/SessionListActionButton'
 import { usePhoneLayout } from '@/hooks/useNarrowViewport'
+import { WorkspaceBackContext, WorkspaceDock, workspaceDestination } from '@/components/WorkspaceDock'
 import { useStandaloneDisplayMode } from '@/hooks/useStandaloneDisplayMode'
-import { useSessionListViewport } from '@/hooks/useSessionListViewport'
 import { groupSessionsByDirectory, SessionList } from '@/components/SessionList'
 import { SidebarShowButton } from '@/components/SidebarToggle'
 import { NewSession } from '@/components/NewSession'
@@ -138,7 +143,7 @@ function FolderOpenIcon(props: { className?: string }) {
             aria-hidden="true"
         >
             <path d="M2 18V6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v3" />
-            <path d="M6 13a3 3 0 0 1 3-2h12a1 1 0 0 1 .9 1.5l-2.3 6A2 2 0 0 1 17.7 20H4a2 2 0 0 1-2-2Z" />
+            <path data-folder-front="" d="M6 13a3 3 0 0 1 3-2h12a1 1 0 0 1 .9 1.5l-2.3 6A2 2 0 0 1 17.7 20H4a2 2 0 0 1-2-2Z" />
         </svg>
     )
 }
@@ -183,30 +188,35 @@ function WorkspaceOutlet() {
     const { api } = useAppContext()
     const phone = usePhoneLayout()
     const standalone = useStandaloneDisplayMode()
-    const phonePwa = phone && standalone && !isTelegramApp()
+    const pwa = standalone && !isTelegramApp()
     const isSessionsIndex = pathname === '/sessions'
     const inSessions = isSessionsIndex || pathname.startsWith('/sessions/')
-    const dockPage = pathname === '/sessions/new' || pathname === '/browse'
-        || pathname === '/settings' || pathname.startsWith('/settings/')
+    const dockPage = workspaceDestination(pathname) !== null
     const scope = api.getReadStateScope()
     const [visitedScope, setVisitedScope] = useState<string | null>(null)
     useEffect(() => {
-        if (phonePwa && isSessionsIndex) setVisitedScope(scope)
-        else if (!phonePwa || !dockPage) setVisitedScope(null)
-    }, [phonePwa, isSessionsIndex, dockPage, scope])
+        if (pwa && isSessionsIndex) setVisitedScope(scope)
+        else if (!pwa || (!dockPage && !inSessions)) setVisitedScope(null)
+    }, [pwa, isSessionsIndex, dockPage, inSessions, scope])
 
     // Keep one live list while visiting a dock destination. A direct link to
     // Browse or Settings has no list to restore and need not load its data.
-    const parked = phonePwa && dockPage && scope !== null && visitedScope === scope
-    if (!inSessions && !parked) return <Outlet />
+    const parked = pwa && !isSessionsIndex && dockPage && scope !== null && visitedScope === scope
     return (
-        <RetainedSessionListContext.Provider value={parked}>
-            <SessionsPage key={scope} phonePwa={phonePwa} isSessionsIndex={isSessionsIndex} />
-        </RetainedSessionListContext.Provider>
+        <WorkspaceDock key={scope} enabled={pwa}
+            browseIcon={<FolderOpenIcon className="h-5 w-5" />}
+            settingsIcon={<SettingsIcon className="h-5 w-5" />}>
+            <RetainedSessionListContext.Provider value={parked}>
+                {inSessions || parked
+                    ? <SessionsPage pwa={pwa} phone={phone} isSessionsIndex={isSessionsIndex} dockPage={dockPage} />
+                    : <Outlet />}
+            </RetainedSessionListContext.Provider>
+        </WorkspaceDock>
     )
 }
 
-function SessionsPage({ phonePwa, isSessionsIndex }: { phonePwa: boolean; isSessionsIndex: boolean }) {
+function SessionsPage({ pwa, phone, isSessionsIndex, dockPage }: { pwa: boolean; phone: boolean; isSessionsIndex: boolean; dockPage: boolean }) {
+    const phonePwa = pwa && (phone || dockPage)
     const parked = useContext(RetainedSessionListContext)
     const { api, baseUrl, titleSuggestionAvailable = false } = useAppContext()
     const navigate = useNavigate()
@@ -275,7 +285,6 @@ function SessionsPage({ phonePwa, isSessionsIndex }: { phonePwa: boolean; isSess
     // data to a populated list and discard its rows.
     const showPwaRows = useDeferredValue(phonePwa, false)
     const restoringPwaList = mobileDock && !showPwaRows
-    useSessionListViewport(mobileDock)
     const listScroll = useElementScrollRestoration({ id: 'session-list', getKey: getScrollRestorationKey })
     const sidebarSearch = useLocation({ select: location => location.search })
     const hideSidebarInUrl = isSessionSidebarHidden(sidebarSearch)
@@ -346,12 +355,15 @@ function SessionsPage({ phonePwa, isSessionsIndex }: { phonePwa: boolean; isSess
         ))
     }, [navigate, hideSidebarInUrl])
     const creatingFromPicker = pathname === '/sessions/new'
+    const sourceEntryKey = useLocation({ select: location => location.state.__TSR_key })
     const onProjectCreated = useCallback((sessionId: string) => {
+        // A pending launch can outlive the page, even when the dock reopens the same URL.
+        if (router.history.location.state.__TSR_key !== sourceEntryKey) return
         void navigate({
             ...getSessionListSelectionNavigation(sessionId),
             replace: creatingFromPicker,
         })
-    }, [navigate, creatingFromPicker])
+    }, [navigate, creatingFromPicker, router, sourceEntryKey])
     const quickProjectSession = useQuickProjectSession(api, machinesById, onProjectCreated)
     const handleNewSessionInDirectory = useCallback((args: { machineId: string | null; directory: string }) => {
         navigate({
@@ -383,20 +395,20 @@ function SessionsPage({ phonePwa, isSessionsIndex }: { phonePwa: boolean; isSess
         ...(canBrowse ? [{
             id: 'browse',
             keep: 8,
-            node: <SessionListNavigationButton dock={phoneList} onNavigate={openBrowse}
+            node: <SessionListActionButton onClick={openBrowse}
                 className="p-1.5 rounded-full text-[var(--app-hint)] hover:text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)] transition-colors"
                 label={t('browse.nav')} icon={<FolderOpenIcon className="h-5 w-5" />} />,
         }] : []),
         {
             id: 'settings',
             keep: 6,
-            node: <SessionListNavigationButton dock={phoneList} onNavigate={() => navigate({ to: '/settings' })}
+            node: <SessionListActionButton onClick={() => navigate({ to: '/settings' })}
                 className="p-1.5 rounded-full text-[var(--app-hint)] hover:text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)] transition-colors"
                 label={t('settings.title')} icon={<SettingsIcon className="h-5 w-5" />} />,
         },
-    ], [canBrowse, phoneList, openBrowse, navigate, t])
+    ], [canBrowse, openBrowse, navigate, t])
 
-    const sidebarLayout = phoneList ? 'absolute inset-0 flex'
+    const sidebarLayout = pwa && dockPage && !isSessionsIndex && !parked ? 'hidden' : phoneList ? 'absolute inset-0 flex'
         : isSessionsIndex ? 'flex' : shouldShowSidebar ? 'hidden split:flex' : 'hidden'
     const sidebarInset = mobileDock ? 'session-list-pwa' : parked ? 'session-list-pwa-background'
         : 'pt-[var(--route-safe-area-top,env(safe-area-inset-top))]'
@@ -411,7 +423,7 @@ function SessionsPage({ phonePwa, isSessionsIndex }: { phonePwa: boolean; isSess
                 inert={parked || undefined}
                 aria-hidden={parked || undefined}
                 className={`${sidebarLayout} ${parked ? 'pointer-events-none opacity-0' : ''} min-w-0 w-full shrink-0 flex-col bg-[var(--app-bg)]`}
-                style={{ '--sidebar-w': `${sidebar.width}px` } as React.CSSProperties}
+                style={phoneList ? undefined : { '--sidebar-w': `${sidebar.width}px` } as React.CSSProperties}
             >
                 <div className={`flex min-h-0 flex-1 flex-col ${sidebarInset}`}>
                     {mobileDock && <div className="session-list-pwa-top" aria-hidden="true" />}
@@ -422,7 +434,7 @@ function SessionsPage({ phonePwa, isSessionsIndex }: { phonePwa: boolean; isSess
                     ) : null}
                     <WorkspaceSessionList
                         // PWA rows already observe read-state updates.
-                        key={phonePwa ? baseUrl : initializedHub === baseUrl ? 'last-seen-ready' : 'last-seen-pending'}
+                        key={pwa ? baseUrl : initializedHub === baseUrl ? 'last-seen-ready' : 'last-seen-pending'}
                         sessions={restoringPwaList ? EMPTY_SESSION_LIST : sessions}
                         selectedSessionId={selectedSessionId}
                         onSelect={handleSelectSession}
@@ -449,7 +461,7 @@ function SessionsPage({ phonePwa, isSessionsIndex }: { phonePwa: boolean; isSess
                 </div>
             </div>
 
-            {shouldShowSidebar ? (
+            {shouldShowSidebar && !(pwa && dockPage) ? (
                 <div
                     className="sidebar-resize-handle hidden split:block shrink-0"
                     data-dragging={sidebar.isDragging || undefined}
@@ -457,7 +469,7 @@ function SessionsPage({ phonePwa, isSessionsIndex }: { phonePwa: boolean; isSess
                 />
             ) : null}
 
-            <div className={`${isSessionsIndex ? 'hidden split:flex' : 'flex'} relative min-w-0 flex-1 flex-col bg-[var(--app-bg)]`}>
+            <div className={`${isSessionsIndex ? (pwa ? 'hidden' : 'hidden split:flex') : 'flex'} relative min-w-0 flex-1 flex-col bg-[var(--app-bg)]`}>
                 {isSessionsIndex ? (
                     <div className="absolute right-3 top-[calc(var(--route-safe-area-top,env(safe-area-inset-top))+0.75rem)] z-10 hidden split:block">
                         <NativeAppPromoButton />
@@ -479,7 +491,15 @@ function SessionsPage({ phonePwa, isSessionsIndex }: { phonePwa: boolean; isSess
 }
 
 function SessionsIndexPage() {
-    return null
+    const { t } = useTranslation()
+    return (
+        <div className="hidden h-full flex-col items-center justify-center gap-3 bg-[var(--app-bg)] px-6 text-center split:flex">
+            <span aria-hidden="true" className="flex size-14 items-center justify-center rounded-[18px] bg-[var(--app-subtle-bg)] text-[var(--app-hint)]">
+                <MessageIcon className="size-7" />
+            </span>
+            <p className="text-sm font-medium text-[var(--app-hint)]">{t('sessions.selectPrompt')}</p>
+        </div>
+    )
 }
 
 /**
@@ -1080,20 +1100,20 @@ function SessionPage() {
                     <div className="text-sm font-medium text-[var(--app-fg)]">Session unavailable</div>
                     <div className="max-w-md text-xs text-[var(--app-hint)]">{sessionError}</div>
                     <div className="flex gap-2">
-                        <button
+                        <ControlButton
                             type="button"
                             onClick={() => navigate({ to: '/sessions', replace: true })}
                             className="rounded-md border border-[var(--app-border)] px-3 py-1.5 text-sm text-[var(--app-fg)] hover:bg-[var(--app-secondary-bg)]"
                         >
                             Back to sessions
-                        </button>
-                        <button
+                        </ControlButton>
+                        <ControlButton
                             type="button"
                             onClick={() => { void refetchSession() }}
                             className="rounded-md bg-[var(--app-button)] px-3 py-1.5 text-sm text-[var(--app-button-text)]"
                         >
                             Retry
-                        </button>
+                        </ControlButton>
                     </div>
                 </div>
             )
@@ -1324,15 +1344,25 @@ function SessionDetailRoute() {
     )
 }
 
+declare module '@tanstack/react-router' {
+    interface HistoryState {
+        directoryPickerOrigin?: string
+    }
+}
+
 function NewSessionPage() {
     const { api } = useAppContext()
     const navigate = useNavigate()
     const goBack = useAppGoBack()
+    const workspaceBack = useContext(WorkspaceBackContext)
+    const router = useRouter()
     const queryClient = useQueryClient()
     const { t } = useTranslation()
     const { directory: initialDirectory, machineId: initialMachineId, shareTransferId, mode } = newSessionRoute.useSearch()
+    const pickerOrigin = useLocation({ select: location => location.state.directoryPickerOrigin })
     const quickProjectSession = useContext(QuickProjectSessionContext)
     const showPicker = Boolean(quickProjectSession && !initialDirectory && !initialMachineId && !shareTransferId && !mode)
+    const hasProjectScroller = workspaceBack && !showPicker
     const title = showPicker
         ? 'newSession.quick.title'
         : mode === 'project' ? 'newSession.quick.createProject' : 'newSession.title'
@@ -1348,18 +1378,30 @@ function NewSessionPage() {
     const handleCancel = useCallback(() => {
         if (shareTransferId) {
             void deleteShareTransfer(shareTransferId)
+        } else if (workspaceBack) {
+            workspaceBack('/sessions')
+            return
         }
         navigate({
             to: '/sessions',
+            replace: Boolean(workspaceBack),
             ...PRESERVE_SESSION_SIDEBAR_SCROLL,
         })
-    }, [navigate, shareTransferId])
+    }, [navigate, shareTransferId, workspaceBack])
 
+    const sourceEntryKey = useLocation({ select: location => location.state.__TSR_key })
     const handleSuccess = useCallback((sessionId: string) => {
         if (shareTransferId) {
             setSharePendingTransfer(shareTransferId, sessionId)
         }
         void queryClient.invalidateQueries({ queryKey: queryKeys.sessions })
+        const state = router.history.location.state
+        if (state.__TSR_key !== sourceEntryKey) return
+        // A launch from the dock already has the list immediately behind it.
+        if (workspaceBack && state.workspaceListIndex === state.__TSR_index - 1) {
+            void navigate({ ...getSessionListSelectionNavigation(sessionId), replace: true })
+            return
+        }
         // Replace current page with /sessions to clear spawn flow from history
         navigate({
             to: '/sessions',
@@ -1374,7 +1416,7 @@ function NewSessionPage() {
                 ...PRESERVE_SESSION_SIDEBAR_SCROLL,
             })
         })
-    }, [navigate, queryClient, shareTransferId])
+    }, [navigate, queryClient, router, shareTransferId, sourceEntryKey, workspaceBack])
 
     const handleChooseFolder = useCallback((args: { machineId: string | null; directory: string }) => {
         // Forward the currently-selected machine so /browse opens scoped to
@@ -1382,29 +1424,30 @@ function NewSessionPage() {
         // disagree if the user changed machines without yet creating a
         // session. Preserve shareTransferId so a share-target spawn that
         // detours through /browse still seeds the composer after success.
-        const search: { machineId?: string; shareTransferId?: string } = {}
+        const search: BrowseSearch = {}
+        if (mode) search.mode = mode
         if (args.machineId) search.machineId = args.machineId
         if (shareTransferId) search.shareTransferId = shareTransferId
-        navigate({ to: '/browse', search })
-    }, [navigate, shareTransferId])
+        navigate({ to: '/browse', search, state: { directoryPickerOrigin: sourceEntryKey } })
+    }, [navigate, shareTransferId, mode, sourceEntryKey])
 
     return (
         <div className="flex h-full min-h-0 flex-col">
-            <div className="flex shrink-0 items-center gap-2 border-b border-[var(--app-border)] bg-[var(--app-bg)] p-3 pt-[calc(0.75rem+var(--route-safe-area-top,env(safe-area-inset-top)))]">
+            <header className="workspace-page-bar flex shrink-0 items-center gap-2 border-b border-[var(--app-border)] bg-[var(--app-bg)] p-3 pt-[calc(0.75rem+var(--route-safe-area-top,env(safe-area-inset-top)))]">
                 {!isTelegramApp() && (
-                    <button
+                    <GlassButton
                         type="button"
                         onClick={goBack}
                         aria-label={t('common.back')}
-                        className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
+                        className="workspace-clear-button"
                     >
                         <BackIcon />
-                    </button>
+                    </GlassButton>
                 )}
-                <div className="min-w-0 flex-1 truncate font-semibold">{t(title)}</div>
+                <h1 className="workspace-page-title min-w-0 flex-1 truncate font-semibold">{t(title)}</h1>
                 {showPicker && quickProjectSession ? (
-                    <>
-                        <button
+                    <GlassButtonGroup material="clear" aria-label={t(title)} className="workspace-clear-group project-header-tools">
+                        <GlassButtonGroupItem
                             type="button"
                             onClick={() => void navigate({ to: '/browse' })}
                             disabled={quickProjectSession.pending}
@@ -1413,8 +1456,8 @@ function NewSessionPage() {
                             aria-label={t('newSession.quick.browse')}
                         >
                             <FolderOpenIcon />
-                        </button>
-                        <button
+                        </GlassButtonGroupItem>
+                        <GlassButtonGroupItem
                             type="button"
                             onClick={() => void navigate({ to: '/sessions/new', search: { mode: 'advanced' } })}
                             disabled={quickProjectSession.pending}
@@ -1423,14 +1466,14 @@ function NewSessionPage() {
                             aria-label={t('newSession.quick.createProject')}
                         >
                             <FolderPlusIcon />
-                        </button>
-                    </>
+                        </GlassButtonGroupItem>
+                    </GlassButtonGroup>
                 ) : null}
-            </div>
+            </header>
 
             <div
-                className="app-scroll-y flex-1 min-h-0"
-                style={{ paddingBottom: 'calc(var(--app-floating-bottom-offset, 0px) + env(safe-area-inset-bottom))' }}
+                className={`workspace-page-content flex-1 min-h-0 ${hasProjectScroller ? 'flex flex-col' : 'app-scroll-y'}`}
+                style={workspaceBack ? undefined : { paddingBottom: 'calc(var(--app-floating-bottom-offset, 0px) + env(safe-area-inset-bottom))' }}
             >
                 {showPicker && quickProjectSession ? (
                     <QuickProjectPicker
@@ -1445,12 +1488,15 @@ function NewSessionPage() {
                     <>
                         {machinesError ? <div className="p-3 text-sm text-red-600">{machinesError}</div> : null}
                         <NewSession
+                            hasWorkspaceDock={Boolean(workspaceBack)}
                             api={api}
                             machines={machines}
                             isLoading={machinesLoading}
                             onCancel={handleCancel}
                             onSuccess={handleSuccess}
                             onChooseFolder={handleChooseFolder}
+                            formEntryKey={sourceEntryKey}
+                            directoryPickerOrigin={pickerOrigin}
                             initialDirectory={initialDirectory}
                             initialMachineId={initialMachineId}
                         />
@@ -1462,41 +1508,44 @@ function NewSessionPage() {
 }
 
 function BrowsePage() {
+    const hasWorkspaceDock = useContext(WorkspaceBackContext) !== null
     const { api } = useAppContext()
     const navigate = useNavigate()
     const goBack = useAppGoBack()
     const { machines, isLoading: machinesLoading } = useMachines(api, true)
     const { t } = useTranslation()
-    const { machineId: initialMachineId, shareTransferId } = browseRoute.useSearch()
+    const { machineId: initialMachineId, shareTransferId, mode } = browseRoute.useSearch()
+    const pickerOrigin = useLocation({ select: location => location.state.directoryPickerOrigin })
 
     const handleStartSession = useCallback((machineId: string, directory: string) => {
         navigate({
             to: '/sessions/new',
-            search: shareTransferId
-                ? { directory, machineId, shareTransferId }
-                : { directory, machineId }
+            search: { directory, machineId, shareTransferId, mode },
+            state: { directoryPickerOrigin: pickerOrigin },
         })
-    }, [navigate, shareTransferId])
+    }, [navigate, shareTransferId, mode, pickerOrigin])
 
     return (
         <div className="flex h-full min-h-0 flex-col">
-            <div className="flex items-center gap-2 border-b border-[var(--app-border)] bg-[var(--app-bg)] p-3 pt-[calc(0.75rem+var(--route-safe-area-top,env(safe-area-inset-top)))]">
+            <header className="workspace-page-bar flex shrink-0 items-center gap-2 border-b border-[var(--app-border)] bg-[var(--app-bg)] p-3 pt-[calc(0.75rem+var(--route-safe-area-top,env(safe-area-inset-top)))]">
                 {!isTelegramApp() && (
-                    <button
+                    <GlassButton
                         type="button"
                         onClick={goBack}
                         aria-label={t('common.back')}
-                        className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
+                        className="workspace-clear-button"
                     >
                         <BackIcon />
-                    </button>
+                    </GlassButton>
                 )}
-                <div className="flex-1 font-semibold">{t('browse.title')}</div>
-            </div>
+                <h1 className="workspace-page-title min-w-0 flex-1 truncate font-semibold">{t('browse.title')}</h1>
+            </header>
 
-            <div className="flex-1 min-h-0">
+            <div className="workspace-page-content flex-1 min-h-0">
                 <WorkspaceBrowser
                     api={api}
+                    choosingDirectory={Boolean(mode)}
+                    hasWorkspaceDock={hasWorkspaceDock}
                     machines={machines}
                     machinesLoading={machinesLoading}
                     onStartSession={handleStartSession}
@@ -1661,11 +1710,14 @@ const newSessionRoute = createRoute({
     component: NewSessionPage,
 })
 
+type BrowseSearch = Omit<NewSessionSearch, 'directory'>
+
 const browseRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/browse',
-    validateSearch: (search: Record<string, unknown>): { machineId?: string; shareTransferId?: string } => {
-        const result: { machineId?: string; shareTransferId?: string } = {}
+    validateSearch: (search: Record<string, unknown>): BrowseSearch => {
+        const result: BrowseSearch = {}
+        if (search.mode === 'advanced' || search.mode === 'project') result.mode = search.mode
         if (typeof search.machineId === 'string' && search.machineId) {
             result.machineId = search.machineId
         }

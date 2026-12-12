@@ -1,3 +1,5 @@
+import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
+import { SettingsSegmentedControl } from '@/components/settings/SettingsSegmentedControl'
 import { getNamespaceFromToken } from '@/lib/accountStorage'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -81,7 +83,7 @@ export default function SettingsGeneralPage() {
     return (
         <SettingsPageContent description={t('settings.general.description')}>
             <SettingsSection title={t('settings.language.label')}>
-                <SettingsChoiceGroup hideLabel label={t('settings.language.label')} value={locale} options={locales} onChange={setLocale} />
+                <SettingsSegmentedControl hideLabel label={t('settings.language.label')} value={locale} options={locales} onChange={setLocale} />
             </SettingsSection>
             {isOwner && <SettingsSection title={t('settings.notifications.title')}>
                 <PushNotificationsControl />
@@ -187,7 +189,7 @@ export default function SettingsGeneralPage() {
                                 }}
                             />
                             <SettingsRow label={t('settings.general.peerSpawn.model')} description={t('settings.general.peerSpawn.model.desc')}>
-                                <input
+                                <ControlInput
                                     key={`${peerDefaults.agent}:${currentModel}`}
                                     type="text"
                                     defaultValue={currentModel}
@@ -225,9 +227,9 @@ export default function SettingsGeneralPage() {
                 </>
             )}
             {signOut && <SettingsSection>
-                <button className="min-h-11 w-full px-3 text-left text-[var(--app-link)]" onClick={signOut}>
+                <ControlButton className="min-h-11 w-full px-3 text-left text-[var(--app-link)]" onClick={signOut}>
                     {t('members.signOut')}
-                </button>
+                </ControlButton>
             </SettingsSection>}
         </SettingsPageContent>
     )

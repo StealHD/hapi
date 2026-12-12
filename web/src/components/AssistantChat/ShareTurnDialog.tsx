@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useTranslation } from '@/lib/use-translation'
@@ -435,7 +436,7 @@ function appendTextFallback(target: DocumentFragment | HTMLElement, snapshot: Sh
     if (snapshot.text.trim().length === 0) return
     const fallback = document.createElement('div')
     fallback.className = snapshot.role === 'user'
-        ? 'happy-user-bubble happy-chat-text ml-auto w-fit min-w-0 max-w-[92%] whitespace-pre-wrap break-words rounded-2xl bg-[var(--app-chat-user-surface-bg)] px-4 py-2.5 text-[var(--app-chat-user-fg)] shadow-none'
+        ? 'happy-user-bubble happy-chat-text ml-auto w-fit min-w-0 max-w-[92%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-[var(--app-chat-user-surface-bg)] px-4 py-2.5 text-[var(--app-chat-user-fg)] shadow-none'
         : 'whitespace-pre-wrap break-words rounded-2xl border border-[var(--app-border)] px-4 py-2.5 text-sm leading-6 text-[var(--app-fg)]'
     if (snapshot.role) fallback.dataset.hapiMessageRole = snapshot.role
     fallback.textContent = snapshot.text
@@ -1051,16 +1052,16 @@ export function ShareTurnDialog(props: ShareTurnDialogProps) {
                 ) : null}
 
                 <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">
-                    <button
+                    <ControlButton
                         type="button"
                         onClick={() => { void withPng(copyImageBlob, 'copy') }}
                         disabled={busy !== null || !ready}
                         className="hidden rounded-md border border-[var(--app-border)] px-3 py-2 text-sm text-[var(--app-fg)] hover:bg-[var(--app-secondary-bg)] disabled:opacity-50 sm:inline-block sm:w-32"
                     >
                         {copied ? t('shareTurn.copied') : t('shareTurn.copy')}
-                    </button>
+                    </ControlButton>
                     {showNativeShareButton ? (
-                        <button
+                        <ControlButton
                             type="button"
                             onClick={() => {
                                 if (preparedBlob) {
@@ -1075,9 +1076,9 @@ export function ShareTurnDialog(props: ShareTurnDialogProps) {
                             className="rounded-md border border-[var(--app-border)] px-3 py-2 text-sm text-[var(--app-fg)] hover:bg-[var(--app-secondary-bg)] disabled:opacity-50 sm:w-32"
                         >
                             {busy === 'share' ? t('shareTurn.sharing') : t('shareTurn.share')}
-                        </button>
+                        </ControlButton>
                     ) : null}
-                    <button
+                    <ControlButton
                         type="button"
                         onClick={() => {
                             void withPng((blob) => downloadBlob(blob, getShareFileName(props.title)), 'download')
@@ -1086,7 +1087,7 @@ export function ShareTurnDialog(props: ShareTurnDialogProps) {
                         className="rounded-md bg-[var(--app-button)] px-3 py-2 text-sm text-[var(--app-button-text)] disabled:opacity-50 sm:w-32"
                     >
                         {busy === 'download' ? t('shareTurn.saving') : t('shareTurn.download')}
-                    </button>
+                    </ControlButton>
                 </div>
             </DialogContent>
         </Dialog>

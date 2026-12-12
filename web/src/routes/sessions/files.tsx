@@ -1,5 +1,8 @@
+import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
+import { GlassLens } from '@/components/liquid-glass/glass-lens'
+import '@/components/ui/glass-segments.css'
 import { accountStorage } from '@/lib/accountStorage'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { PRESERVE_SESSION_SIDEBAR_SCROLL } from '@/lib/sessionNavigation'
 import type { FileSearchItem, GitFileStatus } from '@/types/api'
@@ -125,7 +128,7 @@ function DirectorySortMenu(props: { sort: DirectorySort; onChange: (sort: Direct
     return (
         <Popover.Root>
             <Popover.Trigger asChild>
-                <button
+                <ControlButton
                     type="button"
                     className={props.embedded
                         ? 'flex w-10 shrink-0 self-stretch items-center justify-center rounded-r-md rounded-l-sm text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)]'
@@ -134,23 +137,23 @@ function DirectorySortMenu(props: { sort: DirectorySort; onChange: (sort: Direct
                     aria-label={t('files.sort.title')}
                 >
                     <SortIcon />
-                </button>
+                </ControlButton>
             </Popover.Trigger>
             <Popover.Portal>
                 <Popover.Content side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50 w-48 rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] p-2 shadow-lg">
                     <div className="px-2 pb-1 text-xs font-semibold text-[var(--app-hint)]">{t('files.sort.by')}</div>
                     {fields.map((field) => (
-                        <button key={field.value} type="button" className={optionClass} onClick={() => props.onChange({ field: field.value, direction: props.sort.direction })}>
+                        <ControlButton key={field.value} type="button" className={optionClass} onClick={() => props.onChange({ field: field.value, direction: props.sort.direction })}>
                             <span className="flex h-4 w-4 items-center justify-center">{props.sort.field === field.value ? <CheckIcon className="h-3.5 w-3.5" /> : null}</span>
                             {field.label}
-                        </button>
+                        </ControlButton>
                     ))}
                     <div className="my-1 border-t border-[var(--app-divider)]" />
                     {directions.map((direction) => (
-                        <button key={direction.value} type="button" className={optionClass} onClick={() => props.onChange({ ...props.sort, direction: direction.value })}>
+                        <ControlButton key={direction.value} type="button" className={optionClass} onClick={() => props.onChange({ ...props.sort, direction: direction.value })}>
                             <span className="flex h-4 w-4 items-center justify-center">{props.sort.direction === direction.value ? <CheckIcon className="h-3.5 w-3.5" /> : null}</span>
                             {direction.label}
-                        </button>
+                        </ControlButton>
                     ))}
                 </Popover.Content>
             </Popover.Portal>
@@ -276,7 +279,7 @@ function GitFileRow(props: {
     })
 
     return (
-        <button
+        <ControlButton
             type="button"
             {...rowHandlers}
             className={`flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-[var(--app-subtle-bg)] transition-colors ${props.showDivider ? 'border-b border-[var(--app-divider)]' : ''}`}
@@ -290,7 +293,7 @@ function GitFileRow(props: {
                 <LineChanges added={props.file.linesAdded} removed={props.file.linesRemoved} />
                 <StatusBadge status={props.file.status} />
             </div>
-        </button>
+        </ControlButton>
     )
 }
 
@@ -311,7 +314,7 @@ function SearchResultRow(props: {
         : <FolderIcon className="text-[var(--app-link)]" />
 
     return (
-        <button
+        <ControlButton
             type="button"
             {...rowHandlers}
             className={`flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-[var(--app-subtle-bg)] transition-colors ${props.showDivider ? 'border-b border-[var(--app-divider)]' : ''}`}
@@ -321,7 +324,7 @@ function SearchResultRow(props: {
                 <div className="truncate font-medium">{props.file.fullPath}</div>
                 {metadata ? <div className="text-xs text-[var(--app-hint)]">{metadata}</div> : null}
             </div>
-        </button>
+        </ControlButton>
     )
 }
 
@@ -359,6 +362,7 @@ export default function FilesPage() {
     const search = useSearch({ from: '/sessions/$sessionId/files' })
     const { session } = useSession(api, sessionId)
     const scrollRef = useRef<HTMLDivElement>(null)
+    const tabsId = useId()
 
     const [activeTab, setActiveTab] = useState<FilesTab>(() => search.tab ?? readFilesTab())
     const [directorySort, setDirectorySort] = useState<DirectorySort>(readDirectorySort)
@@ -540,7 +544,7 @@ export default function FilesPage() {
                 <div className="bg-[var(--app-bg)] pt-[var(--route-safe-area-top,env(safe-area-inset-top))]">
                     <div className="flex items-center gap-2 border-b border-[var(--app-border)] px-3 py-2">
                         <div className="min-w-0 flex-1 truncate font-semibold">{t('files.page.title')}</div>
-                        <button
+                        <ControlButton
                             type="button"
                             onClick={filesPanel.close}
                             className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
@@ -548,7 +552,7 @@ export default function FilesPage() {
                             aria-label={t('button.close')}
                         >
                             <CloseIcon className="h-4 w-4" />
-                        </button>
+                        </ControlButton>
                     </div>
                 </div>
             ) : (
@@ -581,7 +585,7 @@ export default function FilesPage() {
                 <div className="mx-auto flex w-full max-w-content items-center gap-2 border-b border-[var(--app-border)] p-3">
                     <div className="relative min-w-0 flex-1">
                         <SearchIcon className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--app-hint)]" />
-                        <input
+                        <ControlInput
                             value={searchQuery}
                             onChange={(event) => setSearchQuery(event.target.value)}
                             placeholder={t('files.page.searchPlaceholder')}
@@ -590,7 +594,7 @@ export default function FilesPage() {
                             autoCorrect="off"
                         />
                         {searchQuery ? (
-                            <button
+                            <ControlButton
                                 type="button"
                                 onClick={() => setSearchQuery('')}
                                 className="absolute inset-y-0 right-10 flex items-center rounded p-0.5 text-[var(--app-hint)] hover:text-[var(--app-fg)]"
@@ -598,7 +602,7 @@ export default function FilesPage() {
                                 aria-label={t('sessions.search.clear')}
                             >
                                 <CloseIcon className="h-3.5 w-3.5" />
-                            </button>
+                            </ControlButton>
                         ) : null}
                         {activeTab === 'directories' || searchQuery ? (
                             <div className="absolute inset-y-0 right-0 flex items-stretch">
@@ -619,32 +623,36 @@ export default function FilesPage() {
                 </div>
             </div>
 
-            <div className="bg-[var(--app-bg)] border-b border-[var(--app-divider)]" role="tablist">
-                <div className="mx-auto w-full max-w-content grid grid-cols-2">
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTab === 'changes'}
-                        onClick={() => handleTabChange('changes')}
-                        className={`relative py-3 text-center text-sm font-semibold transition-colors hover:bg-[var(--app-subtle-bg)] ${activeTab === 'changes' ? 'text-[var(--app-fg)]' : 'text-[var(--app-hint)]'}`}
-                    >
-                        {t('files.tab.changes')}
-                        <span
-                            className={`absolute bottom-0 left-1/2 h-0.5 w-10 -translate-x-1/2 rounded-full ${activeTab === 'changes' ? 'bg-[var(--app-link)]' : 'bg-transparent'}`}
-                        />
-                    </button>
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTab === 'directories'}
-                        onClick={() => handleTabChange('directories')}
-                        className={`relative py-3 text-center text-sm font-semibold transition-colors hover:bg-[var(--app-subtle-bg)] ${activeTab === 'directories' ? 'text-[var(--app-fg)]' : 'text-[var(--app-hint)]'}`}
-                    >
-                        {t('files.tab.directories')}
-                        <span
-                            className={`absolute bottom-0 left-1/2 h-0.5 w-10 -translate-x-1/2 rounded-full ${activeTab === 'directories' ? 'bg-[var(--app-link)]' : 'bg-transparent'}`}
-                        />
-                    </button>
+            <div className="border-b border-[var(--app-divider)] bg-[var(--app-bg)]">
+                <div className="mx-auto max-w-content px-3 py-2">
+                    <div className="app-glass-segments" role="tablist" aria-label={t('files.page.title')}>
+                        <GlassLens value={activeTab} />
+                        {(['changes', 'directories'] as const).map(tab => (
+                            <ControlButton
+                                key={tab}
+                                id={`${tabsId}-${tab}`}
+                                type="button"
+                                role="tab"
+                                aria-selected={activeTab === tab}
+                                aria-controls={`${tabsId}-panel`}
+                                tabIndex={activeTab === tab ? 0 : -1}
+                                onClick={() => handleTabChange(tab)}
+                                onKeyDown={event => {
+                                    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+                                    event.preventDefault()
+                                    const next = event.key === 'Home' ? 'changes' : event.key === 'End' ? 'directories'
+                                        : tab === 'changes' ? 'directories' : 'changes'
+                                    if (next !== tab) {
+                                        document.getElementById(`${tabsId}-${next}`)?.focus()
+                                        handleTabChange(next)
+                                    }
+                                }}
+                            >
+                                {activeTab === tab && <span data-glass-highlight="" aria-hidden="true" className="app-glass-selection absolute inset-0 rounded-full" />}
+                                <span className="relative z-20">{t(`files.tab.${tab}`)}</span>
+                            </ControlButton>
+                        ))}
+                    </div>
                 </div>
             </div>
 
@@ -667,6 +675,9 @@ export default function FilesPage() {
 
             <div
                 ref={scrollRef}
+                id={`${tabsId}-panel`}
+                role="tabpanel"
+                aria-labelledby={`${tabsId}-${activeTab}`}
                 data-hapi-session-files-scroll="true"
                 className="app-scroll-y flex-1 min-h-0"
             >

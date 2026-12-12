@@ -1,0 +1,53 @@
+/* Use the active HAPI palette, including manual themes and Telegram colours. */
+.app-glass-segments {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    padding: 4px;
+    gap: 4px;
+    border-radius: 999px;
+    background: var(--glass-track);
+}
+
+.app-glass-segments :is([role="radio"], [role="tab"]) {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 40px;
+    height: auto;
+    padding: 4px;
+    border-radius: 999px;
+    color: var(--app-hint);
+    text-align: center;
+    font-size: 0.8125rem;
+    font-weight: 550;
+    line-height: 1.15;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.app-glass-segments :is([aria-checked="true"], [aria-selected="true"]) {
+    color: var(--app-fg);
+}
+
+.app-glass-segments[data-glass-traveling] :is([role="radio"], [role="tab"]) {
+    color: var(--app-hint);
+    transition: none;
+}
+
+.app-glass-segments :is([role="radio"], [role="tab"]):focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: -2px;
+}
+
+.app-glass-selection {
+    background: var(--glass-highlight);
+    box-shadow: inset 0 1px 0 var(--glass-shine), 0 1px 4px rgb(0 0 0 / 9%);
+}
+
+.app-glass-segments[data-glass-moving] [data-glass-highlight] {
+    opacity: 0;
+}

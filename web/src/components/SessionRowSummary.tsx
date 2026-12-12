@@ -1,5 +1,5 @@
 import { useHubClock } from '@/lib/app-context'
-import { useMemo, useRef, useSyncExternalStore } from 'react'
+import { useMemo, useRef, useSyncExternalStore, type CSSProperties } from 'react'
 import type { SessionSummary } from '@/types/api'
 import { AgentFlavorIcon } from '@/components/AgentFlavorIcon'
 import { InfoIcon, LoaderIcon, ScheduleIcon, StoppedBadgeIcon } from '@/components/icons'
@@ -8,7 +8,9 @@ import { getAttentionLabel, SessionAttentionIndicator, SessionRequestIcon } from
 import { classifySessionAttention, sessionIsUnread } from '@/lib/sessionAttention'
 import { getSessionLastSeenAt, getSessionManualUnreadAt } from '@/lib/sessionLastSeen'
 import { formatRelativeTime } from '@/lib/relativeTime'
-import { getStoppedSessionTime } from '@/lib/sessionListOrder'
+import { getProjectHue, getSessionProjectPath } from '@/lib/sessionProjectLabel'
+import { getSessionSortKey, getStoppedSessionTime } from '@/lib/sessionListOrder'
+import type { SessionListSort } from '@/hooks/useSessionListView'
 import { formatScheduledTooltipDetail } from '@/lib/scheduledTime'
 import { getCodexImportedAt, subscribeCodexImportedSessions } from '@/lib/codexImportedSessions'
 import { useMinuteTick } from '@/hooks/useMinuteTick'
@@ -73,8 +75,14 @@ function getSessionTimeLabel(
     session: SessionSummary,
     importedAt: number | null,
     t: (key: string, params?: Record<string, string | number>) => string,
-    showStoppedTime: boolean
+    showStoppedTime: boolean,
+    recentSort?: SessionListSort
 ): string | null {
+    if (recentSort && (!showStoppedTime || session.active)) {
+        // Older summaries can lack both sort timestamps. Zero orders them last.
+        const time = getSessionSortKey(session, recentSort) || session.updatedAt
+        return time > 0 ? formatRelativeTime(time, t) : null
+    }
     if (session.metadata?.codexDesktop && !showStoppedTime) {
         return formatRelativeTime(session.metadata.codexDesktop.updatedAt, t)
     }
@@ -142,6 +150,7 @@ export function SessionRowSummary(props: {
     trailingClassName?: string
     /** Show a stopped row's stop time, for lists that order stopped rows by it (Active first). */
     showStoppedTime?: boolean
+    recentSort?: SessionListSort
 }) {
     const {
         session: s,
@@ -164,9 +173,12 @@ export function SessionRowSummary(props: {
         contentSearchTruncated = false,
         trailingClassName,
         showStoppedTime = false,
+        recentSort,
     } = props
     const { t } = useTranslation()
     const sessionName = getSessionTitle(s)
+    const projectPath = recentSort ? getSessionProjectPath(s.metadata) : undefined
+    const avatarLabel = recentSort ? projectLabel?.trim() : undefined
     const worktreeLabel = getWorktreeSessionLabel(s)
     const todoProgress = getTodoProgress(s)
     const attention = useMemo(
@@ -203,7 +215,7 @@ export function SessionRowSummary(props: {
     const codexSessionId = s.metadata?.flavor === 'codex' ? s.metadata?.agentSessionId : null
     const legacyImportedAt = useSyncExternalStore(subscribeCodexImportedSessions, () => getCodexImportedAt(codexSessionId))
     const importedAt = s.metadata?.codexImportedAt !== undefined ? s.metadata.codexImportedAt : legacyImportedAt
-    const timeLabel = getSessionTimeLabel(s, importedAt, t, showStoppedTime)
+    const timeLabel = getSessionTimeLabel(s, importedAt, t, showStoppedTime, recentSort)
     const attachedJob = s.attachedJob?.status === 'running' ? s.attachedJob : null
     const jobStale = attachedJob ? isAttachedJobStale(attachedJob, nowMs) : false
     const jobFraction = attachedJob ? attachedJobFraction(attachedJob) : null
@@ -223,6 +235,7 @@ export function SessionRowSummary(props: {
     const isBackgroundOnly = s.active && !hasForegroundWork && (s.backgroundTaskCount ?? 0) > 0
     const hasRunningWork = hasForegroundWork || isBackgroundOnly
     const presence = hasRunningWork ? 'working' : s.active ? 'waiting' : 'stopped'
+    const showPresenceBadge = !recentSort
     const isUnread = sessionIsUnread(s, {
         lastSeenAt: getSessionLastSeenAt(s.id),
         manualUnreadAt: getSessionManualUnreadAt(s.id, s.readState),
@@ -232,9 +245,7 @@ export function SessionRowSummary(props: {
         : s.active && (s.pendingRequestsCount ?? 0) > 0
             ? (s.pendingRequestKinds?.length && !s.pendingRequestKinds.includes('permission') ? 'input' : 'permission')
             : null
-    // While any work runs, the spinner colour carries unread; the bold title and
-    // accented time are the at-rest look.
-    const emphasizeUnread = isUnread && !hasRunningWork
+    const emphasizeUnread = isUnread && (Boolean(recentSort) || !hasRunningWork)
     const activityLabel = hasForegroundWork ? t('session.item.running') : t('session.item.background')
     const pendingRequestId = s.pendingRequests?.[0]?.id
 
@@ -251,7 +262,7 @@ export function SessionRowSummary(props: {
     // The presence badge lives in `agentIcon`, which may be handed to
     // `SessionAttentionIndicator` as a tooltip target, so the badge only pulses
     // in the plain (non-background-attention, non-unread) render path.
-    useLowRateAnimation(presenceRef, 'pulse', presence === 'working' && !plainUnreadTarget)
+    useLowRateAnimation(presenceRef, 'pulse', showPresenceBadge && presence === 'working' && !plainUnreadTarget)
     // The halo expands and fades (a ping), not a rotation: rotating a uniformly
     // colored circle shows no motion, so the attention cue would disappear.
     useLowRateAnimation(modelErrorRef, 'ping', modelErrorActive)
@@ -260,16 +271,35 @@ export function SessionRowSummary(props: {
     useLowRateAnimation(jobStripesRef, 'stripes', attachedJob !== null && !jobStale && jobFraction === null)
 
     const agentIcon = (
-        <span className="relative inline-flex h-6 w-6 shrink-0 items-center justify-center">
-            <AgentFlavorIcon flavor={s.metadata?.flavor} className="h-6 w-6" />
-            <span
+        <span
+            className={`relative inline-flex shrink-0 items-center justify-center ${recentSort ? 'recent-session-avatar' : 'h-6 w-6'}`}
+            style={avatarLabel ? { '--recent-project-hue': getProjectHue(avatarLabel.toLowerCase()) } as CSSProperties : undefined}
+        >
+            {avatarLabel ? (
+                <>
+                    <span className="recent-project-initial" aria-hidden="true">{Array.from(avatarLabel)[0].toUpperCase()}</span>
+                    <span className="recent-agent-badge">
+                        <AgentFlavorIcon flavor={s.metadata?.flavor} className="size-3.5" />
+                    </span>
+                </>
+            ) : <AgentFlavorIcon flavor={s.metadata?.flavor} className="size-6" />}
+            {recentSort && hasRunningWork && (
+                <span data-testid="session-activity" data-activity={hasForegroundWork ? 'foreground' : 'background'}
+                    role="img" aria-label={activityLabel} title={activityLabel} className="recent-activity-ring">
+                    <svg ref={activityRef} aria-hidden="true" viewBox="0 0 44 44" fill="none" stroke="currentColor" strokeWidth="2.2">
+                        <circle cx="22" cy="22" r="20" opacity="0.18" />
+                        <circle cx="22" cy="22" r="20" strokeDasharray="44 82" strokeLinecap="round" />
+                    </svg>
+                </span>
+            )}
+            {showPresenceBadge ? <span
                 ref={presenceRef}
                 data-testid="session-presence"
                 data-presence={presence}
                 className={`absolute -bottom-0.5 -right-0.5 box-border flex h-2.5 w-2.5 items-center justify-center rounded-full ring-2 ring-[var(--app-bg)] ${PRESENCE_BADGE_CLASS[presence]}`}
             >
                 {presence === 'stopped' ? <StoppedBadgeIcon className="h-2.5 w-2.5" /> : null}
-            </span>
+            </span> : null}
         </span>
     )
 
@@ -287,10 +317,10 @@ export function SessionRowSummary(props: {
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 {/* Fade the disconnected title, keeping activity/unread indicators
                     and outliving job progress at full contrast. */}
-                <div className="session-row-header grid grid-cols-[minmax(9rem,1fr)_minmax(0,max-content)] items-center gap-2">
+                <div className={`session-row-header grid items-center gap-2 ${recentSort ? 'grid-cols-[minmax(min(44%,9rem),1fr)_minmax(0,max-content)]' : 'grid-cols-[minmax(9rem,1fr)_minmax(0,max-content)]'}`}>
                     <div className="flex min-w-0 items-center gap-2">
                         <div
-                            className={`min-w-0 flex-1 truncate text-sm text-[var(--app-fg)] ${emphasizeUnread ? 'font-semibold' : 'font-normal'} ${!s.active ? 'opacity-50' : ''}`}
+                            className={`min-w-0 flex-1 truncate text-[var(--app-fg)] ${recentSort ? 'text-[0.9375rem]' : 'text-sm'} ${emphasizeUnread ? 'font-semibold' : recentSort ? 'font-medium' : 'font-normal'} ${!s.active && !recentSort ? 'opacity-50' : ''}`}
                             title={sessionName}
                         >
                             {sessionName}
@@ -308,12 +338,12 @@ export function SessionRowSummary(props: {
                                 <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-500" />
                             </span>
                         ) : null}
-                        {hasRunningWork ? (
+                        {hasRunningWork && !recentSort ? (
                             <span data-testid="session-activity" data-activity={hasForegroundWork ? 'foreground' : 'background'} role="img" aria-label={activityLabel} title={activityLabel} className="inline-flex shrink-0">
                                 <LoaderIcon ref={activityRef} className={`h-3.5 w-3.5 ${isUnread ? 'text-blue-500' : 'text-[var(--app-hint)]'}`} />
                             </span>
                         ) : isUnread && !requestKind ? (
-                            <span data-testid="session-unread" className="h-2 w-2 shrink-0 rounded-full bg-[var(--app-fg)]" aria-hidden="true" />
+                            <span data-testid="session-unread" className={`size-2 shrink-0 rounded-full ${recentSort ? 'bg-[var(--app-accent)]' : 'bg-[var(--app-fg)]'}`} aria-hidden="true" />
                         ) : null}
                         {isUnread ? (
                             <span id={attention?.kind === 'unread' && nestedTooltips ? attentionId : undefined} className="sr-only">
@@ -369,7 +399,7 @@ export function SessionRowSummary(props: {
                                 {todoProgress.completed}/{todoProgress.total}
                             </span>
                         ) : null}
-                        {!attention && s.active && s.pendingRequestsCount > 0 ? (
+                        {!attention && !recentSort && s.active && s.pendingRequestsCount > 0 ? (
                             <span className="shrink-0 text-[var(--app-badge-warning-text)]">
                                 {t('session.item.pending')} {s.pendingRequestsCount}
                             </span>
@@ -478,7 +508,9 @@ export function SessionRowSummary(props: {
                     </div>
                 ) : null}
                 {projectLabel || machineLabel ? (
-                    <div className="truncate text-xs text-[var(--app-hint)]" title={[projectLabel, machineLabel].filter(Boolean).join(' · ')}>
+                    <div className={`truncate text-[var(--app-hint)] ${recentSort ? 'text-[0.8125rem] leading-4' : 'text-xs'}`}
+                        data-recent-idle={recentSort && s.active && !hasRunningWork && !requestKind || undefined}
+                        title={[projectPath || projectLabel, machineLabel].filter(Boolean).join(' · ')}>
                         {[projectLabel, machineLabel].filter(Boolean).join(' · ')}
                     </div>
                 ) : showPath || worktreeLabel ? (

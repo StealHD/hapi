@@ -1,0 +1,331 @@
+/* One clear surface for all four targets. GlassLayer removes its CSS fallback
+   after first paint. Leave room outside the rim for the moving lens. */
+.session-dock-frame .session-dock {
+    --glass-tint: color-mix(in srgb, var(--app-fg) 8%, var(--app-bg));
+    --glass-selected-icon: var(--dock-accent);
+    --dock-gap: 4px;
+    --dock-inset: 5px;
+    gap: var(--dock-gap);
+    padding: var(--dock-inset);
+    background-color: var(--glass-tint);
+    box-shadow: inset 0 0 0 1px var(--glass-rim), inset 0 1px 0 var(--glass-shine), var(--glass-shadow);
+}
+
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    .session-dock-frame .session-dock {
+        background-color: color-mix(in srgb, var(--glass-tint) 72%, transparent);
+        -webkit-backdrop-filter: blur(16px) saturate(120%);
+        backdrop-filter: blur(16px) saturate(120%);
+    }
+}
+
+.session-dock-selection {
+    --dock-direction: 1;
+    position: absolute;
+    inset: var(--dock-inset);
+    pointer-events: none;
+}
+
+.session-dock-selection:dir(rtl) {
+    --dock-direction: -1;
+}
+
+.session-dock-selection-pill {
+    --dock-pill-width: calc((100% - (var(--dock-action-count) - 1) * var(--dock-gap)) / var(--dock-action-count));
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: var(--dock-pill-width);
+    border-radius: 999px;
+    background-color: var(--glass-highlight);
+    box-shadow: inset 0 1px 0 var(--glass-shine), 0 1px 4px rgb(0 0 0 / 10%);
+    transform: translateX(calc(var(--dock-direction) * var(--dock-active-index) * (100% + var(--dock-gap))));
+}
+
+/* Skip the compositor's last in-flight frame if motion is disabled mid-slide. */
+@media (prefers-reduced-motion: reduce) {
+    .session-dock-selection-pill {
+        transform: none;
+        transition: none;
+        inset-inline-start: calc(var(--dock-active-index) * (var(--dock-pill-width) + var(--dock-gap)));
+    }
+}
+
+/* The spring-driven lens takes over once its first frame is visible. */
+.session-dock[data-glass-moving] .session-dock-selection {
+    opacity: 0;
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    .session-dock-frame .session-dock[data-glass-host] {
+        background: var(--glass-tint) !important;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+        outline: 1px solid var(--dock-border);
+    }
+
+    .session-dock > canvas {
+        display: none;
+    }
+
+    .session-dock[data-glass-moving] .session-dock-selection {
+        opacity: 1;
+    }
+
+    .session-dock-selection-pill {
+        outline: 1px solid currentColor;
+    }
+}
+
+.session-dock-action[data-active],
+.session-dock-action:active {
+    color: var(--dock-ink);
+}
+
+.session-dock:not([data-glass-traveling]) .session-dock-action[data-active] .session-dock-glyph,
+.session-dock-action:active .session-dock-glyph {
+    color: var(--glass-selected-icon);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    /* Leave the dock, headers and retained list scroll position in place. */
+    .workspace-pwa-dock .workspace-page-content,
+    .workspace-pwa-dock .session-list-pwa .session-list {
+        animation: workspace-content-enter 230ms ease-out;
+    }
+
+    .session-dock-selection-pill {
+        transition: transform 360ms cubic-bezier(.22, .8, .28, 1.035);
+    }
+
+    .session-dock-action:active .session-dock-glyph {
+        /* A new press takes priority over an in-flight release animation. */
+        transform: scale(.88) !important;
+    }
+}
+
+@keyframes workspace-content-enter {
+    from { opacity: .42; }
+    to { opacity: 1; }
+}
+
+.session-dock-glyph svg {
+    grid-area: 1 / 1;
+    width: 22px;
+    height: 22px;
+    stroke-width: 1.8;
+}
+
+.session-dock-action[data-active] .session-dock-glyph svg {
+    stroke-width: 2.1;
+}
+
+.session-dock-action[data-active] .session-dock-label {
+    font-weight: 600;
+}
+
+.session-dock-glyph [data-folder-front] {
+    transform-box: fill-box;
+    transform-origin: bottom center;
+}
+
+.session-dock-action[data-active] .dock-chat-icon,
+.session-dock-action:not([data-active]) .dock-search-icon {
+    /* GlassLens skips hidden SVGs when it captures the transitioning icons. */
+    visibility: hidden;
+    opacity: 0;
+    transform: rotate(-12deg) scale(.72);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .session-dock-action :is(.dock-chat-icon, .dock-search-icon) {
+        transition: transform 280ms cubic-bezier(.2,.85,.38,1.32), opacity 140ms ease;
+    }
+
+    .session-dock-action[data-active] .dock-search-icon {
+        transition-delay: 75ms;
+    }
+}
+
+.session-list-heading {
+    flex: none;
+    padding: 12px 16px 4px;
+    font-size: 1rem;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+}
+
+.workspace-pwa-dock .workspace-page-title {
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.5rem;
+    letter-spacing: -0.015em;
+    color: var(--app-fg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.workspace-pwa-dock .workspace-page-bar {
+    /* Match the centered list column without shortening the header divider. */
+    --page-gutter: max(0px, (100% - var(--content-max-w, 960px)) / 2);
+    max-width: none;
+    padding-block: var(--workspace-top-edge) 8px;
+    padding-inline: calc(var(--page-gutter) + 6px) calc(var(--page-gutter) + 12px);
+    gap: 4px;
+}
+
+.workspace-pwa-dock .workspace-page-bar > button {
+    flex: none;
+    width: var(--workspace-header-control-size);
+    height: var(--workspace-header-control-size);
+}
+
+.workspace-pwa-dock .workspace-page-bar > button {
+    color: var(--app-fg);
+}
+
+:is(.session-list-pwa, .session-list-pwa-background) .session-list-heading {
+    width: 100%;
+    max-width: var(--content-max-w, 960px);
+    min-height: calc(var(--workspace-header-control-size) + 8px);
+    margin-inline: auto;
+    padding: 0 16px 8px;
+}
+
+.workspace-pwa-dock .activity-view-toggle {
+    width: calc(var(--workspace-header-control-size) + 16px);
+    height: var(--workspace-header-control-size);
+}
+
+.session-list .session-list-row:has(> .session-list-item[aria-current="page"]) {
+    background-color: color-mix(in srgb, var(--app-link) 10%, var(--app-bg));
+}
+
+.session-list-recent > .session-list-row:not(:last-child, :has(> .session-list-item[aria-current="page"]))::after {
+    position: absolute;
+    content: "";
+    pointer-events: none;
+    inset-inline: 56px 8px;
+    inset-block-end: 0;
+    border-block-end: 1px solid var(--app-divider);
+}
+
+.recent-session-avatar {
+    --project-color: hsl(var(--recent-project-hue, 220) 32% 52%);
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--project-color) 4%, var(--app-icon-bg));
+}
+
+.recent-session-avatar:has(> .recent-project-initial) {
+    box-shadow: inset 0 0 0 1px var(--app-divider);
+}
+
+.recent-project-initial {
+    font-size: clamp(16px, 1.0625rem, 21px);
+    font-weight: 550;
+    color: var(--app-icon-fg);
+}
+
+.recent-agent-badge {
+    position: absolute;
+    z-index: 1;
+    right: -3px;
+    bottom: -3px;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background-color: var(--app-bg);
+}
+
+.recent-activity-ring {
+    position: absolute;
+    inset: -5px;
+    color: var(--app-accent);
+    pointer-events: none;
+}
+
+.recent-activity-ring svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .recent-activity-ring svg {
+        transform: none !important;
+        transition: none !important;
+    }
+}
+
+[data-recent-idle]::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-inline-end: 5px;
+    vertical-align: 0.14em;
+    background: var(--app-badge-success-text);
+    border-radius: 50%;
+}
+
+.active-session-filters {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    max-width: var(--content-max-w, 960px);
+    margin-inline: auto;
+    padding: 0 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+}
+
+.active-session-filters > button {
+    position: relative;
+    isolation: isolate;
+    display: inline-flex;
+    flex: none;
+    gap: 6px;
+    align-items: center;
+    min-height: 44px;
+    max-width: min(75%, 18rem);
+    padding-inline: 12px;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--app-link);
+}
+
+.active-session-filters > button::before {
+    position: absolute;
+    z-index: -1;
+    content: "";
+    inset: 6px 0;
+    border-radius: 999px;
+    background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.active-session-filters > button:is(:hover, :focus-visible)::before {
+    background-color: color-mix(in srgb, currentColor 17%, transparent);
+}
+
+.session-list-recent .session-list-item {
+    min-height: 52px;
+}
+
+.session-list-pwa .session-list-recent .session-list-item {
+    min-height: 60px;
+    padding-block: 10px;
+}
+
+.session-list [data-device-id] > button,
+.session-list .group\/project {
+    box-shadow: none;
+    background-image: none;
+}

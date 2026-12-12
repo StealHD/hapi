@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import * as Popover from '@radix-ui/react-popover'
 import { useState } from 'react'
 import { useAuiState } from '@assistant-ui/react'
@@ -126,7 +127,7 @@ onClick={() => { void onFork() }}
         <>
             <div
                 className={cn(
-                    'happy-message-actions mt-1 flex h-5 items-center gap-1',
+                    'happy-message-actions mt-0.5 flex min-h-6 items-center gap-0.5',
                     align === 'end' ? 'justify-end' : 'justify-start'
                 )}
             >
@@ -147,8 +148,8 @@ onClick={() => { void onFork() }}
 
 function DesktopTimestamp() {
     return (
-        <span className="inline-flex ml-1 items-center">
-            <MessageTimestamp className="text-[10px] leading-none text-[var(--app-hint)]" />
+        <span className="mx-0.5 inline-flex items-center">
+            <MessageTimestamp className="text-[11px] leading-none text-[var(--app-hint)]" />
         </span>
     )
 }
@@ -158,14 +159,15 @@ function MessageInfoPopover({ metadata }: { metadata: Omit<MessageMetadataProps,
     return (
         <Popover.Root>
             <Popover.Trigger asChild>
-                <button
+                <ControlButton
                     type="button"
                     title={t('message.info')}
                     aria-label={t('message.info')}
-                    className="flex h-5 w-5 items-center justify-center rounded text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)]"
+                    data-glass-flat
+                    className="chat-message-action inline-flex h-6 w-6 items-center justify-center text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)]"
                 >
                     <InfoIcon className="h-3.5 w-3.5" />
-                </button>
+                </ControlButton>
             </Popover.Trigger>
             <Popover.Portal>
                 <Popover.Content
@@ -173,7 +175,7 @@ function MessageInfoPopover({ metadata }: { metadata: Omit<MessageMetadataProps,
                     align="start"
                     sideOffset={6}
                     collisionPadding={8}
-                    className="z-50 rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2 shadow-lg"
+                    className="glass-panel z-50 rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2 shadow-lg"
                 >
                     <MessageMetadata {...metadata} />
                 </Popover.Content>

@@ -130,13 +130,20 @@ for (const credential of ['pairing-link', 'pairing-link-memory', 'passkey']) tes
         expect(await page.evaluate(server => localStorage.getItem('hapi_access_token::' + server), origin)).toBeNull()
         expect(await page.evaluate(server => localStorage.getItem('hapi_passkey_session::' + server), origin)).toBeNull()
         await page.getByRole('button', { name: /^Hub / }).click()
-        await page.locator('input[type=url]').fill(otherOrigin)
-        await page.locator('input[type=url]').press('Enter')
-        await expect(page.locator('input[type=url]')).toHaveCount(0)
+        const hubUrl = page.locator('input[type=url]')
+        await hubUrl.fill(otherOrigin)
+        await expect(hubUrl).toHaveValue(otherOrigin)
+        await hubUrl.press('Enter')
+        await expect(hubUrl).toHaveCount(0)
+        expect(await page.evaluate(() => localStorage.getItem('hapi_hub_url'))).toBe(otherOrigin)
         await page.locator('input[type=password]').fill('fixture-destination')
         await page.getByRole('button', { name: 'Sign In', exact: true }).click()
         await expect.poll(() => otherCredentials.length).toBe(1)
         expect(otherCredentials[0]).toEqual({ accessToken: 'fixture-destination' })
+        await expect.poll(() => requests
+            .filter(request => request.body.accessToken === 'fixture-destination')
+            .map(request => request.origin)
+        ).toEqual([otherOrigin])
     } finally { other.closeAllConnections(); await new Promise<void>(resolve => other.close(() => resolve())) }
 })
 

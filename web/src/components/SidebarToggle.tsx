@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 function SidebarIcon(props: { direction: 'show'; className?: string }) {
     return (
         <svg
@@ -23,7 +24,7 @@ export function SidebarShowButton(props: {
     onShow: () => void
 }) {
     return (
-        <button
+        <ControlButton
             type="button"
             className="sidebar-show-button hidden split:flex"
             aria-label={props.showLabel}
@@ -31,6 +32,6 @@ export function SidebarShowButton(props: {
             onClick={props.onShow}
         >
             <SidebarIcon direction="show" />
-        </button>
+        </ControlButton>
     )
 }

@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useEffect, useState } from 'react'
 import type { AgentQuotaBucket, AgentQuotasResponse } from '@hapi/protocol/apiTypes'
 import * as Popover from '@radix-ui/react-popover'
@@ -120,7 +121,7 @@ export function AgentQuotaStatus(props: { machineId: string; agentFlavor: string
     return (
         <Popover.Root>
             <Popover.Trigger asChild>
-                <button
+                <ControlButton
                     type="button"
                     aria-label={summary}
                     className={`min-w-0 shrink-[1000] cursor-pointer overflow-x-clip text-ellipsis whitespace-nowrap rounded-sm bg-transparent p-0 text-[10px] leading-4 outline-none focus-visible:ring-1 focus-visible:ring-[var(--app-link)] ${quotaToneClass(minRemaining)}`}
@@ -140,7 +141,7 @@ export function AgentQuotaStatus(props: { machineId: string; agentFlavor: string
                             </span>
                         ))}
                     </span>
-                </button>
+                </ControlButton>
             </Popover.Trigger>
             <Popover.Portal>
                 <Popover.Content
@@ -148,7 +149,7 @@ export function AgentQuotaStatus(props: { machineId: string; agentFlavor: string
                     align="start"
                     sideOffset={6}
                     collisionPadding={8}
-                    className="z-50 w-[min(18rem,calc(100vw-1rem))] rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2 shadow-lg"
+                    className="glass-panel z-50 w-[min(18rem,calc(100vw-1rem))] rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2 shadow-lg"
                 >
                     <div className="flex flex-col gap-3 text-xs leading-tight text-[var(--app-fg)]">
                         {buckets.map((bucket) => (

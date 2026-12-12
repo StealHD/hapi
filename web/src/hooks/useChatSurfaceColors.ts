@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
+import { getThemeColorPickerValue, getThemeScheme, type ThemeScheme } from './useThemeColors'
 
-type ThemeMode = 'light' | 'dark' | 'oled'
 type SurfaceKey = 'tool-group' | 'user-message'
 
 export type ChatSurfaceColorPreset = 'default' | 'soft-blue' | 'soft-green' | 'soft-yellow'
@@ -12,27 +12,11 @@ const TOOL_GROUP_BG_STORAGE_KEY = 'hapi-tool-group-bg'
 const USER_MESSAGE_BG_STORAGE_KEY = 'hapi-user-message-bg'
 const TOOL_GROUP_BG_CSS_VAR = '--app-tool-group-bg'
 const USER_MESSAGE_BG_CSS_VAR = '--app-chat-user-surface-bg'
-const DEFAULT_PICKER_COLOR = '#f2f4f6'
 
 const PRESET_ACCENTS: Record<Exclude<ChatSurfaceColorPreset, 'default'>, string> = {
     'soft-blue': '#7db7ff',
     'soft-green': '#8fd19e',
     'soft-yellow': '#f0d77a',
-}
-
-const THEME_BASES: Record<ThemeMode, Record<SurfaceKey, string>> = {
-    light: {
-        'tool-group': '#f2f4f6',
-        'user-message': '#f2f4f6',
-    },
-    dark: {
-        'tool-group': '#2b2f34',
-        'user-message': '#2b2f34',
-    },
-    oled: {
-        'tool-group': '#0e0e10',
-        'user-message': '#141414',
-    },
 }
 
 let initialized = false
@@ -92,13 +76,6 @@ function parseChatSurfaceColorPreference(raw: string | null): ChatSurfaceColorPr
     return DEFAULT_CHAT_SURFACE_COLOR_PREFERENCE
 }
 
-function getThemeMode(): ThemeMode {
-    if (!isBrowser()) return 'light'
-    const theme = document.documentElement.getAttribute('data-theme')
-    if (theme === 'dark' || theme === 'oled') return theme
-    return 'light'
-}
-
 function hexToRgb(hex: string): [number, number, number] {
     const normalized = hex.replace('#', '')
     return [
@@ -136,11 +113,20 @@ function getAccentColor(pref: ChatSurfaceColorPreference): string | null {
     return normalizeHexColor(pref.slice('custom:'.length))
 }
 
-function resolveSurfaceColor(pref: ChatSurfaceColorPreference, theme: ThemeMode, surface: SurfaceKey): string | null {
+function getSurfaceBase(theme: ThemeScheme, surface: SurfaceKey): string {
+    // Presets can give tool cards a different background from other secondary surfaces.
+    if (surface === 'tool-group' && isBrowser()) {
+        const card = document.documentElement.style.getPropertyValue('--app-tool-card-bg').trim()
+        if (isHexColor(card)) return card
+    }
+    return getThemeColorPickerValue(theme, surface === 'tool-group' ? 'surface' : 'userBubble')
+}
+
+function resolveSurfaceColor(pref: ChatSurfaceColorPreference, theme: ThemeScheme, surface: SurfaceKey): string | null {
     const accent = getAccentColor(pref)
     if (!accent) return null
 
-    const base = THEME_BASES[theme][surface]
+    const base = getSurfaceBase(theme, surface)
     const isDarkBase = theme !== 'light'
     const ratio = pref.startsWith('custom:') ? (isDarkBase ? 0.22 : 0.34) : (isDarkBase ? 0.2 : 0.3)
     return mixHex(base, accent, ratio)
@@ -157,7 +143,7 @@ function readStoredUserMessageBackground(): ChatSurfaceColorPreference {
 function applyChatSurfaceVariables(): void {
     if (!isBrowser()) return
 
-    const theme = getThemeMode()
+    const theme = getThemeScheme()
     const rootStyle = document.documentElement.style
     const toolGroupColor = resolveSurfaceColor(readStoredToolGroupBackground(), theme, 'tool-group')
     const userMessageColor = resolveSurfaceColor(readStoredUserMessageBackground(), theme, 'user-message')
@@ -192,7 +178,7 @@ export function toPresetChatSurfaceColorPreference(preset: ChatSurfaceColorPrese
 }
 
 export function toCustomChatSurfaceColorPreference(value: string): ChatSurfaceColorPreference {
-    const normalized = normalizeHexColor(value) ?? DEFAULT_PICKER_COLOR
+    const normalized = normalizeHexColor(value) ?? getSurfaceBase(getThemeScheme(), 'user-message')
     return `custom:${normalized}` as ChatSurfaceColorPreference
 }
 
@@ -204,8 +190,8 @@ export function getUserMessageBackgroundPreference(): ChatSurfaceColorPreference
     return readStoredUserMessageBackground()
 }
 
-export function getChatSurfaceColorPickerValue(pref: ChatSurfaceColorPreference): string {
-    return getAccentColor(pref) ?? DEFAULT_PICKER_COLOR
+export function getChatSurfaceColorPickerValue(pref: ChatSurfaceColorPreference, surface: SurfaceKey = 'user-message'): string {
+    return getAccentColor(pref) ?? getSurfaceBase(getThemeScheme(), surface)
 }
 
 export function initializeChatSurfaceColors(): void {
@@ -223,7 +209,7 @@ export function initializeChatSurfaceColors(): void {
     })
     themeObserver.observe(document.documentElement, {
         attributes: true,
-        attributeFilter: ['data-theme'],
+        attributeFilter: ['data-theme', 'data-color-theme'],
     })
 }
 

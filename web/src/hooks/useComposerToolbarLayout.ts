@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 
 export const COMPOSER_TOOLBAR_ITEM_IDS = [
     'attachment',
+    'permission',
+    'context',
     'settings',
     'expand',
     'fast',
@@ -103,7 +105,13 @@ export function normalizeComposerToolbarLayout(value: unknown): ComposerToolbarL
     const hidden = normalizeGroup(candidate.hidden)
     for (const item of COMPOSER_TOOLBAR_ITEM_IDS) {
         if (!seen.has(item)) {
-            if (item === 'fast') {
+            if (item === 'permission' || item === 'context') {
+                // Follow the nearest visible predecessor in older split layouts.
+                // If both are hidden, indexOf returns -1 and we lead the left group.
+                const anchor = item === 'context' && !hidden.includes('permission') ? 'permission' : 'attachment'
+                const group = right.includes(anchor) ? right : left
+                group.splice(group.indexOf(anchor) + 1, 0, item)
+            } else if (item === 'fast') {
                 const group = right.includes('model') ? right : left
                 const modelIndex = group.indexOf('model')
                 const settingsIndex = group.indexOf('settings')

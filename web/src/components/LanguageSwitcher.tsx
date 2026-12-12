@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useState, useRef, useEffect } from 'react'
 import { useTranslation, type Locale } from '@/lib/use-translation'
 
@@ -89,7 +90,7 @@ export function LanguageSwitcher() {
 
   return (
     <div ref={containerRef} className="relative">
-      <button
+      <ControlButton
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         className="flex items-center justify-center h-8 w-8 rounded-md text-[var(--app-hint)] hover:text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)] transition-colors"
@@ -99,18 +100,18 @@ export function LanguageSwitcher() {
         aria-haspopup="listbox"
       >
         <LanguageIcon />
-      </button>
+      </ControlButton>
 
       {isOpen && (
         <div
-          className="absolute right-0 top-full mt-1 min-w-[140px] rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] shadow-lg overflow-hidden z-50"
+          className="glass-panel absolute right-0 top-full mt-1 min-w-[140px] rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] shadow-lg overflow-hidden z-50"
           role="listbox"
           aria-label={t('language.title')}
         >
           {locales.map((loc) => {
             const isSelected = locale === loc.value
             return (
-              <button
+              <ControlButton
                 key={loc.value}
                 type="button"
                 role="option"
@@ -128,7 +129,7 @@ export function LanguageSwitcher() {
                     <CheckIcon />
                   </span>
                 )}
-              </button>
+              </ControlButton>
             )
           })}
         </div>

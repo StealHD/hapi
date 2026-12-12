@@ -1,3 +1,4 @@
+import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
 import { useState, type ChangeEvent } from 'react'
 import { PROTOCOL_VERSION } from '@hapi/protocol'
 import { useTranslation } from '@/lib/use-translation'
@@ -36,7 +37,7 @@ export default function SettingsAboutPage() {
         <SettingsPageContent description={t('settings.about.description')}>
             <SettingsSection>
                 <SettingsRow label={t('settings.about.website')} trailing={
-                    <a href="https://hapi.run" target="_blank" rel="noopener noreferrer" className="text-[var(--app-link)] hover:underline">hapi.run</a>
+                    <a data-glass-control="link" href="https://hapi.run" target="_blank" rel="noopener noreferrer" className="text-[var(--app-link)] hover:underline">hapi.run</a>
                 } />
                 <SettingsRow label={t('settings.about.appVersion')} trailing={<span className="text-[var(--app-hint)]">{__APP_VERSION__}</span>} />
                 <SettingsRow label={t('settings.about.protocolVersion')} trailing={<span className="text-[var(--app-hint)]">{PROTOCOL_VERSION}</span>} />
@@ -49,12 +50,12 @@ export default function SettingsAboutPage() {
             <SettingsSection>
                 <SettingsRow label={t('settings.about.backup.title')} description={t('settings.about.backup.description')} trailing={
                     <div className="flex gap-2">
-                        <button type="button" onClick={handleExport} className={buttonClassName}>
+                        <ControlButton type="button" onClick={handleExport} className={buttonClassName}>
                             {t('settings.about.backup.exportButton')}
-                        </button>
+                        </ControlButton>
                         <label className={`${buttonClassName} focus-within:ring-2 focus-within:ring-[var(--app-link)]`}>
                             {t('settings.about.backup.importButton')}
-                            <input type="file" accept="application/json,.json" className="sr-only" onChange={(event) => void handleImport(event)} />
+                            <ControlInput type="file" accept="application/json,.json" className="sr-only" onChange={(event) => void handleImport(event)} />
                         </label>
                     </div>
                 }>

@@ -80,6 +80,22 @@ describe('useThemeColors', () => {
 
 
 
+    it('updates the browser bar and accent independently of the primary button, including reset', () => {
+        setScheme('light')
+        const { result } = renderHook(() => useThemeColors())
+        expect(result.current.getPickerValue('accent')).toBe('#3291ff')
+        act(() => result.current.setColor('background', '#123456'))
+        act(() => result.current.setColor('accent', '#aabbcc'))
+        const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+        expect(meta?.content).toBe('#123456')
+        expect(document.documentElement.style.getPropertyValue('--app-accent')).toBe('#aabbcc')
+        expect(document.documentElement.style.getPropertyValue('--app-link')).toBe('#aabbcc')
+        expect(document.documentElement.style.getPropertyValue('--app-button')).toBe('')
+        act(() => result.current.resetAll())
+        expect(document.documentElement.style.getPropertyValue('--app-accent')).toBe('')
+        expect(meta?.content).toBe('#fbfbfc')
+    })
+
     it('preserves color theme preset variables when no custom colors are stored', () => {
         localStorage.setItem('hapi-color-theme', 'one')
         setScheme('light')
@@ -110,7 +126,16 @@ describe('useThemeColors', () => {
         expect(result.current.getPickerValue('accent')).toBe('#526fff')
     })
 
-
+    it('previews another palette with per-appearance overrides without applying it', () => {
+        localStorage.setItem('hapi-color-theme', 'one')
+        setScheme('dark')
+        const { result } = renderHook(() => useThemeColors())
+        expect(result.current.getPickerValue('background', 'nord')).toBe('#2e3440')
+        expect(result.current.getPickerValue('accent', 'nord')).toBe('#88c0d0')
+        act(() => result.current.setColor('accent', '#3478aa'))
+        expect(result.current.getPickerValue('accent', 'nord')).toBe('#3478aa')
+        expect(localStorage.getItem('hapi-color-theme')).toBe('one')
+    })
 
     it('reapplies color theme preset changes from cross-tab storage events without Settings mounted', () => {
         localStorage.setItem('hapi-color-theme', 'one')

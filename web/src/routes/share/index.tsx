@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useAppContext } from '@/lib/app-context'
@@ -61,7 +62,7 @@ function SharePreview(props: { payload: ShareTransferPayload }) {
     if (payload.files.length === 0) {
         const fallback = payload.text || payload.url || payload.title
         return (
-            <div className="rounded-md bg-[var(--app-secondary-bg)] p-3 text-sm text-[var(--app-fg)]">
+            <div className="glass-panel rounded-md bg-[var(--app-secondary-bg)] p-3 text-sm text-[var(--app-fg)]">
                 <div className="text-xs font-semibold text-[var(--app-hint)]">
                     {t('share.preview.text')}
                 </div>
@@ -75,7 +76,7 @@ function SharePreview(props: { payload: ShareTransferPayload }) {
     if (payload.files.length === 1) {
         const file = payload.files[0]
         return (
-            <div className="flex items-start gap-3 rounded-md bg-[var(--app-secondary-bg)] p-3">
+            <div className="glass-panel flex items-start gap-3 rounded-md bg-[var(--app-secondary-bg)] p-3">
                 {previewUrl ? (
                     <img
                         src={previewUrl}
@@ -102,7 +103,7 @@ function SharePreview(props: { payload: ShareTransferPayload }) {
     const summary = payload.files.slice(0, 3).map((f) => f.name).join(', ')
         + (payload.files.length > 3 ? '…' : '')
     return (
-        <div className="rounded-md bg-[var(--app-secondary-bg)] p-3 text-sm text-[var(--app-fg)]">
+        <div className="glass-panel rounded-md bg-[var(--app-secondary-bg)] p-3 text-sm text-[var(--app-fg)]">
             <div className="text-xs font-semibold text-[var(--app-hint)]">
                 {t('share.preview.files', { n: payload.files.length })}
             </div>
@@ -266,13 +267,13 @@ export default function SharePage() {
                 <div className="max-w-md text-xs text-[var(--app-hint)]">
                     {t(reasonKey)}
                 </div>
-                <button
+                <ControlButton
                     type="button"
                     onClick={() => navigate({ to: '/sessions', replace: true })}
                     className="rounded-md bg-[var(--app-button)] px-3 py-1.5 text-sm text-[var(--app-button-text)]"
                 >
                     {t('share.backToSessions')}
-                </button>
+                </ControlButton>
             </div>
         )
     }
@@ -285,13 +286,13 @@ export default function SharePage() {
                 <div className="mx-auto w-full max-w-content">
                     <div className="flex items-center justify-between gap-2">
                         <div className="font-semibold">{t('share.title')}</div>
-                        <button
+                        <ControlButton
                             type="button"
                             onClick={handleDiscard}
                             className="rounded-md px-2 py-1 text-xs text-[var(--app-hint)] hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
                         >
                             {t('share.discard')}
-                        </button>
+                        </ControlButton>
                     </div>
                     <div className="mt-1 text-xs text-[var(--app-hint)]">
                         {t('share.subtitle')}
@@ -324,7 +325,7 @@ export default function SharePage() {
                                 <ul className="overflow-hidden rounded-md bg-[var(--app-secondary-bg)]">
                                     {pickerSessions.map((session) => (
                                         <li key={session.id}>
-                                            <button
+                                            <ControlButton
                                                 type="button"
                                                 onClick={() => handlePickSession(session.id)}
                                                 className="flex w-full items-start gap-3 px-3 py-2.5 text-left transition-colors hover:bg-[var(--app-subtle-bg)]"
@@ -339,7 +340,7 @@ export default function SharePage() {
                                                         </div>
                                                     ) : null}
                                                 </div>
-                                            </button>
+                                            </ControlButton>
                                         </li>
                                     ))}
                                 </ul>
@@ -352,13 +353,13 @@ export default function SharePage() {
                         )}
                     </div>
 
-                    <button
+                    <ControlButton
                         type="button"
                         onClick={handleNewSession}
                         className="flex w-full items-center justify-center gap-2 rounded-md border border-dashed border-[var(--app-border)] px-3 py-3 text-sm font-medium text-[var(--app-link)] hover:bg-[var(--app-secondary-bg)]"
                     >
                         + {t('share.newSession')}
-                    </button>
+                    </ControlButton>
                 </div>
             </div>
         </div>

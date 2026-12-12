@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { ControlButton } from '@/components/ui/glass-controls'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import type { ChatBlock } from '@/chat/types'
 import type { GeneratedImageBlock, ToolCallBlock } from '@/chat/types'
@@ -217,6 +218,7 @@ export function GeneratedImageCard(props: { block: GeneratedImageBlock }) {
                         href={objectUrl}
                         download={props.block.fileName}
                         data-hapi-generated-media-download="true"
+                        data-glass-control="link"
                         className="flex items-center gap-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3 text-sm font-medium text-[var(--app-fg)]"
                     >
                         <FileIcon fileName={props.block.fileName} size={24} />
@@ -238,7 +240,7 @@ export function GeneratedImageCard(props: { block: GeneratedImageBlock }) {
             ) : hasError ? (
                 <div className="flex min-h-32 w-72 max-w-full flex-col items-center justify-center gap-1 rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] px-4 py-3 text-center text-sm text-[var(--app-hint)]">
                     <span>{t('media.displayed.unavailable', { label: mediaLabel })}</span>
-                    <button
+                    <ControlButton
                         type="button"
                         // Share Turn snapshots copy markup without React handlers, so the
                         // sanitizer drops this action and keeps the message above it.
@@ -254,17 +256,17 @@ export function GeneratedImageCard(props: { block: GeneratedImageBlock }) {
                         className="rounded text-xs font-medium text-[var(--app-fg)] underline underline-offset-2 transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)] aria-disabled:opacity-60"
                     >
                         {t('media.displayed.retry')}
-                    </button>
+                    </ControlButton>
                 </div>
             ) : !isImage && !loadMedia ? (
-                <button
+                <ControlButton
                     type="button"
                     onClick={() => setLoadMedia(true)}
                     data-hapi-generated-media-download={isFile ? 'true' : undefined}
                     className="flex h-48 w-72 max-w-full items-center justify-center rounded-xl border border-[var(--app-border)] bg-[var(--app-subtle-bg)] text-sm font-medium text-[var(--app-fg)]"
                 >
                     {isVideo ? 'Load video' : isAudio ? 'Load audio' : 'Prepare download'}
-                </button>
+                </ControlButton>
             ) : (
                 <div className="h-48 w-72 max-w-full animate-pulse rounded-xl bg-[var(--app-subtle-bg)]" />
             )}
@@ -388,7 +390,7 @@ function HappyNestedBlockList(props: {
                                         ) : null}
                                         {taskChildren && taskChildren.rest.length > 0 ? (
                                             <details className="mt-2">
-                                                <summary className="cursor-pointer text-xs text-[var(--app-hint)]">
+                                                <summary className="glass-row cursor-pointer text-xs text-[var(--app-hint)]">
                                                     Task details ({taskChildren.rest.length})
                                                 </summary>
                                                 <div className="mt-2 pl-3">
@@ -415,7 +417,14 @@ function HappyNestedBlockList(props: {
 
 export function HappyToolMessage(props: ToolCallMessagePartProps) {
     const ctx = useHappyChatContext()
-    const artifact = props.artifact
+    // Server-originated calls can omit localId. Normalize it at this boundary
+    // so a valid pending approval keeps its full card and reply controls.
+    const artifact = useMemo(() => {
+        const value = props.artifact
+        return isObject(value) && value.kind === 'tool-call' && value.localId === undefined
+            ? { ...value, localId: null }
+            : value
+    }, [props.artifact])
 
     if (isToolGroupBlock(artifact)) {
         return (
@@ -444,7 +453,7 @@ export function HappyToolMessage(props: ToolCallMessagePartProps) {
 
         return (
             <div data-hapi-share-exclude="true" className="py-1 min-w-0 max-w-full overflow-x-hidden">
-                <div className="overflow-hidden rounded-[20px] bg-[var(--app-tool-card-bg)] p-3 shadow-none">
+                <div className="overflow-hidden rounded-xl border border-[var(--app-divider)] bg-[var(--app-tool-card-bg)] p-3">
                     <div className="flex items-center gap-2 text-xs">
                         <div className="font-mono text-[var(--app-tool-card-accent)]">
                             Tool: {props.toolName}
@@ -499,7 +508,7 @@ export function HappyToolMessage(props: ToolCallMessagePartProps) {
                         ) : null}
                         {taskChildren && taskChildren.rest.length > 0 ? (
                             <details className="mt-2">
-                                <summary className="cursor-pointer text-xs text-[var(--app-hint)]">
+                                <summary className="glass-row cursor-pointer text-xs text-[var(--app-hint)]">
                                     Task details ({taskChildren.rest.length})
                                 </summary>
                                 <div className="mt-2 pl-3">

@@ -1,3 +1,7 @@
+import { useContext } from 'react'
+import { MachineIcon } from '@/components/icons'
+import { WorkspaceLocationPicker } from '@/components/WorkspaceLocationPicker'
+import { ProjectFormContext } from './SessionPicker'
 import type { Machine } from '@/types/api'
 import { isMachineCapabilitySkewed } from '@hapi/protocol/runnerCapabilities'
 import { useTranslation } from '@/lib/use-translation'
@@ -9,16 +13,15 @@ function getMachineTitle(machine: Machine): string {
     return machine.id.slice(0, 8)
 }
 
-function getMachineOptionLabel(machine: Machine, updateRequiredLabel: string): string {
-    const title = getMachineTitle(machine)
-    const platform = machine.metadata?.platform ? ` (${machine.metadata.platform})` : ''
+function getMachineDetail(machine: Machine, updateRequiredLabel: string): string {
+    const platform = machine.metadata?.platform
     const version = machine.metadata?.happyCliVersion
-        ? ` · CLI ${machine.metadata.happyCliVersion}`
+        ? `CLI ${machine.metadata.happyCliVersion}`
         : ''
     const skew = machine.active && isMachineCapabilitySkewed(machine.metadata?.capabilities)
-        ? ` · ${updateRequiredLabel}`
+        ? updateRequiredLabel
         : ''
-    return `${title}${platform}${version}${skew}`
+    return [platform, version, skew].filter(Boolean).join(' · ')
 }
 
 export function MachineSelector(props: {
@@ -29,6 +32,29 @@ export function MachineSelector(props: {
     onChange: (machineId: string) => void
 }) {
     const { t } = useTranslation()
+    const workspace = useContext(ProjectFormContext)
+    const options = props.machines.map(machine => ({
+        value: machine.id,
+        label: getMachineTitle(machine),
+        description: getMachineDetail(machine, t('runner.skew.updateRequired')),
+    }))
+    if (workspace) {
+        return (
+            <div className="flex flex-col gap-1.5 px-3 py-3">
+                <span className="text-xs font-medium text-[var(--app-hint)]">{t('sessions.dock.machines')}</span>
+                <WorkspaceLocationPicker
+                    label={t('sessions.dock.machines')}
+                    icon={<MachineIcon className="size-4" />}
+                    value={props.machineId}
+                    options={options}
+                    detail={options.find(option => option.value === props.machineId)?.description}
+                    onChange={props.onChange}
+                    disabled={props.isDisabled || props.isLoading}
+                    placeholder={props.isLoading ? t('loading.machines') : t('misc.noMachines')}
+                />
+            </div>
+        )
+    }
 
     return (
         <div className="flex flex-col gap-1.5 px-3 py-3">
@@ -47,9 +73,9 @@ export function MachineSelector(props: {
                 {!props.isLoading && props.machines.length === 0 && (
                     <option value="">{t('misc.noMachines')}</option>
                 )}
-                {props.machines.map((m) => (
-                    <option key={m.id} value={m.id}>
-                        {getMachineOptionLabel(m, t('runner.skew.updateRequired'))}
+                {options.map(option => (
+                    <option key={option.value} value={option.value}>
+                        {[option.label, option.description].filter(Boolean).join(' · ')}
                     </option>
                 ))}
             </SelectControl>

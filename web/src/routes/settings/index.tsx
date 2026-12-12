@@ -7,7 +7,7 @@ export default function SettingsHubPage() {
     return (
         <>
             <div className="lg:hidden">
-                <div className="px-3 pb-2 pt-4 text-sm text-[var(--app-hint)]">{t('settings.hub.description')}</div>
+                <div className="mx-4 px-1 pb-2 pt-5 text-sm leading-relaxed text-[var(--app-hint)]">{t('settings.hub.description')}</div>
                 <SettingsNav mobile />
             </div>
             <div className="hidden lg:block">

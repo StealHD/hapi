@@ -1,6 +1,10 @@
+import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiClient, ApiError } from '@/api/client'
 import { AUTH_PROXY_REDIRECT_MESSAGE, openAuthProxySignIn } from '@/api/authProxy'
+import { surfaceOptics } from '@/components/ui/glass-optics'
+import { GlassCard } from '@/components/liquid-glass/glass-card'
+import { GlassInput } from '@/components/liquid-glass/glass-input'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { Spinner } from '@/components/Spinner'
 import { Button } from '@/components/ui/button'
@@ -149,16 +153,16 @@ export function LoginPrompt(props: LoginPromptProps) {
     const submitLabel = isBindMode ? t('login.bind.submit') : t('login.submit')
 
     return (
-        <div className="relative h-full flex items-center justify-center p-4">
+        <div className="relative h-full flex items-center justify-center bg-[var(--app-secondary-bg)] p-4">
             {/* Language switcher */}
             <div className="absolute top-4 right-4">
                 <LanguageSwitcher />
             </div>
 
-            <div className="w-full max-w-sm space-y-6">
+            <GlassCard material="tinted" optics={surfaceOptics} className="glass-panel relative isolate grid w-full max-w-sm gap-6 rounded-[20px] bg-[var(--app-dialog-bg)] p-6 sm:p-8">
                 {/* Header */}
                 <div className="text-center space-y-2">
-                    <div className="text-2xl font-semibold">{title}</div>
+                    <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
                     <div className="text-sm text-[var(--app-hint)]">
                         {subtitle}
                     </div>
@@ -173,7 +177,7 @@ export function LoginPrompt(props: LoginPromptProps) {
                     </div>
                 ) : <form onSubmit={handleSubmit} className="space-y-4">
                     <div>
-                        <input
+                        <ControlInput
                             type="password"
                             value={accessToken}
                             onChange={(e) => setAccessToken(e.target.value)}
@@ -201,7 +205,7 @@ export function LoginPrompt(props: LoginPromptProps) {
                         </Button>
                     )}
 
-                    <button
+                    <ControlButton
                         type="submit"
                         disabled={isLoading || isPasskeyLoading || !accessToken.trim()}
                         aria-busy={isLoading}
@@ -215,7 +219,7 @@ export function LoginPrompt(props: LoginPromptProps) {
                         ) : (
                             submitLabel
                         )}
-                    </button>
+                    </ControlButton>
 
                     {canUsePasskey && (
                         <>
@@ -242,14 +246,14 @@ export function LoginPrompt(props: LoginPromptProps) {
                 {/* Help links */}
                 {!isBindMode && (
                     <div className="flex items-center justify-between text-xs text-[var(--app-hint)]">
-                        <a href="https://hapi.run/docs" target="_blank" rel="noopener noreferrer" className="underline hover:text-[var(--app-fg)]">
+                        <a data-glass-control="link" href="https://hapi.run/docs" target="_blank" rel="noopener noreferrer" className="underline hover:text-[var(--app-fg)]">
                             {t('login.help')}
                         </a>
                         {!isReconnecting && <Dialog open={isServerDialogOpen} onOpenChange={handleServerDialogOpenChange}>
                             <DialogTrigger asChild>
-                                <button type="button" className="underline hover:text-[var(--app-fg)]">
+                                <ControlButton type="button" className="underline hover:text-[var(--app-fg)]">
                                     Hub {props.serverUrl ? `${t('login.server.custom')}` : `${t('login.server.default')}`}
-                                </button>
+                                </ControlButton>
                             </DialogTrigger>
                             <DialogContent className="max-w-md">
                                 <DialogHeader>
@@ -263,16 +267,19 @@ export function LoginPrompt(props: LoginPromptProps) {
                                         {t('login.server.current')} {serverSummary}
                                     </div>
                                     <div className="space-y-2">
-                                        <label className="text-xs font-medium">{t('login.server.origin')}</label>
-                                        <input
+                                        <label htmlFor="login-hub-origin" className="text-xs font-medium">{t('login.server.origin')}</label>
+                                        <GlassInput
+                                            id="login-hub-origin"
                                             type="url"
                                             value={serverInput}
-                                            onChange={(e) => {
-                                                setServerInput(e.target.value)
+                                            onValueChange={(value) => {
+                                                setServerInput(value)
                                                 setServerError(null)
                                             }}
                                             placeholder={t('login.server.placeholder')}
-                                            className="w-full px-3 py-2.5 rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] text-[var(--app-fg)] placeholder:text-[var(--app-hint)] focus:outline-none focus:ring-2 focus:ring-[var(--app-button)] focus:border-transparent"
+                                            clearable={false}
+                                            material="tinted"
+                                            className="w-full bg-[var(--app-secondary-bg)] text-[var(--app-fg)] ring-1 ring-[var(--app-border)] focus-within:ring-[var(--app-link)]"
                                         />
                                         <div className="text-[11px] text-[var(--app-hint)]">
                                             {t('login.server.hint')}
@@ -300,7 +307,7 @@ export function LoginPrompt(props: LoginPromptProps) {
                         </Dialog>}
                     </div>
                 )}
-            </div>
+            </GlassCard>
 
             {/* Footer */}
             <div className="absolute bottom-4 left-0 right-0 text-center text-xs text-[var(--app-hint)] space-y-1">

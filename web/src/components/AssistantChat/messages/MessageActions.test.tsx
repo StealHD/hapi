@@ -189,7 +189,7 @@ describe('MessageActions', () => {
 
         for (const name of ['Fork', 'Rewind']) {
             const button = screen.getByRole('button', { name })
-            expect(button.className.split(' ')).toContain('w-5')
+            expect(button).toHaveClass('h-6', 'min-w-6')
             expect(button.querySelector('svg')).not.toBeNull()
         }
     })

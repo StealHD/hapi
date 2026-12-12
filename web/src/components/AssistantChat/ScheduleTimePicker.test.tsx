@@ -27,7 +27,7 @@ describe('ScheduleTimePicker interactions', () => {
             </I18nProvider>
         )
 
-        fireEvent.click(screen.getByRole('button', { name: /specific/i }))
+        fireEvent.click(screen.getByRole('radio', { name: /specific/i }))
         const input = screen.getByDisplayValue('')
         fireEvent.change(input, { target: { value } })
 

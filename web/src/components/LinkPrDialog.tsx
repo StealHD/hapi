@@ -1,3 +1,4 @@
+import { ControlInput } from '@/components/ui/glass-controls'
 import { useEffect, useRef, useState } from 'react'
 import {
     Dialog,
@@ -80,7 +81,7 @@ export function LinkPrDialog(props: LinkPrDialogProps) {
                             {t('dialog.linkPr.current', { label: currentPrimaryLabel })}
                         </p>
                     ) : null}
-                    <input
+                    <ControlInput
                         ref={inputRef}
                         value={input}
                         onChange={(event) => setInput(event.target.value)}

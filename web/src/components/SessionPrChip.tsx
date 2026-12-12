@@ -146,7 +146,7 @@ export function SessionPrChip(props: SessionPrChipProps) {
         : t('session.item.prChip', { number: primary.number })
 
     const chip = interactive ? (
-        <a
+        <a data-glass-control="link"
             href={primary.url}
             target="_blank"
             rel="noopener noreferrer"

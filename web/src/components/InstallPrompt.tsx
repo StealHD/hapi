@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useEffect, useState } from 'react'
 import { usePWAInstall } from '@/hooks/usePWAInstall'
 import { usePlatform } from '@/hooks/usePlatform'
@@ -35,18 +36,18 @@ export function InstallPrompt() {
         if (showIOSGuide) {
             return (
                 <div className="fixed inset-0 bg-black/50 z-50 flex items-end justify-center">
-                    <div className="w-full max-w-lg bg-[var(--app-bg)] rounded-t-2xl p-5 pb-8 space-y-4 animate-slide-up">
+                    <div className="glass-panel w-full max-w-lg bg-[var(--app-bg)] rounded-t-2xl p-5 pb-8 space-y-4 animate-slide-up">
                         <div className="flex items-center justify-between">
                             <h3 className="text-base font-semibold text-[var(--app-fg)]">
                                 {t('install.title')}
                             </h3>
-                            <button
+                            <ControlButton
                                 onClick={() => setShowIOSGuide(false)}
                                 className="p-1 -mr-1 text-[var(--app-hint)] active:opacity-60"
                                 aria-label="Close"
                             >
                                 <CloseIcon className="w-5 h-5" />
-                            </button>
+                            </ControlButton>
                         </div>
 
                         <div className="space-y-3">
@@ -84,7 +85,7 @@ export function InstallPrompt() {
                             </div>
                         </div>
 
-                        <button
+                        <ControlButton
                             onClick={() => {
                                 setShowIOSGuide(false)
                                 dismissInstall()
@@ -92,14 +93,14 @@ export function InstallPrompt() {
                             className="w-full py-3 text-sm text-[var(--app-hint)] active:opacity-60"
                         >
                             {t('button.dismiss')}
-                        </button>
+                        </ControlButton>
                     </div>
                 </div>
             )
         }
 
         return (
-            <div className="fixed bottom-4 left-4 right-4 bg-[var(--app-secondary-bg)] border border-[var(--app-border)] rounded-lg p-4 shadow-lg z-50">
+            <div className="glass-panel fixed bottom-4 left-4 right-4 bg-[var(--app-secondary-bg)] border border-[var(--app-border)] rounded-lg p-4 shadow-lg z-50">
                 <div className="flex items-center justify-between gap-3">
                     <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-[var(--app-fg)]">
@@ -109,7 +110,7 @@ export function InstallPrompt() {
                             {t('install.description')}
                         </p>
                     </div>
-                    <button
+                    <ControlButton
                         onClick={() => {
                             haptic.impact('light')
                             setShowIOSGuide(true)
@@ -117,8 +118,8 @@ export function InstallPrompt() {
                         className="shrink-0 px-4 py-2 bg-[var(--app-fg)] text-[var(--app-bg)] rounded-lg text-sm font-medium active:opacity-80"
                     >
                         {t('install.button')}
-                    </button>
-                    <button
+                    </ControlButton>
+                    <ControlButton
                         onClick={() => {
                             haptic.impact('light')
                             dismissInstall()
@@ -127,7 +128,7 @@ export function InstallPrompt() {
                         aria-label="Dismiss"
                     >
                         <CloseIcon className="w-4 h-4" />
-                    </button>
+                    </ControlButton>
                 </div>
             </div>
         )
@@ -147,7 +148,7 @@ export function InstallPrompt() {
     }
 
     return (
-        <div className="fixed bottom-4 left-4 right-4 bg-[var(--app-secondary-bg)] border border-[var(--app-border)] rounded-lg p-4 shadow-lg z-50">
+        <div className="glass-panel fixed bottom-4 left-4 right-4 bg-[var(--app-secondary-bg)] border border-[var(--app-border)] rounded-lg p-4 shadow-lg z-50">
             <div className="flex items-center justify-between gap-3">
                 <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-[var(--app-fg)]">
@@ -157,13 +158,13 @@ export function InstallPrompt() {
                         {t('install.description')}
                     </p>
                 </div>
-                <button
+                <ControlButton
                     onClick={handleInstall}
                     className="shrink-0 px-4 py-2 bg-[var(--app-fg)] text-[var(--app-bg)] rounded-lg text-sm font-medium active:opacity-80"
                 >
                     {t('install.button')}
-                </button>
-                <button
+                </ControlButton>
+                <ControlButton
                     onClick={() => {
                         haptic.impact('light')
                         dismissInstall()
@@ -172,7 +173,7 @@ export function InstallPrompt() {
                     aria-label="Dismiss"
                 >
                     <CloseIcon className="w-4 h-4" />
-                </button>
+                </ControlButton>
             </div>
         </div>
     )

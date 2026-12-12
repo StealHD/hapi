@@ -13,7 +13,10 @@ import { SessionList, SessionListSearch } from './SessionList'
 const SEARCH_LABEL = 'Search sessions (title, path, Agent, machine name, ID, and more)'
 const SEARCH_PLACEHOLDER = 'Search title/path/Agent/machine/ID…'
 
+beforeEach(() => localStorage.setItem('hapi-session-list-layout', 'projects'))
+
 afterEach(() => {
+    localStorage.removeItem('hapi-session-list-layout')
     cleanup()
     localStorage.removeItem('hapi-session-preview-limit')
     // Explicit off — unset now defaults to `jobs` (session-attached jobs stand).

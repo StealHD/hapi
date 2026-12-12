@@ -44,7 +44,7 @@ describe('LoginPrompt', () => {
         const hubInput = await screen.findByPlaceholderText('https://hapi.example.com')
         expect(screen.getByText('Hub URL required. Please set it before signing in.')).toBeInTheDocument()
 
-        fireEvent.change(hubInput, { target: { value: 'https://hub.example.com' } })
+        fireEvent.input(hubInput, { target: { value: 'https://hub.example.com' } })
 
         expect(hubInput).toHaveValue('https://hub.example.com')
         expect(screen.queryByText('Hub URL required. Please set it before signing in.')).not.toBeInTheDocument()

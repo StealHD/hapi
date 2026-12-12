@@ -75,6 +75,7 @@ function seedReads(values: Record<string, number>) {
 describe('SessionList unread visibility', () => {
     beforeEach(() => {
         localStorage.clear()
+        localStorage.setItem('hapi-session-list-layout', 'projects')
     })
 
     it('hides unread rows on first load, after collapsing, and on remount', () => {
@@ -159,6 +160,7 @@ describe('SessionList unread visibility', () => {
 describe('SessionList unread visibility setting off', () => {
     beforeEach(() => {
         localStorage.clear()
+        localStorage.setItem('hapi-session-list-layout', 'projects')
         localStorage.setItem('hapi-keep-unread-sessions-visible', 'false')
     })
 
@@ -192,6 +194,7 @@ describe('SessionList unread visibility setting off', () => {
 describe('SessionList toolbar order', () => {
     beforeEach(() => {
         localStorage.clear()
+        localStorage.setItem('hapi-session-list-layout', 'projects')
     })
 
     const slotIds = () => Array.from(document.querySelectorAll('[data-testid^="session-toolbar-slot-"]'))

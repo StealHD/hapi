@@ -1,0 +1,107 @@
+/* Optical edges belong to the floating surface, never to the rows beneath it.
+   The opaque base also covers WebViews without backdrop-filter support. */
+.glass-capsule,
+.glass-surface {
+    --material-light: rgb(255 255 255 / 82%);
+    --material-glint: rgb(255 255 255 / 28%);
+    --material-shade: color-mix(in srgb, var(--app-fg) 9%, transparent);
+    --material-base: var(--app-dialog-bg);
+    --material-alpha: 83%;
+    --material-blur: 24px;
+    --material-depth: 0 9px 32px rgb(0 0 0 / 12%), 0 2px 6px rgb(0 0 0 / 5%);
+    background-color: var(--material-base);
+    box-shadow:
+        inset 0 1px 0 var(--material-light),
+        inset 0 -1px 0 var(--material-shade),
+        inset 0 0 0 1px var(--glass-rim),
+        var(--material-depth);
+}
+
+/* A tinted WebGL layer samples the host colour and needs a solid fill. */
+:is(.glass-surface, .glass-capsule):where(:not([data-glass-host])) {
+    background-image: linear-gradient(145deg, var(--material-glint), transparent 26% 80%, var(--material-glint));
+}
+
+.glass-capsule {
+    --material-base: color-mix(in srgb, var(--app-secondary-bg) 55%, var(--app-bg));
+    --material-alpha: 72%;
+    --material-blur: 16px;
+    --material-depth: 0 1px 2px rgb(0 0 0 / 5%), 0 3px 10px rgb(0 0 0 / 4%);
+    border-radius: 999px;
+    color: var(--app-icon-fg);
+}
+
+:is([data-theme="dark"], [data-theme="oled"]) :is(.glass-surface, .glass-capsule) {
+    --material-light: rgb(255 255 255 / 21%);
+    --material-glint: rgb(255 255 255 / 4%);
+    --material-shade: rgb(0 0 0 / 22%);
+    --material-depth: 0 10px 32px rgb(0 0 0 / 28%), 0 2px 6px rgb(0 0 0 / 14%);
+}
+
+:is([data-theme="dark"], [data-theme="oled"]) .glass-capsule {
+    --material-base: color-mix(in srgb, var(--app-fg) 7%, var(--app-bg));
+    --material-depth: 0 1px 3px rgb(0 0 0 / 16%), 0 4px 12px rgb(0 0 0 / 10%);
+}
+
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    .glass-capsule, .glass-surface {
+        background-color: color-mix(in srgb, var(--material-base) var(--material-alpha), transparent);
+        -webkit-backdrop-filter: blur(var(--material-blur)) saturate(120%);
+        backdrop-filter: blur(var(--material-blur)) saturate(120%);
+    }
+}
+
+.glass-tap {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+}
+
+.glass-capsule.glass-tap:is([aria-expanded="true"], [aria-pressed="true"]) {
+    background-color: color-mix(in srgb, var(--app-link) 14%, var(--material-base));
+    color: var(--app-link);
+}
+
+.glass-tap:enabled:active {
+    background-color: color-mix(in srgb, var(--app-link) 11%, var(--app-bg));
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .glass-tap:enabled:hover {
+        color: var(--app-fg);
+        background-color: color-mix(in srgb, var(--app-link) 8%, transparent);
+    }
+    .glass-capsule.glass-tap:enabled:hover {
+        background-color: color-mix(in srgb, var(--app-link) 8%, var(--material-base));
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .glass-tap {
+        transition: scale 290ms cubic-bezier(.18, 1.55, .38, 1),
+            color 150ms ease, background-color 160ms ease;
+    }
+    .glass-tap:enabled:active {
+        scale: .91;
+        transition-duration: 75ms;
+    }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    :is(.glass-capsule, .glass-surface, .workspace-clear-button, .workspace-clear-group)[data-glass-ready] > canvas {
+        display: none;
+    }
+    :is(.glass-capsule, .glass-surface, .workspace-clear-button, .workspace-clear-group)[data-glass-host] {
+        /* GlassLayer normally clears its host fill after the first frame. */
+        background: var(--material-base, var(--app-secondary-bg)) !important;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+        outline: 1px solid var(--app-divider);
+    }
+    .glass-capsule, .glass-surface {
+        background-color: var(--material-base);
+        background-image: none;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+        box-shadow: inset 0 0 0 1px var(--app-border);
+    }
+}

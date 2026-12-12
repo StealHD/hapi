@@ -183,8 +183,9 @@ describe('session row hover archive', () => {
     })
 })
 
-it('keeps delete confirmation after clearing the meter removes its row from Active', async () => {
+it.each(['recent', 'projects'] as const)('keeps delete confirmation after clearing the meter removes its row from Active (%s)', async (layout) => {
     localStorage.setItem('hapi-session-list-status', 'active')
+    localStorage.setItem('hapi-session-list-layout', layout)
     try {
         const job = { key: 'batch', label: 'Batch', runId: 'original', status: 'running' as const,
             startedAt: 1, updatedAt: 1, heartbeatAt: 1 }
@@ -198,7 +199,7 @@ it('keeps delete confirmation after clearing the meter removes its row from Acti
                 onRefresh={vi.fn()} isLoading={false} api={api} />
         }
         render(<QueryClientProvider client={new QueryClient()}><ToastProvider><I18nProvider><List /></I18nProvider></ToastProvider></QueryClientProvider>)
-        fireEvent.click(screen.getByTitle('/work/app'))
+        if (layout === 'projects') fireEvent.click(screen.getByTitle('/work/app'))
         fireEvent.contextMenu(screen.getByRole('button', { name: /Title stale/ }))
         fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
         fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
@@ -208,7 +209,10 @@ it('keeps delete confirmation after clearing the meter removes its row from Acti
         expect(remove).toHaveBeenCalledTimes(1)
         fireEvent.click(confirm)
         await waitFor(() => expect(remove).toHaveBeenCalledTimes(2))
-    } finally { localStorage.removeItem('hapi-session-list-status') }
+    } finally {
+        localStorage.removeItem('hapi-session-list-status')
+        localStorage.removeItem('hapi-session-list-layout')
+    }
 })
 
 describe('session row hover archive progress', () => {

@@ -1,3 +1,4 @@
+import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
 import { useSelectedSessionSeen } from '@/hooks/useSelectedSessionSeen'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ThreadPrimitive, unstable_useThreadMessageIds, useAuiState } from '@assistant-ui/react'
@@ -587,7 +588,7 @@ export function ConversationOutlinePanel(props: {
 
     return (
         <aside
-            className="absolute inset-y-0 right-0 z-30 flex w-full max-w-[24rem] flex-col bg-[var(--app-bg)] shadow-2xl sm:w-[24rem]"
+            className="glass-panel absolute inset-y-0 right-0 z-30 flex w-full max-w-[24rem] flex-col bg-[var(--app-bg)] shadow-2xl sm:w-[24rem]"
             aria-label={t('session.outline.title')}
         >
             <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 -left-px w-px bg-[var(--app-border)]" />
@@ -610,7 +611,7 @@ export function ConversationOutlinePanel(props: {
                             <circle cx="11" cy="11" r="8" />
                             <path d="m21 21-4.3-4.3" />
                         </svg>
-                        <input
+                        <ControlInput
                             type="search"
                             value={searchQuery}
                             onChange={(event) => setSearchQuery(event.target.value)}
@@ -642,7 +643,7 @@ export function ConversationOutlinePanel(props: {
                         onClick={props.onClose}
                         aria-label={t('button.close')}
                         title={t('button.close')}
-                        className="h-9 w-9 shrink-0 px-0"
+                        className="h-9 w-9 shrink-0 rounded-md px-0"
                     >
                         <CloseIcon className="h-4 w-4" />
                     </Button>
@@ -671,7 +672,7 @@ export function ConversationOutlinePanel(props: {
                         {filteredItems.map((item) => {
                             const createdAt = new Date(item.createdAt)
                             return (
-                                <button
+                                <ControlButton
                                     key={item.id}
                                     type="button"
                                     onClick={() => props.onSelect(item)}
@@ -690,7 +691,7 @@ export function ConversationOutlinePanel(props: {
                                     <span className="mt-0.5 line-clamp-2 pl-4 text-sm leading-snug text-[var(--app-fg)]">
                                         {item.label}
                                     </span>
-                                </button>
+                                </ControlButton>
                             )
                         })}
                     </div>
@@ -2921,7 +2922,7 @@ export function HappyThread(props: {
                         aria-label={t('misc.searchMatchNavigation')}
                         className="pointer-events-auto absolute left-3 right-3 top-3 z-20 flex justify-center"
                     >
-                        <div className="flex min-w-0 max-w-full items-center gap-1 rounded-full border border-[var(--app-border)] bg-[var(--app-bg)]/95 px-1.5 py-1 text-xs text-[var(--app-fg)] shadow-sm backdrop-blur">
+                        <div className="glass-panel flex min-w-0 max-w-full items-center gap-1 rounded-full border border-[var(--app-border)] bg-[var(--app-bg)]/95 px-1.5 py-1 text-xs text-[var(--app-fg)] shadow-sm backdrop-blur">
                             <span className="min-w-0 max-w-[10rem] truncate px-1.5 text-[var(--app-hint)]" title={targetSearchQuery}>
                                 “{targetSearchQuery}”
                             </span>
@@ -2931,7 +2932,7 @@ export function HappyThread(props: {
                                     total: searchMatchTotalLabel
                                 })}
                             </span>
-                            <button
+                            <ControlButton
                                 type="button"
                                 aria-label={t('misc.previousSearchMatch')}
                                 disabled={searchMatches.length === 0}
@@ -2939,8 +2940,8 @@ export function HappyThread(props: {
                                 className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-sm leading-none text-[var(--app-fg)] hover:bg-[var(--app-secondary-bg)] disabled:cursor-default disabled:opacity-35"
                             >
                                 <span aria-hidden="true">↑</span>
-                            </button>
-                            <button
+                            </ControlButton>
+                            <ControlButton
                                 type="button"
                                 aria-label={t('misc.nextSearchMatch')}
                                 disabled={searchMatches.length === 0}
@@ -2948,15 +2949,15 @@ export function HappyThread(props: {
                                 className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-sm leading-none text-[var(--app-fg)] hover:bg-[var(--app-secondary-bg)] disabled:cursor-default disabled:opacity-35"
                             >
                                 <span aria-hidden="true">↓</span>
-                            </button>
-                            <button
+                            </ControlButton>
+                            <ControlButton
                                 type="button"
                                 aria-label={t('misc.closeSearch')}
                                 onClick={dismissSearchTarget}
                                 className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--app-hint)] hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
                             >
                                 <CloseIcon className="h-3.5 w-3.5" />
-                            </button>
+                            </ControlButton>
                         </div>
                     </div>
                 ) : null}
@@ -3043,7 +3044,7 @@ export function HappyThread(props: {
                 ) : null}
                 {props.outlineOpen ? (
                     <>
-                        <button
+                        <ControlButton
                             type="button"
                             className="absolute inset-0 z-20 bg-black/20"
                             aria-label={t('session.outline.close')}

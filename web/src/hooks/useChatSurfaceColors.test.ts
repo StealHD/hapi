@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
+import { applyThemeColors } from './useThemeColors'
 import {
     getChatSurfaceColorPickerValue,
     getToolGroupBackgroundPreference,
@@ -13,8 +14,8 @@ describe('useChatSurfaceColors', () => {
     beforeEach(() => {
         localStorage.clear()
         document.documentElement.removeAttribute('data-theme')
-        document.documentElement.style.removeProperty('--app-tool-group-bg')
-        document.documentElement.style.removeProperty('--app-chat-user-surface-bg')
+        document.documentElement.removeAttribute('data-color-theme')
+        document.documentElement.removeAttribute('style')
     })
 
     afterEach(() => {
@@ -77,8 +78,29 @@ describe('useChatSurfaceColors', () => {
     })
 
     it('returns a valid picker value for default, preset, and custom preferences', () => {
-        expect(getChatSurfaceColorPickerValue('default')).toBe('#f2f4f6')
+        expect(getChatSurfaceColorPickerValue('default')).toBe('#f3f3f5')
+        expect(getChatSurfaceColorPickerValue('default', 'tool-group')).toBe('#ffffff')
+        document.documentElement.setAttribute('data-theme', 'dark')
+        expect(getChatSurfaceColorPickerValue('default', 'user-message')).toBe('#131416')
+        expect(getChatSurfaceColorPickerValue('default', 'tool-group')).toBe('#0d0e10')
         expect(getChatSurfaceColorPickerValue('preset:soft-blue')).toBe('#7db7ff')
         expect(getChatSurfaceColorPickerValue('custom:#88cc44')).toBe('#88cc44')
+    })
+
+    it('remixes chat tints when a preset changes within the same appearance', async () => {
+        localStorage.setItem('hapi-tool-group-bg', 'preset:soft-blue')
+        localStorage.setItem('hapi-user-message-bg', 'custom:#88cc44')
+        initializeChatSurfaceColors()
+        const style = document.documentElement.style
+        const tool = style.getPropertyValue('--app-tool-group-bg')
+        const message = style.getPropertyValue('--app-chat-user-surface-bg')
+
+        localStorage.setItem('hapi-color-theme', 'nord')
+        applyThemeColors()
+        await Promise.resolve()
+
+        expect(getChatSurfaceColorPickerValue('default', 'tool-group')).toBe(style.getPropertyValue('--app-tool-card-bg'))
+        expect(style.getPropertyValue('--app-tool-group-bg')).not.toBe(tool)
+        expect(style.getPropertyValue('--app-chat-user-surface-bg')).not.toBe(message)
     })
 })

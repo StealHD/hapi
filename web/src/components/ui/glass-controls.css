@@ -1,0 +1,55 @@
+@import './glass-material.css';
+
+:root {
+    --glass-rim: color-mix(in srgb, var(--app-fg) 12%, transparent);
+    --glass-shine: rgb(255 255 255 / 70%);
+    --glass-fill: var(--app-secondary-bg);
+    --glass-track: color-mix(in srgb, var(--app-fg) 5%, transparent);
+    --glass-highlight: var(--app-dialog-bg);
+    --glass-panel-fill: var(--app-dialog-bg);
+    --glass-shadow: 0 8px 28px rgb(0 0 0 / 9%), 0 1px 3px rgb(0 0 0 / 5%);
+}
+
+:is([data-theme="dark"], [data-theme="oled"]) {
+    --glass-rim: color-mix(in srgb, var(--app-fg) 14%, transparent);
+    --glass-shine: rgb(255 255 255 / 16%);
+    --glass-track: color-mix(in srgb, var(--app-fg) 8%, transparent);
+    --glass-highlight: color-mix(in srgb, var(--app-fg) 21%, var(--app-secondary-bg));
+    --glass-shadow: 0 10px 32px rgb(0 0 0 / 24%);
+}
+
+@layer components {
+    /* Ordinary actions sit directly on their surface. The surface owns the
+       material, so a toolbar or a row of actions gets one edge and shadow. */
+    :where([data-glass-control="button"], [data-glass-control="link"]):focus-visible,
+    :where([data-glass-control="field"]):focus-visible {
+        outline: 2px solid var(--app-accent);
+        outline-offset: -2px;
+    }
+
+    :where([data-glass-control="field"]):not([type="hidden"], [type="file"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [data-glass-flat]) {
+        border-radius: 14px;
+        background-color: var(--glass-fill);
+    }
+
+    :where(input[type="checkbox"], input[type="radio"], input[type="range"])[data-glass-control="field"] {
+        accent-color: var(--app-accent);
+    }
+
+    :where(.glass-panel, [role="menu"], [data-radix-popper-content-wrapper] > [data-state]) {
+        border-radius: 20px;
+        background-color: var(--glass-panel-fill);
+        box-shadow: var(--glass-shadow);
+    }
+
+    .glass-row {
+        border-radius: 13px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :where([data-glass-control], .glass-panel) {
+        animation: none;
+        transition: none;
+    }
+}

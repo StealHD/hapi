@@ -1,3 +1,6 @@
+import { ControlButton, ControlTextarea } from '@/components/ui/glass-controls'
+import { GlassTabs } from '@/components/liquid-glass/glass-tabs'
+import '@/components/ui/glass-segments.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useNavigate, useParams } from '@tanstack/react-router'
@@ -242,7 +245,7 @@ function QuickKeyButton(props: {
     })
 
     return (
-        <button
+        <ControlButton
             type="button"
             {...longPressHandlers}
             disabled={disabled}
@@ -254,7 +257,7 @@ function QuickKeyButton(props: {
             title={popupDescription ? `${input.description} (long press: ${popupDescription})` : input.description}
         >
             {input.label}
-        </button>
+        </ControlButton>
     )
 }
 
@@ -618,13 +621,13 @@ export default function TerminalPage() {
         <div className="flex h-full min-h-0 flex-col">
             <div className="bg-[var(--app-bg)] pt-[var(--route-safe-area-top,env(safe-area-inset-top))]">
                 <div className="mx-auto w-full max-w-content flex items-center gap-2 p-3 border-b border-[var(--app-border)]">
-                    <button
+                    <ControlButton
                         type="button"
                         onClick={goBack}
-                        className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
+                        className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
                     >
                         <BackIcon />
-                    </button>
+                    </ControlButton>
                     <div className="min-w-0 flex-1">
                         <div className="truncate font-semibold">Terminal</div>
                         <div className="truncate text-xs text-[var(--app-hint)]">{subtitle}</div>
@@ -644,14 +647,14 @@ export default function TerminalPage() {
                     <div className="flex items-center gap-2 rounded-md border border-[var(--app-badge-error-border)] bg-[var(--app-badge-error-bg)] p-3 text-xs text-[var(--app-badge-error-text)]">
                         <span className="min-w-0 flex-1">{errorMessage}</span>
                         {session.active && terminalSupported ? (
-                            <button
+                            <ControlButton
                                 type="button"
                                 onClick={handleRetry}
                                 className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-current px-2 font-medium transition-opacity hover:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
                             >
                                 <RetryIcon />
                                 {t('terminal.retry')}
-                            </button>
+                            </ControlButton>
                         ) : null}
                     </div>
                 </div>
@@ -659,7 +662,7 @@ export default function TerminalPage() {
 
             {exitInfo ? (
                 <div className="mx-auto w-full max-w-content px-3 pt-3">
-                    <div className="rounded-md border border-[var(--app-border)] bg-[var(--app-subtle-bg)] p-3 text-xs text-[var(--app-hint)]">
+                    <div className="rounded-md border border-[var(--app-divider)] bg-[var(--app-subtle-bg)] p-3 text-xs text-[var(--app-hint)]">
                         Terminal exited
                         {exitInfo.code !== null ? ` with code ${exitInfo.code}` : ''}
                         {exitInfo.signal ? ` (${exitInfo.signal})` : ''}.
@@ -688,7 +691,7 @@ export default function TerminalPage() {
                 <div className="mx-auto w-full max-w-content px-3">
                     {compactControls ? (
                         <div className="flex flex-col gap-2 py-2">
-                            <button
+                            <ControlButton
                                 type="button"
                                 onClick={handleSendToAgent}
                                 disabled={!terminalSupported}
@@ -703,35 +706,22 @@ export default function TerminalPage() {
                                 {hasSelection
                                     ? t('terminal.toAgent.selection')
                                     : t('terminal.toAgent.buffer')}
-                            </button>
-                            <div
-                                className="grid grid-cols-2 rounded-md bg-[var(--app-secondary-bg)] p-0.5"
-                                role="group"
+                            </ControlButton>
+                            <GlassTabs
                                 aria-label={t('terminal.inputMode.label')}
-                            >
-                                {(['command', 'direct'] as const).map((mode) => {
-                                    const active = inputMode === mode
-                                    return (
-                                        <button
-                                            key={mode}
-                                            type="button"
-                                            onClick={() => handleInputModeChange(mode)}
-                                            aria-pressed={active}
-                                            className={`h-8 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)] ${
-                                                active
-                                                    ? 'bg-[var(--app-bg)] text-[var(--app-fg)] shadow-sm'
-                                                    : 'text-[var(--app-hint)] hover:text-[var(--app-fg)]'
-                                            }`}
-                                        >
-                                            {t(`terminal.inputMode.${mode}`)}
-                                        </button>
-                                    )
-                                })}
-                            </div>
+                                value={inputMode}
+                                options={(['command', 'direct'] as const).map(value => ({
+                                    value,
+                                    label: t(`terminal.inputMode.${value}`)
+                                }))}
+                                onValueChange={handleInputModeChange}
+                                className="app-glass-segments"
+                                highlightClassName="app-glass-selection"
+                            />
 
                             {inputMode === 'command' ? (
                                 <div className="flex items-end gap-2">
-                                    <textarea
+                                    <ControlTextarea
                                         ref={commandInputRef}
                                         value={commandDraft}
                                         onChange={(event) => setCommandDraft(event.target.value)}
@@ -746,7 +736,7 @@ export default function TerminalPage() {
                                         disabled={quickInputDisabled}
                                         className="h-10 min-w-0 flex-1 resize-none rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2 text-sm leading-5 text-[var(--app-fg)] outline-none placeholder:text-[var(--app-hint)] focus:border-[var(--app-link)] focus:ring-1 focus:ring-[var(--app-link)] disabled:cursor-not-allowed disabled:opacity-50"
                                     />
-                                    <button
+                                    <ControlButton
                                         type="button"
                                         onClick={handleCommandSubmit}
                                         disabled={commandSubmitDisabled}
@@ -755,7 +745,7 @@ export default function TerminalPage() {
                                         className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[var(--app-button)] text-[var(--app-button-text)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)] disabled:cursor-not-allowed disabled:opacity-40"
                                     >
                                         <SendIcon />
-                                    </button>
+                                    </ControlButton>
                                 </div>
                             ) : null}
 
@@ -767,7 +757,7 @@ export default function TerminalPage() {
                                         aria-label={t('terminal.command.shortcuts')}
                                     >
                                         {BASIC_COMMANDS.map((item) => (
-                                            <button
+                                            <ControlButton
                                                 key={item.label}
                                                 type="button"
                                                 onClick={() => handleCommandTemplate(item.command)}
@@ -775,7 +765,7 @@ export default function TerminalPage() {
                                                 className="h-9 min-w-0 overflow-hidden rounded-md border border-[var(--app-border)] bg-[var(--app-secondary-bg)] px-1 text-[11px] font-medium text-[var(--app-fg)] transition-colors hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-button)] disabled:cursor-not-allowed disabled:opacity-50"
                                             >
                                                 <span className="block truncate font-mono">{item.label}</span>
-                                            </button>
+                                            </ControlButton>
                                         ))}
                                     </div>
                                     <div
@@ -797,38 +787,24 @@ export default function TerminalPage() {
                                 </>
                             ) : (
                                 <>
-                                    <div
-                                        className="grid grid-cols-4 rounded-md bg-[var(--app-secondary-bg)] p-0.5"
-                                        role="group"
+                                    <GlassTabs
                                         aria-label={t('terminal.direct.pages')}
-                                    >
-                                        {DIRECT_KEY_PAGE_IDS.map((page) => {
-                                            const active = directKeyPage === page
-                                            return (
-                                                <button
-                                                    key={page}
-                                                    type="button"
-                                                    onClick={() => setDirectKeyPage(page)}
-                                                    aria-pressed={active}
-                                                    className={`h-8 min-w-0 rounded-md px-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)] ${
-                                                        active
-                                                            ? 'bg-[var(--app-bg)] text-[var(--app-fg)] shadow-sm'
-                                                            : 'text-[var(--app-hint)] hover:text-[var(--app-fg)]'
-                                                    }`}
-                                                >
-                                                    <span className="block truncate">
-                                                        {t(`terminal.direct.page.${page}`)}
-                                                    </span>
-                                                </button>
-                                            )
-                                        })}
-                                    </div>
+                                        value={directKeyPage}
+                                        options={DIRECT_KEY_PAGE_IDS.map(value => ({
+                                            value,
+                                            label: t(`terminal.direct.page.${value}`)
+                                        }))}
+                                        onValueChange={setDirectKeyPage}
+                                        size="sm"
+                                        className="app-glass-segments"
+                                        highlightClassName="app-glass-selection"
+                                    />
                                     <div
                                         className="grid grid-cols-4 gap-1.5 pb-0.5"
                                         data-testid="compact-terminal-quick-keys"
                                     >
                                         {directKeyPage === 'control' ? (
-                                            <button
+                                            <ControlButton
                                                 type="button"
                                                 onClick={() => {
                                                     void handlePasteAction()
@@ -837,7 +813,7 @@ export default function TerminalPage() {
                                                 className="h-9 min-w-0 rounded-md border border-[var(--app-border)] bg-[var(--app-secondary-bg)] px-1.5 text-xs font-medium text-[var(--app-fg)] transition-colors hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-button)] disabled:cursor-not-allowed disabled:opacity-50"
                                             >
                                                 {t('button.paste')}
-                                            </button>
+                                            </ControlButton>
                                         ) : null}
                                         {COMPACT_DIRECT_INPUTS[directKeyPage].map((input) => {
                                             const modifier = input.modifier
@@ -862,7 +838,7 @@ export default function TerminalPage() {
                     ) : (
                         <div className="flex flex-col gap-2 py-2">
                             <div className="grid grid-cols-2 gap-2">
-                                <button
+                                <ControlButton
                                     type="button"
                                     onClick={() => {
                                         void handlePasteAction()
@@ -871,8 +847,8 @@ export default function TerminalPage() {
                                     className="w-full rounded-md border border-[var(--app-border)] bg-[var(--app-secondary-bg)] px-3 py-2 text-sm font-medium text-[var(--app-fg)] transition-colors hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-button)] disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     {t('button.paste')}
-                                </button>
-                                <button
+                                </ControlButton>
+                                <ControlButton
                                     type="button"
                                     onClick={handleSendToAgent}
                                     disabled={!terminalSupported}
@@ -887,7 +863,7 @@ export default function TerminalPage() {
                                     {hasSelection
                                         ? t('terminal.toAgent.selection')
                                         : t('terminal.toAgent.buffer')}
-                                </button>
+                                </ControlButton>
                             </div>
                             <QuickKeyRows
                                 ctrlActive={ctrlActive}
@@ -917,7 +893,7 @@ export default function TerminalPage() {
                             {t('terminal.paste.fallbackDescription')}
                         </DialogDescription>
                     </DialogHeader>
-                    <textarea
+                    <ControlTextarea
                         value={manualPasteText}
                         onChange={(event) => setManualPasteText(event.target.value)}
                         placeholder={t('terminal.paste.placeholder')}

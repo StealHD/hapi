@@ -8,6 +8,9 @@ test.setTimeout(60_000)
 const fixture = '/e2e-fixtures/directory-input-fixture.html'
 const windowsPath = 'C:\\Users\\Example\\Downloads\\Agent\\Hapi\\worktrees\\directory-scroll-project'
 const posixPath = '/home/example/projects/hapi/worktrees/mobile-directory-scroll-project'
+// Home/End can scroll the page on macOS. Use the platform's line-editing keys.
+const lineStart = process.platform === 'darwin' ? 'Meta+ArrowLeft' : 'Home'
+const lineEnd = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End'
 
 async function atEnd(input: Locator) {
     await expect.poll(() => input.evaluate((el: HTMLInputElement) => (
@@ -45,6 +48,32 @@ test('initial long paths show the tail without focusing or changing the value', 
     }
 })
 
+for (const manual of [false, true]) {
+    test(`late font loading preserves the ${manual ? 'manually inspected offset' : 'initial path tail'}`, async ({ page }) => {
+        let releaseFont!: () => void
+        const delayed = new Promise<void>(resolve => { releaseFont = resolve })
+        await page.route('**/fonts/geist-latin-*.woff2', async route => {
+            await delayed
+            await route.continue()
+        })
+        const input = page.getByRole('textbox')
+        try {
+            await page.goto(fixture, { waitUntil: 'domcontentloaded' })
+            await expect(input).toHaveValue(windowsPath)
+            await atEnd(input)
+            expect(await page.evaluate(() => document.fonts.status)).toBe('loading')
+            if (manual) await input.evaluate(el => { el.scrollLeft = 30 })
+        } finally {
+            releaseFont()
+        }
+        await page.evaluate(async () => { await document.fonts.ready })
+        expect(await page.evaluate(() => document.fonts.check('14px Geist'))).toBe(true)
+        if (manual) expect(await input.evaluate(el => el.scrollLeft)).toBe(30)
+        else await atEnd(input)
+        await expect(input).not.toBeFocused()
+    })
+}
+
 test('manual inspection survives rerenders and taps still enter normal editing', async ({ page }) => {
     await page.goto(fixture)
     const input = page.getByRole('textbox')
@@ -53,7 +82,7 @@ test('manual inspection survives rerenders and taps still enter normal editing',
     expect(await input.evaluate(el => el.scrollLeft)).toBe(30)
     await input.tap()
     await expect(input).toBeFocused()
-    await input.press('Home')
+    await input.press(lineStart)
     await input.press('ArrowRight')
     await input.press('ArrowRight')
     await input.press('Shift+ArrowRight')
@@ -71,7 +100,7 @@ test('leaving the editor reveals the tail and keeps subsequent manual inspection
     await page.goto(fixture)
     const input = page.getByRole('textbox')
     await input.tap()
-    await input.press('End')
+    await input.press(lineEnd)
     // Reproduce the reset observed on Via/WebView after focus is lost.
     await input.evaluate(el => el.addEventListener('blur', () => { el.scrollLeft = 0 }, { once: true }))
     await page.getByText('HAPI · New Session · Directory fixture', { exact: true }).click()
@@ -82,7 +111,7 @@ test('leaving the editor reveals the tail and keeps subsequent manual inspection
     await page.getByRole('button', { name: /Unrelated update/ }).click()
     expect(await input.evaluate(el => el.scrollLeft)).toBe(35)
     await input.tap()
-    await input.press('Home')
+    await input.press(lineStart)
     await input.pressSequentially('edited-')
     await expect(input).toHaveValue('edited-' + windowsPath)
     expect(await input.evaluate((el: HTMLInputElement) => el.selectionStart)).toBe(7)

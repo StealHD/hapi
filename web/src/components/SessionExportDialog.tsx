@@ -1,3 +1,4 @@
+import { ControlInput } from '@/components/ui/glass-controls'
 import { useEffect, useRef, useState } from 'react'
 import type { HapiSessionExportTooLarge, HapiSessionExportWarning } from '@hapi/protocol/sessionExport'
 import { ApiError, type ApiClient } from '@/api/client'
@@ -168,7 +169,7 @@ export function SessionExportDialog(props: SessionExportDialogProps) {
 
                 <div className="mt-4 space-y-2">
                     <label className="flex cursor-pointer items-center gap-3 rounded-md border border-[var(--app-border)] p-3">
-                        <input
+                        <ControlInput
                             type="radio"
                             name="session-export-format"
                             value="json"
@@ -182,7 +183,7 @@ export function SessionExportDialog(props: SessionExportDialogProps) {
                         </span>
                     </label>
                     <label className="flex cursor-pointer items-center gap-3 rounded-md border border-[var(--app-border)] p-3">
-                        <input
+                        <ControlInput
                             type="radio"
                             name="session-export-format"
                             value="markdown"

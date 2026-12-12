@@ -1,0 +1,214 @@
+/* The kit draws each button or toolbar as one clear lens. CSS supplies
+   the first paint and the fallback on devices without WebGL2. */
+.workspace-clear-button,
+.workspace-clear-group {
+    --tool-size: max(44px, 2.75rem);
+    --glass-tint: var(--app-dialog-bg);
+    flex: none;
+    padding: 0;
+    border-radius: 999px;
+    color: var(--app-fg);
+    background-color: color-mix(in srgb, var(--app-bg) 66%, transparent);
+    border: 0;
+    box-shadow: inset 0 1px 0 var(--glass-shine), inset 0 0 0 1px var(--glass-rim), 0 3px 10px rgb(0 0 0 / 12%);
+}
+
+.workspace-clear-button,
+.workspace-clear-group > button {
+    width: var(--tool-size);
+    height: var(--tool-size);
+    padding: 0;
+    border-radius: 999px;
+}
+
+.workspace-clear-group > button {
+    color: inherit;
+}
+
+.workspace-clear-button:focus-visible,
+.workspace-clear-group > button:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: -2px;
+}
+
+.workspace-clear-group > button:is([aria-expanded="true"], [aria-pressed="true"], [data-view-active]) {
+    color: var(--app-accent);
+    background-color: var(--app-selection-tint);
+    box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--app-bg) 50%, transparent);
+}
+
+.chat-header :is(.workspace-clear-button, .workspace-clear-group) {
+    margin-inline: 3px;
+}
+
+.workspace-pwa-dock .workspace-page-bar > .workspace-clear-button:first-child {
+    margin-inline: 5px 6px;
+}
+
+.workspace-clear-button svg, .workspace-clear-group > button svg {
+    width: 20px;
+    height: 20px;
+}
+
+.activity-view-toggle.workspace-clear-button {
+    color: var(--app-icon-fg);
+}
+
+.activity-view-toggle.workspace-clear-button[aria-pressed="true"] {
+    color: var(--app-accent);
+}
+
+/* Keep the glyph readable when a time or status label passes under the lens. */
+.activity-view-toggle svg,
+.settings-page-header .workspace-clear-button svg {
+    filter: drop-shadow(0 0 1px var(--app-bg));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .activity-view-toggle svg {
+        transition: transform 260ms cubic-bezier(.2, 1.6, .4, 1);
+    }
+    .activity-view-toggle[aria-pressed="true"] svg {
+        transform: scale(1.1);
+    }
+}
+
+.project-search-sticky {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    margin: -8px -4px -4px;
+    padding: 8px 4px 4px;
+    background: linear-gradient(var(--app-bg), color-mix(in srgb, var(--app-bg) 68%, transparent) 58%, transparent);
+}
+
+.project-search-field.glass-capsule {
+    display: flex;
+    align-items: center;
+    padding-inline: 14px;
+    gap: 9px;
+    color: var(--app-hint);
+    --material-alpha: 90%;
+}
+
+.project-search-field:focus-within {
+    outline: 2px solid color-mix(in srgb, var(--app-accent) 64%, transparent);
+    outline-offset: 1px;
+    color: var(--app-link);
+}
+
+.project-search-field input:focus-visible {
+    outline: 0;
+}
+
+.workspace-page-content:has(.project-search-field) {
+    scroll-padding-top: calc(1rem + 2.75rem);
+}
+
+/* The menu and its rows share one translucent background. */
+.session-action-surface.glass-surface {
+    min-width: min(14rem, calc(100vw - 16px));
+    color: var(--app-fg);
+    --material-alpha: 87%;
+    overscroll-behavior: contain;
+}
+
+.session-action-surface [role="menu"] {
+    background: none;
+    box-shadow: none;
+    border-radius: 0;
+}
+
+.session-action-surface :is([role="menuitem"], [role="menuitemcheckbox"]) {
+    min-height: 44px;
+    font-size: .9375rem;
+    line-height: 1.35;
+    border-radius: 15px;
+    overflow-wrap: anywhere;
+}
+
+.session-action-surface :is([role="menuitem"], [role="menuitemcheckbox"]) > svg {
+    flex: none;
+}
+
+.session-action-surface [aria-checked="true"] {
+    color: var(--app-link);
+    background-color: var(--app-selection-tint);
+}
+
+.session-action-surface [aria-checked="true"] > svg {
+    color: inherit;
+}
+
+.session-action-surface .chat-view-option:has(+ :not(.chat-view-option)),
+.session-action-surface :not(.session-action-danger):has(+ .session-action-danger) {
+    margin-bottom: 9px;
+    position: relative;
+}
+
+.session-action-surface .chat-view-option:has(+ :not(.chat-view-option))::after,
+.session-action-surface :not(.session-action-danger):has(+ .session-action-danger)::after {
+    content: "";
+    position: absolute;
+    inset: auto 12px -5px;
+    pointer-events: none;
+    height: 1px;
+    background-color: var(--glass-rim);
+}
+
+.session-action-surface .session-action-danger,
+.session-action-surface .session-action-danger > svg {
+    color: var(--app-badge-error-text);
+}
+
+/* Extend the scrollport by the height of the action row. Equal padding
+   keeps row positions, scroll offsets and bottom clearance unchanged. */
+:is(.session-list-pwa, .session-list-pwa-background, .workspace-pwa-dock) {
+    --workspace-glass-height: calc(var(--workspace-header-control-size) + 8px);
+}
+
+:is(.session-list-pwa, .session-list-pwa-background) .session-list-heading + .session-list-scrollbar-offset:empty + .session-list-viewport > .app-scroll-y,
+.workspace-pwa-dock .settings-page-header + .workspace-page-content main.app-scroll-y {
+    margin-block-start: calc(-1 * var(--workspace-glass-height));
+    padding-block-start: var(--workspace-glass-height);
+    scroll-padding-block-start: var(--workspace-glass-height);
+}
+
+:is(.session-list-pwa, .session-list-pwa-background) .session-list-heading,
+.workspace-pwa-dock .settings-page-header {
+    position: relative;
+    z-index: 2;
+    background-color: var(--app-bg);
+}
+
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    :is(.session-list-pwa, .session-list-pwa-background) .session-list-heading,
+    .workspace-pwa-dock .settings-page-header {
+        background: linear-gradient(to bottom, var(--app-bg), color-mix(in srgb, var(--app-bg) 81%, transparent) 68%, color-mix(in srgb, var(--app-bg) 69%, transparent));
+        -webkit-backdrop-filter: blur(20px) saturate(145%);
+        backdrop-filter: blur(20px) saturate(145%);
+    }
+}
+
+/* Some WebKit compositors accept filter syntax yet skip the blur above a
+   scrolling layer. Keep overlapping text legible in that case. */
+@supports (-webkit-backdrop-filter: blur(1px)) {
+    :is(.session-list-pwa, .session-list-pwa-background) .session-list-heading,
+    .workspace-pwa-dock .settings-page-header {
+        background: linear-gradient(var(--app-bg), color-mix(in srgb, var(--app-bg) 96%, transparent) 90%, color-mix(in srgb, var(--app-bg) 88%, transparent));
+    }
+
+    .session-action-surface.glass-surface,
+    .project-search-field.glass-capsule {
+        --material-alpha: 97%;
+    }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    :is(.session-list-pwa, .session-list-pwa-background) .session-list-heading,
+    .workspace-pwa-dock .settings-page-header {
+        background: var(--app-bg);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+}

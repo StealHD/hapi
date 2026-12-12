@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import type { MessageStatus } from '@/types/api'
 
 function ErrorIcon() {
@@ -58,13 +59,13 @@ export function MessageStatusIndicator(props: {
                 <ErrorIcon />
             </span>
             {props.onRetry ? (
-                <button
+                <ControlButton
                     type="button"
                     onClick={props.onRetry}
                     className="text-xs text-blue-500 hover:underline"
                 >
                     Retry
-                </button>
+                </ControlButton>
             ) : null}
         </span>
     )

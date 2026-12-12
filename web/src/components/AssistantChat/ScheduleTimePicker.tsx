@@ -1,3 +1,6 @@
+import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
+import { GlassTabs } from '@/components/liquid-glass/glass-tabs'
+import '@/components/ui/glass-segments.css'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from '@/lib/use-translation'
 
@@ -292,8 +295,8 @@ export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSche
             }
             className={
                 isMobilePanel
-                    ? `z-50 box-border max-h-[min(85dvh,calc(var(--app-viewport-height,100dvh)-24px))] ${isContentConstrained ? 'overflow-y-auto' : 'overflow-y-visible'} rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)] shadow-lg fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+12px)] sm:left-1/2 sm:right-auto sm:w-80 sm:-translate-x-1/2`
-                    : `z-50 box-border w-80 max-w-[calc(100vw-16px)] ${isContentConstrained ? 'overflow-y-auto' : 'overflow-y-visible'} rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)] shadow-lg`
+                    ? `glass-panel z-[72] box-border max-h-[min(85dvh,calc(var(--app-viewport-height,100dvh)-24px))] ${isContentConstrained ? 'overflow-y-auto' : 'overflow-y-visible'} rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)] shadow-lg fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+12px)] sm:left-1/2 sm:right-auto sm:w-80 sm:-translate-x-1/2`
+                    : `glass-panel z-[72] box-border w-80 max-w-[calc(100vw-16px)] ${isContentConstrained ? 'overflow-y-auto' : 'overflow-y-visible'} rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)] shadow-lg`
             }
             onPointerDown={(e) => e.stopPropagation()}
         >
@@ -304,30 +307,19 @@ export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSche
                 </p>
             </div>
 
-            {/* Tab buttons */}
-            <div className="flex px-3 gap-1 mb-2">
-                <button
-                    type="button"
-                    onClick={() => setTab('relative')}
-                    className={`flex-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
-                        tab === 'relative'
-                            ? 'bg-[var(--app-secondary-bg)] text-[var(--app-fg)]'
-                            : 'text-[var(--app-hint)] hover:text-[var(--app-fg)]'
-                    }`}
-                >
-                    {t('composer.scheduleRelativeTab')}
-                </button>
-                <button
-                    type="button"
-                    onClick={() => setTab('specific')}
-                    className={`flex-1 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
-                        tab === 'specific'
-                            ? 'bg-[var(--app-secondary-bg)] text-[var(--app-fg)]'
-                            : 'text-[var(--app-hint)] hover:text-[var(--app-fg)]'
-                    }`}
-                >
-                    {t('composer.scheduleSpecificTab')}
-                </button>
+            <div className="mb-2 px-3">
+                <GlassTabs
+                    aria-label={t('composer.scheduleSend')}
+                    value={tab}
+                    options={[
+                        { value: 'relative', label: t('composer.scheduleRelativeTab') },
+                        { value: 'specific', label: t('composer.scheduleSpecificTab') }
+                    ]}
+                    onValueChange={setTab}
+                    size="md"
+                    className="app-glass-segments"
+                    highlightClassName="app-glass-selection"
+                />
             </div>
 
             {/* Tab content */}
@@ -337,7 +329,7 @@ export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSche
                         {PRESETS.map((preset) => {
                             const isSelected = pendingSchedule?.type === 'preset' && pendingSchedule.preset === preset
                             return (
-                                <button
+                                <ControlButton
                                     key={preset}
                                     type="button"
                                     onClick={() => handlePresetClick(preset)}
@@ -348,13 +340,13 @@ export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSche
                                     }`}
                                 >
                                     {preset}
-                                </button>
+                                </ControlButton>
                             )
                         })}
                     </div>
                 ) : (
                     <div className="flex flex-col gap-2">
-                        <input
+                        <ControlInput
                             type="datetime-local"
                             value={specificValue}
                             min={minDatetimeLocal}
@@ -370,14 +362,14 @@ export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSche
                                 {t('composer.scheduleSpecificHint')}
                             </p>
                         )}
-                        <button
+                        <ControlButton
                             type="button"
                             disabled={!specificValue}
                             onClick={handleSpecificSubmit}
                             className="w-full rounded-lg bg-blue-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                             {t('composer.scheduleSend')}
-                        </button>
+                        </ControlButton>
                     </div>
                 )}
             </div>

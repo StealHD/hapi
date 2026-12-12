@@ -40,12 +40,22 @@ function readAppVersion(): string {
 }
 
 function getVendorChunkName(id: string): string | undefined {
+    // Keep the glass renderer and DOM sampler in the offline cache as a separate asset.
+    if (id.endsWith('/liquid-glass/engine.ts') || id.endsWith('/liquid-glass/dom-snapshot.ts')) {
+        return 'liquid-glass-renderer'
+    }
+
     if (!id.includes('/node_modules/')) {
         return undefined
     }
 
     const grammar = id.match(/\/node_modules\/@shikijs\/(?:langs|themes)\/dist\/([^/]+)\.mjs$/)
     if (grammar) return `shiki-${grammar[1]}`
+
+    // Both entry and math renderer stay below the PWA precache size limit.
+    if (id.includes('/node_modules/katex/')) {
+        return 'vendor-katex'
+    }
 
     if (id.includes('/node_modules/@xterm/')) {
         return 'vendor-terminal'
@@ -128,7 +138,7 @@ export default defineConfig({
                 // optional for installability.
                 theme_color: undefined,
                 // Splash background stays light; only the status bar needed to become adaptive.
-                background_color: '#ffffff',
+                background_color: '#fbfbfc',
                 display: 'standalone',
                 orientation: 'portrait',
                 scope: base,
@@ -231,7 +241,9 @@ export default defineConfig({
                 // installations instead of surviving worker updates forever.
                 dontCacheBustURLsMatching: /^assets\/(?!fonts\/)/,
                 // Optional syntax grammars are cached after use, not during PWA installation.
-                globIgnores: ['**/shiki-*.js'],
+                // The build replaces 404.html with the finished index.html after Vite
+                // runs. Caching its earlier redirect stub pins the wrong revision.
+                globIgnores: ['**/shiki-*.js', '**/404.html'],
                 // The SPA entry contains the complete multi-agent control surface.
                 // Keep it available offline after adding Pi history import instead
                 // of silently dropping the entry chunk from the PWA precache.

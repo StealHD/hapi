@@ -1,13 +1,15 @@
 import * as React from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
+import { CloseIcon } from '@/components/icons'
+import { ControlButton } from './glass-controls'
 import { cn } from '@/lib/utils'
 
 const toastVariants = cva(
-    'pointer-events-auto w-full max-w-sm rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] text-[var(--app-fg)] shadow-lg',
+    'pointer-events-auto w-full max-w-sm glass-panel glass-surface rounded-2xl',
     {
         variants: {
             variant: {
-                default: 'border-[var(--app-border)] bg-[var(--app-bg)]'
+                default: 'text-[var(--app-fg)]'
             }
         },
         defaultVariants: {
@@ -42,23 +44,23 @@ export function Toast({ title, body, onClose, action, className, variant, ...pro
                     <div className="mt-1 text-xs text-[var(--app-hint)]">{body}</div>
                 </div>
                 {action ? (
-                    <button
+                    <ControlButton
                         type="button"
                         className="shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-[var(--app-link)] hover:bg-[var(--app-subtle-bg)]"
                         onClick={handleAction}
                     >
                         {action.label}
-                    </button>
+                    </ControlButton>
                 ) : null}
                 {onClose ? (
-                    <button
+                    <ControlButton
                         type="button"
-                        className="text-xs text-[var(--app-hint)] hover:text-[var(--app-fg)]"
+                        className="flex size-8 shrink-0 items-center justify-center rounded-full text-[var(--app-hint)] hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)]"
                         onClick={handleClose}
                         aria-label="Dismiss"
                     >
-                        x
-                    </button>
+                        <CloseIcon className="size-3.5" />
+                    </ControlButton>
                 ) : null}
             </div>
         </div>

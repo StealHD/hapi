@@ -3,12 +3,7 @@ import { useEffect, useState } from 'react'
 const NARROW_VIEWPORT_QUERY = '(max-width: 640px)'
 const PHONE_LAYOUT_QUERY = '(max-width: 919px)'
 
-/**
- * True when the viewport is narrow enough that the composer should collapse
- * value buttons (model / effort) into the settings sheet. SSR-safe: reports
- * the real match on first render on the client so a narrow first paint never
- * flashes controls the layout will hide.
- */
+/** Match the compact attachment picker and overflow menu on first render. */
 export function useNarrowViewport(): boolean {
     return useViewportMatch(NARROW_VIEWPORT_QUERY)
 }

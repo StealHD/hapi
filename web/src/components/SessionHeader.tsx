@@ -1,3 +1,7 @@
+import { GlassButton } from './liquid-glass/glass-button'
+import { GlassButtonGroup, GlassButtonGroupItem } from './liquid-glass/glass-button-group'
+import { ControlButton } from '@/components/ui/glass-controls'
+import './chat-chrome.css'
 import { isLiveLifecycleState } from '@hapi/protocol/sessionLifecycle'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { NativeAppPromoButton } from '@/components/NativeAppPromo'
@@ -41,6 +45,7 @@ import { useSessionHeaderMetadata } from '@/hooks/useSessionHeaderMetadata'
 import { formatSessionHeaderTimestamp } from '@/lib/sessionHeaderTimestamp'
 import { selectMobileSessionHeaderSecondary } from '@/lib/sessionHeaderMobileMetadata'
 import { useMinuteTick } from '@/hooks/useMinuteTick'
+import { useNarrowViewport } from '@/hooks/useNarrowViewport'
 
 /** Same preference order as session-list chips: display label → host → short id. */
 export function resolveSessionHeaderMachineLabel(
@@ -127,9 +132,9 @@ function ConciseViewIcon(props: { className?: string }) {
 }
 
 function headerToggleClass(active: boolean): string {
-    return `flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
+    return `chat-header-action flex items-center justify-center transition-colors ${
         active
-            ? 'bg-[var(--app-button)] text-[var(--app-button-text)] hover:opacity-90'
+            ? 'chat-header-action-active text-[var(--app-link)]'
             : 'text-[var(--app-hint)] hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]'
     }`
 }
@@ -252,6 +257,7 @@ export function SessionHeader(props: {
         fastMode: headerMetadata.fastMode && showFastBadge,
     })
     const showMobileMetadata = (headerMetadata.agent && agentLabel !== null) || mobileSecondary !== null
+    const narrow = useNarrowViewport()
 
     const [menuOpen, setMenuOpen] = useState(false)
     const [menuAnchorPoint, setMenuAnchorPoint] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
@@ -443,13 +449,15 @@ export function SessionHeader(props: {
 
     return (
         <>
-            <div className="bg-[var(--app-bg)] pt-[var(--route-safe-area-top,env(safe-area-inset-top))]">
-                <div className="mx-auto w-full max-w-content flex items-center gap-2 p-3">
+            <div className="chat-header bg-[var(--app-bg)] pt-[var(--route-safe-area-top,env(safe-area-inset-top))]">
+                <div className="mx-auto flex w-full max-w-content items-center gap-1 px-2 py-2 sm:gap-2 sm:px-3">
                     {/* Back button */}
-                    <button
+                    <GlassButton
                         type="button"
                         onClick={props.onBack}
-                        className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
+                        aria-label={t('common.back')}
+                        material="clear"
+                        className="chat-header-action workspace-clear-button"
                     >
                         <svg
                             xmlns="http://www.w3.org/2000/svg"
@@ -464,15 +472,15 @@ export function SessionHeader(props: {
                         >
                             <polyline points="15 18 9 12 15 6" />
                         </svg>
-                    </button>
+                    </GlassButton>
 
                     {/* Session info - two lines: title and path */}
                     <div className="min-w-0 flex-1">
-                        <div className="truncate font-semibold">
+                        <div className="truncate text-base font-semibold leading-tight" title={title}>
                             {title}
                         </div>
                         {showMobileMetadata ? (
-                            <div className="flex min-w-0 flex-nowrap items-center gap-2 overflow-hidden text-xs text-[var(--app-hint)] sm:hidden">
+                            <div className="mt-0.5 flex min-w-0 flex-nowrap items-center gap-2 overflow-hidden text-[0.8125rem] leading-tight text-[var(--app-hint)] sm:hidden">
                                 {headerMetadata.agent && agentLabel ? (
                                     <span className="inline-flex shrink-0 items-center gap-1">
                                         <AgentFlavorIcon flavor={session.metadata?.flavor} className="h-3.5 w-3.5 shrink-0 -translate-y-px" />
@@ -487,7 +495,7 @@ export function SessionHeader(props: {
                                 {mobileSecondary === 'updatedAt' && updatedAtLabel ? <span className="truncate">{headerMetadata.showLabels ? `${t('session.header.updatedAt')}: ` : ''}{updatedAtLabel}</span> : null}
                                 {mobileSecondary === 'createdAt' && createdAtLabel ? <span className="truncate">{headerMetadata.showLabels ? `${t('session.header.createdAt')}: ` : ''}{createdAtLabel}</span> : null}
                                 {mobileSecondary === 'worktree' && worktreeBranch ? <span className="truncate">{headerMetadata.showLabels ? `${t('session.item.worktree')}: ` : ''}{worktreeBranch}</span> : null}
-                                {mobileSecondary === 'fastMode' ? <span className="truncate text-[#34C759]">fast</span> : null}
+                                {mobileSecondary === 'fastMode' ? <span className="truncate text-[var(--app-icon-fg)]">fast</span> : null}
                             </div>
                         ) : null}
                         <div className="hidden flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[var(--app-hint)] sm:flex">
@@ -524,7 +532,7 @@ export function SessionHeader(props: {
                                 </span>
                             ) : null}
                             {headerMetadata.fastMode && showFastBadge ? (
-                                <span data-testid="session-header-fast" className="text-[#34C759]">
+                                <span data-testid="session-header-fast" className="text-[var(--app-icon-fg)]">
                                     fast
                                 </span>
                             ) : null}
@@ -536,73 +544,79 @@ export function SessionHeader(props: {
                         </div>
                     </div>
 
-                    {props.onToggleFiles ? (
-                        <button
-                            type="button"
-                            onClick={props.onToggleFiles}
-                            className={headerToggleClass(props.filesActive ?? false)}
-                            title={props.filesActive ? t('session.view.returnToChat') : t('session.title')}
-                            aria-label={props.filesActive ? t('session.view.returnToChat') : t('session.title')}
-                            aria-pressed={props.filesActive ?? false}
-                        >
-                            <FilesIcon />
-                        </button>
-                    ) : null}
-
-                    {props.onToggleConciseView ? (
-                        <button
-                            type="button"
-                            onClick={props.onToggleConciseView}
-                            className={headerToggleClass(props.conciseViewActive ?? false)}
-                            title={props.conciseViewActive ? t('session.conciseView.disable') : t('session.conciseView.enable')}
-                            aria-label={props.conciseViewActive ? t('session.conciseView.disable') : t('session.conciseView.enable')}
-                            aria-pressed={props.conciseViewActive ?? false}
-                        >
-                            <ConciseViewIcon />
-                        </button>
-                    ) : null}
-
-                    {props.onToggleOutline ? (
-                        <button
-                            type="button"
-                            onClick={props.onToggleOutline}
-                            className={headerToggleClass(props.outlineActive ?? false)}
-                            title={props.outlineActive ? t('session.outline.close') : t('session.outline.open')}
-                            aria-label={props.outlineActive ? t('session.outline.close') : t('session.outline.open')}
-                            aria-pressed={props.outlineActive ?? false}
-                        >
-                            <OutlineIcon />
-                        </button>
-                    ) : null}
-
-                    {props.onToggleTerminal ? (
-                        <button
-                            type="button"
-                            onClick={props.onToggleTerminal}
-                            className={headerToggleClass(props.terminalActive ?? false)}
-                            title="Terminal"
-                            aria-label="Terminal"
-                            aria-pressed={props.terminalActive ?? false}
-                        >
-                            <TerminalIcon />
-                        </button>
-                    ) : null}
-
                     <NativeAppPromoButton className="hidden split:block" />
+                    <GlassButtonGroup material="clear" aria-label={t('session.more')} className="workspace-clear-group chat-header-tools">
+                        {props.onToggleFiles ? (
+                            <GlassButtonGroupItem
+                                type="button"
+                                onClick={props.onToggleFiles}
+                                className={headerToggleClass(props.filesActive ?? false)}
+                                title={props.filesActive ? t('session.view.returnToChat') : t('session.title')}
+                                aria-label={props.filesActive ? t('session.view.returnToChat') : t('session.title')}
+                                aria-pressed={props.filesActive ?? false}
+                            >
+                                <FilesIcon />
+                            </GlassButtonGroupItem>
+                        ) : null}
 
-                    <button
-                        type="button"
-                        onClick={handleMenuToggle}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        ref={menuAnchorRef}
-                        aria-haspopup="menu"
-                        aria-expanded={menuOpen}
-                        aria-controls={menuOpen ? menuId : undefined}
-                        className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-fg)]"
-                        title={t('session.more')}
-                    >
-                        <MoreVerticalIcon />
-                    </button>
+                        {!narrow && props.onToggleConciseView ? (
+                            <GlassButtonGroupItem
+                                type="button"
+                                onClick={props.onToggleConciseView}
+                                className={headerToggleClass(props.conciseViewActive ?? false)}
+                                title={props.conciseViewActive ? t('session.conciseView.disable') : t('session.conciseView.enable')}
+                                aria-label={props.conciseViewActive ? t('session.conciseView.disable') : t('session.conciseView.enable')}
+                                aria-pressed={props.conciseViewActive ?? false}
+                            >
+                                <ConciseViewIcon />
+                            </GlassButtonGroupItem>
+                        ) : null}
+
+                        {!narrow && props.onToggleOutline ? (
+                            <GlassButtonGroupItem
+                                type="button"
+                                onClick={props.onToggleOutline}
+                                className={headerToggleClass(props.outlineActive ?? false)}
+                                title={props.outlineActive ? t('session.outline.close') : t('session.outline.open')}
+                                aria-label={props.outlineActive ? t('session.outline.close') : t('session.outline.open')}
+                                aria-pressed={props.outlineActive ?? false}
+                            >
+                                <OutlineIcon />
+                            </GlassButtonGroupItem>
+                        ) : null}
+
+                        {props.onToggleTerminal ? (
+                            <GlassButtonGroupItem
+                                type="button"
+                                onClick={props.onToggleTerminal}
+                                className={headerToggleClass(props.terminalActive ?? false)}
+                                title="Terminal"
+                                aria-label="Terminal"
+                                aria-pressed={props.terminalActive ?? false}
+                            >
+                                <TerminalIcon />
+                            </GlassButtonGroupItem>
+                        ) : null}
+
+                        <GlassButtonGroupItem asChild>
+                            <ControlButton
+                                type="button"
+                                onClick={handleMenuToggle}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                ref={menuAnchorRef}
+                                aria-haspopup="menu"
+                                aria-expanded={menuOpen}
+                                aria-controls={menuOpen ? menuId : undefined}
+                                data-glass-flat
+                                className="chat-header-action"
+                                aria-label={t('session.more')}
+                                title={t('session.more')}
+                                data-view-active={narrow && (props.conciseViewActive || props.outlineActive) || undefined}
+                            >
+                                <MoreVerticalIcon />
+                            </ControlButton>
+                        </GlassButtonGroupItem>
+                    </GlassButtonGroup>
                 </div>
             </div>
 
@@ -611,6 +625,33 @@ export function SessionHeader(props: {
                 onClose={() => setMenuOpen(false)}
                 sessionId={session.id}
                 sessionTitle={title}
+                headerActions={narrow && (
+                    <>
+                        {props.onToggleConciseView && (
+                            <ControlButton
+                                type="button"
+                                role="menuitemcheckbox"
+                                className="chat-view-option"
+                                aria-checked={Boolean(props.conciseViewActive)}
+                                onClick={() => { setMenuOpen(false); props.onToggleConciseView?.() }}
+                            >
+                                <ConciseViewIcon />
+                                {t('settings.chat.conciseView')}
+                            </ControlButton>
+                        )}
+                        {props.onToggleOutline && (
+                            <ControlButton
+                                type="button"
+                                role="menuitem"
+                                className="chat-view-option"
+                                onClick={() => { setMenuOpen(false); props.onToggleOutline?.() }}
+                            >
+                                <OutlineIcon />
+                                {t(props.outlineActive ? 'session.outline.close' : 'session.outline.open')}
+                            </ControlButton>
+                        )}
+                    </>
+                )}
                 sessionActive={session.active}
                 canArchive={session.active || isLiveLifecycleState(session.metadata?.lifecycleState)}
                 sessionPinned={Boolean(session.pinned)}

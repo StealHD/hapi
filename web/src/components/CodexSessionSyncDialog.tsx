@@ -1,3 +1,4 @@
+import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CodexLocalSessionSummary } from '@/types/api'
 import {
@@ -312,7 +313,7 @@ export function CodexSessionSyncDialog(props: {
                     {sessions.length > 0 ? (
                         <label className="block min-w-0 text-xs text-[var(--app-hint)]">
                             <span className="mb-1 block">{t('codexSync.confirm.search')}</span>
-                            <input
+                            <ControlInput
                                 type="search"
                                 className="h-8 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] px-2 text-xs text-[var(--app-fg)] outline-none focus:ring-2 focus:ring-[var(--app-link)]"
                                 value={searchQuery}
@@ -366,7 +367,7 @@ export function CodexSessionSyncDialog(props: {
                                             onPointerLeave={clearLongPressTimer}
                                             onPointerCancel={clearLongPressTimer}
                                         >
-                                            <input
+                                            <ControlInput
                                                 type={selectionMode === 'single' ? 'radio' : 'checkbox'}
                                                 className="mt-1 h-4 w-4 accent-[var(--app-link)]"
                                                 checked={checked}
@@ -418,20 +419,20 @@ export function CodexSessionSyncDialog(props: {
                                             </div>
                                             {archiveMenuSessionId === session.id && onArchiveSession ? (
                                                 <div className="absolute right-3 top-3 z-10 min-w-36 rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] p-1 shadow-lg">
-                                                    <button
+                                                    <ControlButton
                                                         type="button"
                                                         className="block w-full rounded px-3 py-2 text-left text-sm text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)]"
                                                         onClick={() => { void handleArchive(session) }}
                                                     >
                                                         {t('codexSync.confirm.archiveAction')}
-                                                    </button>
-                                                    <button
+                                                    </ControlButton>
+                                                    <ControlButton
                                                         type="button"
                                                         className="block w-full rounded px-3 py-2 text-left text-sm text-[var(--app-hint)] hover:bg-[var(--app-subtle-bg)]"
                                                         onClick={closeArchiveMenu}
                                                     >
                                                         {t('button.cancel')}
-                                                    </button>
+                                                    </ControlButton>
                                                 </div>
                                             ) : null}
                                         </div>

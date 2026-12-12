@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import type { SyntaxHighlighterProps } from '@assistant-ui/react-markdown'
 import {
     useEffect,
@@ -378,7 +379,7 @@ export function MermaidDiagram(props: SyntaxHighlighterProps) {
 
     return (
         <>
-            <button
+            <ControlButton
                 type="button"
                 aria-label={openLabel}
                 title={openLabel}
@@ -393,7 +394,7 @@ export function MermaidDiagram(props: SyntaxHighlighterProps) {
                 data-mermaid-source={encodeURIComponent(props.code)}
             >
                 <MermaidSvgContent svg={svg} hostRef={inlineHostRef} />
-            </button>
+            </ControlButton>
 
             <ZoomableLightbox
                 open={lightboxOpen}

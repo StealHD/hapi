@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useState } from 'react'
 import { useTranslation } from '@/lib/use-translation'
 
@@ -179,7 +180,7 @@ export function ModelErrorBanner({
                 </div>
                 <div className="flex items-center gap-2 pl-6">
                     {showBridge ? (
-                        <button
+                        <ControlButton
                             type="button"
                             onClick={onBridge}
                             disabled={isBridging}
@@ -188,27 +189,27 @@ export function ModelErrorBanner({
                             {isBridging
                                 ? t('session.modelError.banner.bridging')
                                 : t('session.modelError.banner.bridgeRetry')}
-                        </button>
+                        </ControlButton>
                     ) : null}
                     {bridgeErrorReason ? (
                         <span className="text-xs text-amber-700 dark:text-amber-300">
                             {t('session.modelError.banner.bridgeFailed')}
                         </span>
                     ) : null}
-                    <button
+                    <ControlButton
                         type="button"
                         onClick={onDismiss}
                         className="rounded px-2 py-0.5 text-xs font-medium border border-[var(--app-border)] hover:bg-[var(--app-subtle-bg)] transition-colors"
                     >
                         {t('session.modelError.banner.dismiss')}
-                    </button>
-                    <button
+                    </ControlButton>
+                    <ControlButton
                         type="button"
                         onClick={() => setShowRaw((v) => !v)}
                         className="rounded px-2 py-0.5 text-xs font-medium text-[var(--app-hint)] hover:text-[var(--app-fg)] transition-colors"
                     >
                         {t('session.modelError.banner.viewRaw')}
-                    </button>
+                    </ControlButton>
                 </div>
             </div>
         </div>

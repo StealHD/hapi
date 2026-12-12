@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useState, type DragEvent } from 'react'
 import { ComposerSendButtonPreview, ComposerToolbarItemPreview } from '@/components/AssistantChat/ComposerButtons'
 import {
@@ -14,6 +15,8 @@ import { SettingsChoiceGroup } from './SettingsPrimitives'
 
 const ITEM_LABEL_KEYS: Record<ComposerToolbarItemId, string> = {
     attachment: 'settings.chat.composerToolbar.item.attachment',
+    permission: 'misc.permissionMode',
+    context: 'misc.contextDetails',
     settings: 'settings.chat.composerToolbar.item.settings',
     expand: 'settings.chat.composerToolbar.item.expand',
     fast: 'settings.chat.composerToolbar.item.fast',
@@ -73,7 +76,7 @@ export function ComposerToolbarLayoutControl() {
     const renderItem = (item: ComposerToolbarItemId, group: ComposerToolbarGroup, index: number) => {
         const label = t(ITEM_LABEL_KEYS[item])
         return (
-            <button
+            <ControlButton
                 key={item}
                 type="button"
                 draggable
@@ -109,7 +112,7 @@ export function ComposerToolbarLayoutControl() {
                 className={`cursor-grab rounded-full transition-colors hover:bg-[var(--app-bg)] active:cursor-grabbing ${selectedItem === item ? 'bg-[var(--app-bg)] ring-1 ring-[var(--app-link)]' : ''} ${draggedItem === item ? 'opacity-35' : ''}`}
             >
                 <ComposerToolbarItemPreview item={item} label={label} />
-            </button>
+            </ControlButton>
         )
     }
 
@@ -160,7 +163,7 @@ export function ComposerToolbarLayoutControl() {
                     <h4 className="text-sm font-medium text-[var(--app-fg)]">{t('settings.chat.composerToolbar.order')}</h4>
                     <p className="mt-0.5 text-xs text-[var(--app-hint)]">{t('settings.chat.composerToolbar.previewHint')}</p>
                 </div>
-                <button type="button" onClick={resetLayout} className="shrink-0 text-sm text-[var(--app-link)] hover:underline">{t('settings.chat.composerToolbar.reset')}</button>
+                <ControlButton type="button" onClick={resetLayout} className="shrink-0 text-sm text-[var(--app-link)] hover:underline">{t('settings.chat.composerToolbar.reset')}</ControlButton>
             </div>
 
             <div className="mx-3 mt-2 rounded-[24px] bg-[var(--app-composer-bg,var(--app-subtle-bg))] px-3 pb-2 pt-3 shadow-sm ring-1 ring-[var(--app-border)]">
@@ -198,7 +201,7 @@ export function ComposerToolbarLayoutControl() {
                 <div className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-lg bg-[var(--app-subtle-bg)] px-3 py-2 text-sm">
                     <span className="min-w-0 truncate text-[var(--app-hint)]">{t(ITEM_LABEL_KEYS[selectedItem])}</span>
                     <span className="flex shrink-0 items-center gap-1">
-                        <button
+                        <ControlButton
                             type="button"
                             disabled={selectedIndex === 0}
                             aria-label={t('settings.chat.composerToolbar.moveEarlier')}
@@ -207,8 +210,8 @@ export function ComposerToolbarLayoutControl() {
                             className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-[var(--app-bg)] disabled:opacity-35"
                         >
                             ←
-                        </button>
-                        <button
+                        </ControlButton>
+                        <ControlButton
                             type="button"
                             disabled={selectedIndex === selectedItems.length - 1}
                             aria-label={t('settings.chat.composerToolbar.moveLater')}
@@ -217,9 +220,9 @@ export function ComposerToolbarLayoutControl() {
                             className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-[var(--app-bg)] disabled:opacity-35"
                         >
                             →
-                        </button>
+                        </ControlButton>
                         {selectedGroup !== 'hidden' ? (
-                            <button
+                            <ControlButton
                                 type="button"
                                 aria-label={t('settings.chat.composerToolbar.hide')}
                                 title={t('settings.chat.composerToolbar.hide')}
@@ -227,9 +230,9 @@ export function ComposerToolbarLayoutControl() {
                                 className="ml-1 rounded-lg px-2.5 py-1.5 text-xs text-[var(--app-link)] hover:bg-[var(--app-bg)]"
                             >
                                 {t('settings.chat.composerToolbar.hide')}
-                            </button>
+                            </ControlButton>
                         ) : (
-                            <button
+                            <ControlButton
                                 type="button"
                                 aria-label={t('settings.chat.composerToolbar.show')}
                                 title={t('settings.chat.composerToolbar.show')}
@@ -237,10 +240,10 @@ export function ComposerToolbarLayoutControl() {
                                 className="ml-1 rounded-lg px-2.5 py-1.5 text-xs text-[var(--app-link)] hover:bg-[var(--app-bg)]"
                             >
                                 {t('settings.chat.composerToolbar.show')}
-                            </button>
+                            </ControlButton>
                         )}
                         {layout.mode === 'split' && selectedGroup !== 'hidden' ? (
-                            <button
+                            <ControlButton
                                 type="button"
                                 aria-label={selectedGroup === 'left' ? t('settings.chat.composerToolbar.moveRight') : t('settings.chat.composerToolbar.moveLeft')}
                                 title={selectedGroup === 'left' ? t('settings.chat.composerToolbar.moveRight') : t('settings.chat.composerToolbar.moveLeft')}
@@ -248,7 +251,7 @@ export function ComposerToolbarLayoutControl() {
                                 className="ml-1 rounded-lg px-2.5 py-1.5 text-xs text-[var(--app-link)] hover:bg-[var(--app-bg)]"
                             >
                                 {selectedGroup === 'left' ? t('settings.chat.composerToolbar.rightGroup') : t('settings.chat.composerToolbar.leftGroup')}
-                            </button>
+                            </ControlButton>
                         ) : null}
                     </span>
                 </div>

@@ -1,3 +1,4 @@
+import { activityProjectKey } from '@/lib/sessionProjectLabel'
 import type { SessionSummary } from '@/types/api'
 import { hasAgentForegroundWork, hasInProgressJobSession } from '@/lib/sessionInProgress'
 
@@ -20,7 +21,8 @@ export type SessionGroupLayout = {
  */
 export function layoutSessionGroups(
     known: readonly SessionSummary[],
-    visible: readonly SessionSummary[]
+    visible: readonly SessionSummary[],
+    scope: 'all' | 'machine' | 'project' = 'all'
 ): SessionGroupLayout {
     const knownById = new Map(known.map(session => [session.id, session]))
     const visibleIds = new Set(visible.map(session => session.id))
@@ -31,7 +33,11 @@ export function layoutSessionGroups(
 
     for (const session of visible) {
         const leader = resolveLeader(session, knownById)
-        if (!leader) {
+        // In the activity tree a member must be reachable under its own project.
+        if (!leader
+            || (scope === 'machine' && leader.metadata?.machineId !== session.metadata?.machineId)
+            || (scope === 'project' && activityProjectKey(leader.metadata) !== activityProjectKey(session.metadata))
+        ) {
             topLevel.push(session)
             continue
         }

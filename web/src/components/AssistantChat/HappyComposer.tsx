@@ -1,7 +1,10 @@
+import { ControlButton } from '@/components/ui/glass-controls'
+import '../chat-chrome.css'
 import {
     getCodexCollaborationModeOptions,
     getCopilotAgentModeOptions,
     getPermissionModeOptionsForFlavor,
+    getPermissionModeTone,
     type CopilotAgentMode
 } from '@hapi/protocol'
 import { ComposerPrimitive, useAui, useAuiState } from '@assistant-ui/react'
@@ -21,7 +24,7 @@ import {
     useRef,
     useState
 } from 'react'
-import { useNarrowViewport } from '@/hooks/useNarrowViewport'
+import { ComposerChoice, ComposerPicker, type ComposerSection } from './ComposerPicker'
 import { isDictateHotkeyBlockedTarget, shouldInvokeComposerDictateShortcut } from '@/lib/composerDictateShortcut'
 import { useChatShortcuts } from '@/hooks/useChatShortcuts'
 import { formatChatShortcut, isChatShortcutEvent, isGlobalChatShortcutInScope, matchesChatShortcut } from '@/lib/chatShortcuts'
@@ -33,7 +36,7 @@ import {
     type RichComposerInputHandle,
 } from '@/components/AssistantChat/RichComposerInput'
 import { useFue } from '@/lib/use-fue'
-import { FueCallout, FueDot } from '@/components/Fue'
+import { FueInlineHint } from '@/components/Fue'
 import type { AgentState, CodexCollaborationMode, PermissionMode, PiModelSummary } from '@/types/api'
 import type { SuggestionHandler, Suggestion } from '@/hooks/useActiveSuggestions'
 import type { ConversationStatus } from '@/realtime/types'
@@ -250,59 +253,21 @@ export function ModelEffortSettingsSection(props: {
         ?? (agentFlavor === 'cursor' ? t('misc.variant') : t('misc.effort'))
 
     return (
-        <div className="py-2">
+        <section>
             {onBack ? (
-                <button
-                    type="button"
-                    disabled={controlsDisabled}
-                    className={`flex w-full items-center px-3 pb-1 text-left text-xs text-[var(--app-hint)] transition-colors ${
-                        controlsDisabled
-                            ? 'cursor-not-allowed opacity-50'
-                            : 'cursor-pointer hover:bg-[var(--app-secondary-bg)] hover:text-[var(--app-link)]'
-                    }`}
-                    onClick={onBack}
-                    onMouseDown={(e) => e.preventDefault()}
-                    aria-label={backLabel ?? t('misc.backToModelList')}
-                >
+                <ControlButton type="button" disabled={controlsDisabled}
+                    className="px-3 py-2 text-sm text-[var(--app-link)]"
+                    onClick={onBack} onMouseDown={e => e.preventDefault()}>
                     {backLabel ?? t('misc.backToModelList')}
-                </button>
+                </ControlButton>
             ) : null}
-            <div className="px-3 pb-1 text-xs font-semibold text-[var(--app-hint)]">
-                {heading}
-            </div>
-            {options.map((option) => {
-                const isSelected = selectedValue === option.value
-                return (
-                    <button
-                        key={option.value}
-                        type="button"
-                        disabled={controlsDisabled}
-                        className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                            controlsDisabled
-                                ? 'cursor-not-allowed opacity-50'
-                                : 'cursor-pointer hover:bg-[var(--app-secondary-bg)]'
-                        }`}
-                        onClick={() => onChange(option.value)}
-                        onMouseDown={(e) => e.preventDefault()}
-                    >
-                        <div
-                            className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${
-                                isSelected
-                                    ? 'border-[var(--app-link)]'
-                                    : 'border-[var(--app-hint)]'
-                            }`}
-                        >
-                            {isSelected && (
-                                <div className="h-2 w-2 rounded-full bg-[var(--app-link)]" />
-                            )}
-                        </div>
-                        <span className={isSelected ? 'text-[var(--app-link)]' : ''}>
-                            {option.label}
-                        </span>
-                    </button>
-                )
-            })}
-        </div>
+            <h3>{heading}</h3>
+            {options.map(option => (
+                <ComposerChoice key={option.value} label={option.label}
+                    selected={selectedValue === option.value} disabled={controlsDisabled}
+                    onSelect={() => onChange(option.value)} />
+            ))}
+        </section>
     )
 }
 
@@ -333,7 +298,7 @@ export function HappyComposer(props: {
     contextSize?: number
     contextCacheRead?: number
     contextWindow?: number | null
-    /** Model for the context-window heuristic; see StatusBar.contextModel. */
+    /** Model on the usage-bearing message, for the context budget fallback. */
     contextModel?: string | null
     controlledByUser?: boolean
     agentFlavor?: string | null
@@ -347,7 +312,7 @@ export function HappyComposer(props: {
     piSelectedModel?: { provider: string; modelId: string } | null
     availableModelReasoningEffortOptions?: Array<{ value: string; name?: string }>
     availableEffortOptions?: Array<{ value: string; name?: string }>
-    /** Cursor: selected base model key (not wire id). */
+    /** Display selection when the catalog key differs from the session wire id. */
     selectedModelBase?: string | null
     /** Cursor: selected variant sku/wire for highlight when session stores an ACP wire id. */
     selectedModelVariant?: string | null
@@ -648,9 +613,8 @@ export function HappyComposer(props: {
     })
     const [isExpanded, setIsExpanded] = useState(false)
     const [showSettings, setShowSettings] = useState(false)
-    // Anchored settings sheet: the model/effort value buttons open only their
-    // own section; the gear (null) opens the full sheet.
-    const [settingsSection, setSettingsSection] = useState<'model' | 'effort' | null>(null)
+    // A null section opens the full settings sheet, including hidden controls.
+    const [settingsSection, setSettingsSection] = useState<ComposerSection>(null)
     const isAborting = props.isAborting ?? false
     const [isSwitching, setIsSwitching] = useState(false)
     const [showContinueHint, setShowContinueHint] = useState(false)
@@ -662,8 +626,9 @@ export function HappyComposer(props: {
 
     const textareaRef = useRef<HTMLTextAreaElement>(null)
     const richInputRef = useRef<RichComposerInputHandle>(null)
-    const richComposerFueAnchorRef = useRef<HTMLDivElement>(null)
     const settingsButtonRef = useRef<HTMLButtonElement>(null)
+    const collaborationButtonRef = useRef<HTMLButtonElement>(null)
+    const permissionValueButtonRef = useRef<HTMLButtonElement>(null)
     const modelValueButtonRef = useRef<HTMLButtonElement>(null)
     const effortValueButtonRef = useRef<HTMLButtonElement>(null)
     const settingsOverlayRef = useRef<HTMLDivElement>(null)
@@ -1419,13 +1384,17 @@ export function HappyComposer(props: {
         setSettingsSection(null)
     }, [clearCursorDrillDown])
 
+    const settingsAnchor = settingsSection === 'model' ? modelValueButtonRef
+        : settingsSection === 'effort' ? effortValueButtonRef
+        : settingsSection === 'permission' ? permissionValueButtonRef
+        : settingsSection === 'collaboration' ? collaborationButtonRef
+        : settingsButtonRef
     const dismissSettingsWithFocus = useCallback(() => {
-        const trigger = settingsSection === 'model' ? modelValueButtonRef.current
-            : settingsSection === 'effort' ? effortValueButtonRef.current
-            : settingsButtonRef.current
+        const trigger = settingsAnchor.current
+            ?? settingsOverlayRef.current?.parentElement?.querySelector<HTMLButtonElement>('.chat-tools-trigger')
         dismissSettings()
         trigger?.focus({ preventScroll: true })
-    }, [dismissSettings, settingsSection])
+    }, [dismissSettings, settingsAnchor])
 
     const handleKeyDown = useCallback((e: ReactKeyboardEvent<HTMLTextAreaElement | HTMLDivElement>) => {
         const key = e.key
@@ -1496,7 +1465,7 @@ export function HappyComposer(props: {
         }
 
         if (key === 'Escape') {
-            // FUE callout also listens on window; dismiss it first so Escape
+            // FUE hint also listens on window; dismiss it first so Escape
             // does not also abort a running thread or collapse the editor.
             if (richComposerFueStatus === 'engaging') {
                 e.preventDefault()
@@ -1601,26 +1570,16 @@ export function HappyComposer(props: {
         }
     }, [api, pendingSchedule])
 
-    // Opens (or closes) the settings sheet. `section` anchors the sheet to a
-    // single section ('model' / 'effort'); the gear passes nothing = full sheet.
-    // Re-clicking with a different anchor while open switches the anchor
-    // instead of closing, so model->effort moves between sections directly.
-    const handleSettingsToggle = useCallback((section: 'model' | 'effort' | null = null) => {
+    const handleSettingsToggle = useCallback((section: ComposerSection = null) => {
         haptic('light')
-        if (showSettings && section !== settingsSection) {
-            // Open with a different anchor: switch sections, keep the sheet up.
-            setSettingsSection(section)
+        if (showSettings && settingsSection === section) {
+            dismissSettings()
             return
         }
-        if (showSettings) {
-            setCursorDrillDownBase(null)
-            setShowSettings(false)
-            setSettingsSection(null)
-            return
-        }
+        clearCursorDrillDown()
         setSettingsSection(section)
         setShowSettings(true)
-    }, [haptic, showSettings, settingsSection])
+    }, [haptic, showSettings, settingsSection, clearCursorDrillDown, dismissSettings])
 
     const handleModelChange = useCallback((nextModel: { provider: string; modelId: string } | string | null) => {
         if (!onModelChange || configurationControlsDisabled || configurationPending) return
@@ -1676,6 +1635,8 @@ export function HappyComposer(props: {
             if (!(target instanceof Node)) return
             if (settingsOverlayRef.current?.contains(target)) return
             if (settingsButtonRef.current?.contains(target)) return
+            if (collaborationButtonRef.current?.contains(target)) return
+            if (permissionValueButtonRef.current?.contains(target)) return
             if (modelValueButtonRef.current?.contains(target)) return
             if (effortValueButtonRef.current?.contains(target)) return
             dismissSettings()
@@ -1755,6 +1716,7 @@ export function HappyComposer(props: {
     ], [t])
 
     const showCollaborationSettings = Boolean(onCollaborationModeChange && collaborationModeOptions.length > 0)
+    const collaborationLabel = collaborationMode === 'plan' ? 'Plan' : t('newSession.model.default')
     const showCopilotAgentModeSettings = Boolean(onCopilotAgentModeChange && copilotAgentModeOptions.length > 0)
     const showPermissionSettings = Boolean(onPermissionModeChange && permissionModeOptions.length > 0)
     const showModelSettings = agentFlavor === 'pi'
@@ -1780,11 +1742,8 @@ export function HappyComposer(props: {
     const showEffortSettings = Boolean(onEffortChange && supportsEffort(agentFlavor) && !piEffortUnavailable
         && (agentFlavor !== 'agy' || availableEffortOptions?.length))
     const showFastModeSettings = Boolean(onServiceTierChange)
-    const showModelAreaSettings = showModelSettings || showModelEffortSettings || showModelReasoningEffortSettings || showEffortSettings
-    const showOtherSettings = showFastModeSettings || showCollaborationSettings || showCopilotAgentModeSettings
     const showSettingsButton = Boolean(
         settingsNotice || modelCatalogNotice
-        || showCollaborationSettings
         || showCopilotAgentModeSettings
         || showPermissionSettings
         || showModelSettings
@@ -1834,10 +1793,6 @@ export function HappyComposer(props: {
         }
     }, [props.dictateHotkeyRef, invokeDictateHotkey])
 
-    // Generic model/effort value buttons. The current value label doubles as
-    // the button caption; clicking opens the settings sheet. Hidden on narrow
-    // viewports where only the settings button remains.
-    const isNarrowViewport = useNarrowViewport()
     // Pi turns run for minutes with thread.isDisabled set the whole time, so
     // Pi keeps its model/effort controls live mid-turn (#1442) — the generic
     // disable rule (controlsDisabled) would lock them for the entire turn.
@@ -1924,8 +1879,12 @@ export function HappyComposer(props: {
         showModelReasoningEffortSettings, codexReasoningEffortOptions, modelReasoningEffort, defaultModelReasoningEffort, handleModelReasoningEffortChange,
         showEffortSettings, effort, selectedPiModel, claudeEffortOptions, handleEffortChange,
         showModelEffortSettings, modelEffortOptions, selectedModelVariant, handleModelEffortChange])
+    const currentModelKey = selectedModelBase !== undefined ? selectedModelBase : model
+    const normalizedModelKey = agentFlavor === 'cursor'
+        ? (!currentModelKey || ['auto', 'default', 'default[]'].includes(currentModelKey) ? 'auto' : currentModelKey)
+        : (!currentModelKey || ['auto', 'default'].includes(currentModelKey) ? null : currentModelKey)
     const modelValueLabel = useMemo(() => {
-        if (isNarrowViewport) return undefined
+        if (modelCatalogNotice && (!onModelChange || !modelOptions.length)) return model ?? t('misc.model')
         if (!onModelChange || !supportsModelChange(agentFlavor)) return undefined
         // Pi models come from the dynamic piModels catalog; show the
         // provider-qualified selection name. No button until the catalog
@@ -1936,19 +1895,18 @@ export function HappyComposer(props: {
             return selectedPiModel.name ?? selectedPiModel.modelId
         }
         if (modelOptions.length === 0) return undefined
-        const rawKey = selectedModelBase !== undefined ? selectedModelBase : model
-        const normalizedKey = agentFlavor === 'cursor'
-            ? (!rawKey || rawKey === 'auto' || rawKey === 'default' || rawKey === 'default[]' ? 'auto' : rawKey)
-            : (!rawKey || rawKey === 'auto' || rawKey === 'default' ? null : rawKey)
-        const option = modelOptions.find((candidate) => candidate.value === normalizedKey)
-        return option?.label ?? rawKey ?? undefined
-    }, [isNarrowViewport, onModelChange, agentFlavor, selectedPiModel, model, modelOptions, selectedModelBase])
+        const option = modelOptions.find(candidate => candidate.value === normalizedModelKey)
+        return option?.label ?? currentModelKey ?? t('misc.model')
+    }, [modelCatalogNotice, t, onModelChange, agentFlavor, selectedPiModel, model, modelOptions, currentModelKey, normalizedModelKey])
     const effortValueLabel = useMemo(() => {
-        if (isNarrowViewport) return undefined
         if (showModelReasoningEffortSettings) {
             if (!modelReasoningEffort) return t('composer.effortDefault')
             const option = codexReasoningEffortOptions.find((candidate) => candidate.value === modelReasoningEffort)
             return option?.label ?? modelReasoningEffort
+        }
+        if (showModelEffortSettings && modelEffortOptions && modelEffortOptions.length > 1) {
+            const selected = resolveVisibleModelEffortSelectedValue({ options: modelEffortOptions, selectedModelVariant, model })
+            return modelEffortOptions.find(option => option.value === selected)?.label ?? t('misc.variant')
         }
         if (!onEffortChange || !supportsEffort(agentFlavor)) return undefined
         if (agentFlavor === 'agy' && !availableEffortOptions?.length) return undefined
@@ -1966,13 +1924,17 @@ export function HappyComposer(props: {
         if (!effort) return t('composer.effortDefault')
         const option = claudeEffortOptions.find((candidate) => candidate.value === effort)
         return option?.label ?? effort
-    }, [isNarrowViewport, showModelReasoningEffortSettings, modelReasoningEffort, codexReasoningEffortOptions, t, onEffortChange, agentFlavor, selectedPiModel, effort, claudeEffortOptions, availableEffortOptions])
+    }, [modelEffortOptions, model, selectedModelVariant, showModelEffortSettings, showModelReasoningEffortSettings, modelReasoningEffort, codexReasoningEffortOptions, t, onEffortChange, agentFlavor, selectedPiModel, effort, claudeEffortOptions, availableEffortOptions])
 
     // Wrapper for DOM onClick consumers: never leak the MouseEvent into the
     // `section` parameter (the gear must always open the full sheet).
     const handleGearToggle = useCallback(() => {
         handleSettingsToggle(null)
     }, [handleSettingsToggle])
+
+    const handlePermissionValueToggle = useCallback(() => {
+        if (!settingsControlsDisabled) handleSettingsToggle('permission')
+    }, [settingsControlsDisabled, handleSettingsToggle])
 
     const handleModelValueToggle = useCallback(() => {
         if (modelEffortControlsDisabled) return
@@ -1989,415 +1951,159 @@ export function HappyComposer(props: {
         : 'absolute z-10 bottom-[100%] mb-2'
 
     const overlays = useMemo(() => {
-        // Unified settings sheet for every flavor (Pi included).
-        // Anchored open (settingsSection): a model/effort value button expands
-        // only its own area; the gear (null) expands the full sheet.
-        const sheetModelAreaOn = settingsSection !== 'effort'
-        const sheetEffortAreaOn = settingsSection !== 'model'
-        const sheetOthersOn = settingsSection === null
+        const allSettings = settingsSection === null
+        const sheetModelAreaOn = allSettings || settingsSection === 'model'
+        const sheetEffortAreaOn = allSettings || settingsSection === 'effort'
         const sheetModelSettings = showModelSettings && sheetModelAreaOn
-        const sheetModelEffortSettings = showModelEffortSettings && sheetModelAreaOn
+        const sheetModelEffortSettings = showModelEffortSettings && (sheetEffortAreaOn || cursorVariantDrillDownActive)
         const sheetModelReasoningEffortSettings = showModelReasoningEffortSettings && sheetEffortAreaOn
         const sheetEffortSettings = showEffortSettings && sheetEffortAreaOn
-        const sheetPermissionSettings = showPermissionSettings && sheetOthersOn
-        const sheetFastModeSettings = showFastModeSettings && (sheetOthersOn || settingsSection === 'model')
-        const sheetCollaborationSettings = showCollaborationSettings && sheetOthersOn
-        const sheetCopilotAgentModeSettings = showCopilotAgentModeSettings && sheetOthersOn
-        const sheetModelAreaSettings = sheetModelSettings || sheetModelEffortSettings || sheetModelReasoningEffortSettings || sheetEffortSettings
-        const sheetOtherSettings = sheetFastModeSettings || sheetCollaborationSettings || sheetCopilotAgentModeSettings
-        if (showSettings && (sheetCollaborationSettings || sheetCopilotAgentModeSettings || sheetPermissionSettings || sheetModelSettings || sheetModelEffortSettings || sheetModelReasoningEffortSettings || sheetEffortSettings || sheetFastModeSettings || settingsNotice || (modelCatalogNotice && sheetModelAreaOn))) {
+        const sheetPermissionSettings = showPermissionSettings && (allSettings || settingsSection === 'permission')
+        const sheetFastModeSettings = showFastModeSettings && sheetModelAreaOn
+        const sheetCollaborationSettings = showCollaborationSettings && settingsSection === 'collaboration'
+        const sheetCopilotAgentModeSettings = showCopilotAgentModeSettings && allSettings
+        if (showSettings && (sheetCollaborationSettings || sheetCopilotAgentModeSettings || sheetPermissionSettings
+            || sheetModelSettings || sheetModelEffortSettings || sheetModelReasoningEffortSettings || sheetEffortSettings
+            || sheetFastModeSettings || settingsNotice || (modelCatalogNotice && sheetModelAreaOn))) {
             return (
-                <div ref={settingsOverlayRef} className={`${overlayPositionClass} w-full`}>
-                    <FloatingOverlay maxHeight={320}>
-                        {settingsNotice ? (
-                            <div className="flex items-center justify-between gap-3 px-3 py-2 text-sm text-[var(--app-hint)]">
-                                <span>{settingsNotice.message}</span>
-                                {settingsNotice.action ? (
-                                    <button type="button" onClick={settingsNotice.action.onClick} disabled={settingsNotice.action.pending}
-                                        className="shrink-0 rounded border border-[var(--app-divider)] px-2 py-1 text-[var(--app-fg)]">
-                                        {settingsNotice.action.label}
-                                    </button>
-                                ) : null}
-                            </div>
-                        ) : null}
-                        {modelCatalogNotice && sheetModelAreaOn ? (
-                            <div role="status" className="flex items-center justify-between gap-3 px-3 py-2 text-sm text-[var(--app-hint)]">
-                                <span>{modelCatalogNotice.message}</span>
-                                {modelCatalogNotice.retry ? (
-                                    <button type="button" onClick={modelCatalogNotice.retry}
-                                        className="shrink-0 rounded border border-[var(--app-divider)] px-2 py-1 text-[var(--app-fg)]">
-                                        {t('button.retry')}
-                                    </button>
-                                ) : null}
-                            </div>
-                        ) : null}
-                        {sheetModelSettings ? (
-                            <div className="py-2">
-                                <div className="px-3 pb-1 text-xs font-semibold text-[var(--app-hint)]">
-                                    {t('misc.model')}
-                                </div>
-                                {agentFlavor === 'pi'
-                                    ? piModelGroups?.map((group) => (
-                                        <div key={group.provider}>
-                                            <div className="px-3 pt-2 pb-0.5 text-xs font-medium text-[var(--app-hint)]">
-                                                {group.label}
-                                            </div>
-                                            {group.models.map((piModel) => {
-                                                const piRowSelected = piSelectedModel
-                                                    ? piSelectedModel.provider === piModel.provider
-                                                        && piSelectedModel.modelId === piModel.modelId
-                                                    : model === piModel.modelId
-                                                return (
-                                                <button
-                                                    key={`${piModel.provider}:${piModel.modelId}`}
-                                                    type="button"
-                                                    disabled={modelEffortControlsDisabled}
-                                                    className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                                                        modelEffortControlsDisabled
-                                                            ? 'cursor-not-allowed opacity-50'
-                                                            : 'cursor-pointer hover:bg-[var(--app-secondary-bg)]'
-                                                    }`}
-                                                    onClick={() => handleModelChange({ provider: piModel.provider, modelId: piModel.modelId })}
-                                                    onMouseDown={(e) => e.preventDefault()}
-                                                >
-                                                    <div
-                                                        className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${
-                                                            piRowSelected
-                                                                ? 'border-[var(--app-link)]'
-                                                                : 'border-[var(--app-hint)]'
-                                                    }`}
-                                                    >
-                                                        {piRowSelected && (
-                                                            <div className="h-2 w-2 rounded-full bg-[var(--app-link)]" />
-                                                        )}
-                                                    </div>
-                                                    <span className={piRowSelected ? 'text-[var(--app-link)]' : ''}>
-                                                        {piModel.name ?? piModel.modelId}
-                                                    </span>
-                                                </button>
-                                                )
-                                            })}
-                                        </div>
-                                    ))
-                                    : modelOptions.map((option, index) => {
-                                        const isSelected = selectedModelBase !== undefined
-                                            ? selectedModelBase === option.value
-                                            : model === option.value
-                                        const startsGroup = option.group !== undefined
-                                            && option.group !== modelOptions[index - 1]?.group
-                                        return (
-                                        <Fragment key={option.value ?? 'auto'}>
-                                        {startsGroup ? (
-                                            <div className="px-3 pt-2 pb-0.5 text-xs font-medium text-[var(--app-hint)]">
-                                                {option.group}
-                                            </div>
-                                        ) : null}
-                                        <button
-                                            type="button"
+                <ComposerPicker key={cursorVariantDrillDownActive ? 'variants' : settingsSection ?? 'settings'} panel={settingsOverlayRef}
+                    anchor={settingsAnchor} section={settingsSection}
+                    label={settingsSection === 'model' ? t('misc.model')
+                        : settingsSection === 'effort' ? t('misc.effort')
+                        : settingsSection === 'collaboration' ? t('misc.collaborationMode')
+                        : settingsSection === 'permission' ? t('misc.permissionMode') : t('composer.settings')}>
+                    {settingsNotice ? (
+                        <div className="flex items-center justify-between gap-3 px-3 py-2 text-sm text-[var(--app-hint)]">
+                            <span>{settingsNotice.message}</span>
+                            {settingsNotice.action ? (
+                                <ControlButton type="button" onClick={settingsNotice.action.onClick} disabled={settingsNotice.action.pending}
+                                    className="shrink-0 rounded border border-[var(--app-divider)] px-2 py-1 text-[var(--app-fg)]">
+                                    {settingsNotice.action.label}
+                                </ControlButton>
+                            ) : null}
+                        </div>
+                    ) : null}
+                    {modelCatalogNotice && sheetModelAreaOn ? (
+                        <div role="status" className="flex items-center justify-between gap-3 px-3 py-2 text-sm text-[var(--app-hint)]">
+                            <span>{modelCatalogNotice.message}</span>
+                            {modelCatalogNotice.retry ? (
+                                <ControlButton type="button" onClick={modelCatalogNotice.retry}
+                                    className="shrink-0 rounded border border-[var(--app-divider)] px-2 py-1 text-[var(--app-fg)]">
+                                    {t('button.retry')}
+                                </ControlButton>
+                            ) : null}
+                        </div>
+                    ) : null}
+                    {sheetModelSettings ? (
+                        <section>
+                            <h3>{t('misc.model')}</h3>
+                            {agentFlavor === 'pi'
+                                ? piModelGroups?.map(group => (
+                                    <div key={group.provider}>
+                                        <h4>{group.label}</h4>
+                                        {group.models.map(piModel => (
+                                            <ComposerChoice key={piModel.modelId} label={piModel.name ?? piModel.modelId}
+                                                selected={piSelectedModel
+                                                    ? piSelectedModel.provider === piModel.provider && piSelectedModel.modelId === piModel.modelId
+                                                    : model === piModel.modelId}
+                                                disabled={modelEffortControlsDisabled}
+                                                onSelect={() => handleModelChange({ provider: piModel.provider, modelId: piModel.modelId })} />
+                                        ))}
+                                    </div>
+                                ))
+                                : modelOptions.map((option, index) => (
+                                    <Fragment key={option.value ?? 'auto'}>
+                                        {option.group && option.group !== modelOptions[index - 1]?.group && <h4>{option.group}</h4>}
+                                        <ComposerChoice label={option.label}
+                                            selected={normalizedModelKey === option.value}
                                             disabled={modelEffortControlsDisabled}
-                                            className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                                                modelEffortControlsDisabled
-                                                    ? 'cursor-not-allowed opacity-50'
-                                                    : 'cursor-pointer hover:bg-[var(--app-secondary-bg)]'
-                                            }`}
-                                            onClick={() => {
-                                                if (resolveModelVariantsForBase) {
-                                                    handleCursorModelRowClick(option.value)
-                                                } else {
-                                                    handleModelChange(option.value)
-                                                }
-                                            }}
-                                            onMouseDown={(e) => e.preventDefault()}
-                                        >
-                                            <div
-                                                className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${
-                                                    isSelected
-                                                        ? 'border-[var(--app-link)]'
-                                                        : 'border-[var(--app-hint)]'
-                                                }`}
-                                            >
-                                                {isSelected && (
-                                                    <div className="h-2 w-2 rounded-full bg-[var(--app-link)]" />
-                                                )}
-                                            </div>
-                                            <span className={isSelected ? 'text-[var(--app-link)]' : ''}>
-                                                {option.label}
-                                            </span>
-                                        </button>
-                                        </Fragment>
-                                        )
-                                    })}
-                            </div>
-                        ) : null}
-
-                        {sheetModelSettings && sheetModelEffortSettings ? (
-                            <div className="mx-3 h-px bg-[var(--app-divider)]" />
-                        ) : null}
-
-                        {sheetModelEffortSettings ? (
-                            <ModelEffortSettingsSection
-                                agentFlavor={agentFlavor}
-                                options={[...(visibleModelEffortOptions ?? [])]}
-                                selectedValue={resolveVisibleModelEffortSelectedValue({
-                                    options: visibleModelEffortOptions,
-                                    selectedModelVariant,
-                                    model
-                                })}
-                                controlsDisabled={settingsControlsDisabled}
-                                onChange={handleModelEffortChange}
-                                title={cursorVariantDrillDownActive && cursorDrillDownBase
-                                    ? cursorDrillDownBase
-                                    : undefined}
-                                onBack={cursorVariantDrillDownActive ? clearCursorDrillDown : undefined}
-                            />
-                        ) : null}
-
-                        {(sheetModelSettings || sheetModelEffortSettings) && sheetModelReasoningEffortSettings ? (
-                            <div className="mx-3 h-px bg-[var(--app-divider)]" />
-                        ) : null}
-
-                        {sheetModelReasoningEffortSettings ? (
-                            <div className="py-2">
-                                <div className="px-3 pb-1 text-xs font-semibold text-[var(--app-hint)]">
-                                    {t('misc.effort')}
-                                </div>
-                                {codexReasoningEffortOptions.map((option) => (
-                                    <button
-                                        key={option.value ?? 'default'}
-                                        type="button"
-                                        disabled={settingsControlsDisabled}
-                                        className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                                            settingsControlsDisabled
-                                                ? 'cursor-not-allowed opacity-50'
-                                                : 'cursor-pointer hover:bg-[var(--app-secondary-bg)]'
-                                        }`}
-                                        onClick={() => handleModelReasoningEffortChange(option.value)}
-                                        onMouseDown={(e) => e.preventDefault()}
-                                    >
-                                        <div
-                                            className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${
-                                                modelReasoningEffort === option.value
-                                                    ? 'border-[var(--app-link)]'
-                                                    : 'border-[var(--app-hint)]'
-                                            }`}
-                                        >
-                                            {modelReasoningEffort === option.value && (
-                                                <div className="h-2 w-2 rounded-full bg-[var(--app-link)]" />
-                                            )}
-                                        </div>
-                                        <span className={modelReasoningEffort === option.value ? 'text-[var(--app-link)]' : ''}>
-                                            {option.label}
-                                        </span>
-                                    </button>
+                                            onSelect={() => resolveModelVariantsForBase
+                                                ? handleCursorModelRowClick(option.value)
+                                                : handleModelChange(option.value)} />
+                                    </Fragment>
                                 ))}
-                            </div>
-                        ) : null}
+                        </section>
+                    ) : null}
 
-                        {sheetModelReasoningEffortSettings && sheetEffortSettings ? (
-                            <div className="mx-3 h-px bg-[var(--app-divider)]" />
-                        ) : null}
+                    {sheetModelEffortSettings ? (
+                        <ModelEffortSettingsSection
+                            agentFlavor={agentFlavor}
+                            options={[...(visibleModelEffortOptions ?? [])]}
+                            selectedValue={resolveVisibleModelEffortSelectedValue({
+                                options: visibleModelEffortOptions,
+                                selectedModelVariant,
+                                model
+                            })}
+                            controlsDisabled={settingsControlsDisabled}
+                            onChange={handleModelEffortChange}
+                            title={cursorVariantDrillDownActive && cursorDrillDownBase
+                                ? cursorDrillDownBase
+                                : undefined}
+                            onBack={cursorVariantDrillDownActive ? clearCursorDrillDown : undefined}
+                        />
+                    ) : null}
 
-                        {sheetEffortSettings ? (
-                            <div className="py-2">
-                                <div className="px-3 pb-1 text-xs font-semibold text-[var(--app-hint)]">
-                                    {t('misc.effort')}
-                                </div>
-                                {claudeEffortOptions.map((option) => (
-                                    <button
-                                        key={option.value ?? 'auto'}
-                                        type="button"
-                                        disabled={modelEffortControlsDisabled}
-                                        className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                                            modelEffortControlsDisabled
-                                                ? 'cursor-not-allowed opacity-50'
-                                                : 'cursor-pointer hover:bg-[var(--app-secondary-bg)]'
-                                        }`}
-                                        onClick={() => handleEffortChange(
-                                            agentFlavor === 'pi' && effort === option.value ? null : option.value
-                                        )}
-                                        onMouseDown={(e) => e.preventDefault()}
-                                    >
-                                        <div
-                                            className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${
-                                                effort === option.value
-                                                    ? 'border-[var(--app-link)]'
-                                                    : 'border-[var(--app-hint)]'
-                                            }`}
-                                        >
-                                            {effort === option.value && (
-                                                <div className="h-2 w-2 rounded-full bg-[var(--app-link)]" />
-                                            )}
-                                        </div>
-                                        <span className={effort === option.value ? 'text-[var(--app-link)]' : ''}>
-                                            {option.label}
-                                        </span>
-                                    </button>
-                                ))}
-                            </div>
-                        ) : null}
-
-                        {sheetModelAreaSettings && sheetPermissionSettings ? (
-                            <div className="mx-3 h-px bg-[var(--app-divider)]" />
-                        ) : null}
-
-                        {sheetPermissionSettings ? (
-                            <div className="py-2">
-                                <div className="px-3 pb-1 text-xs font-semibold text-[var(--app-hint)]">
-                                    {t('misc.permissionMode')}
-                                </div>
-                                {permissionModeOptions.map((option) => (
-                                    <button
-                                        key={option.mode}
-                                        type="button"
-                                        disabled={settingsControlsDisabled}
-                                        className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                                            settingsControlsDisabled
-                                                ? 'cursor-not-allowed opacity-50'
-                                                : 'cursor-pointer hover:bg-[var(--app-secondary-bg)]'
-                                        }`}
-                                        onClick={() => handlePermissionChange(option.mode)}
-                                        onMouseDown={(e) => e.preventDefault()}
-                                    >
-                                        <div
-                                            className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${
-                                                permissionMode === option.mode
-                                                    ? 'border-[var(--app-link)]'
-                                                    : 'border-[var(--app-hint)]'
-                                            }`}
-                                        >
-                                            {permissionMode === option.mode && (
-                                                <div className="h-2 w-2 rounded-full bg-[var(--app-link)]" />
-                                            )}
-                                        </div>
-                                        <span className={permissionMode === option.mode ? 'text-[var(--app-link)]' : ''}>
-                                            {option.label}
-                                        </span>
-                                    </button>
-                                ))}
-                            </div>
-                        ) : null}
-
-                        {(sheetPermissionSettings || sheetModelAreaSettings) && sheetOtherSettings ? (
-                            <div className="mx-3 h-px bg-[var(--app-divider)]" />
-                        ) : null}
-
-                        {sheetFastModeSettings ? (
-                            <div className="py-2">
-                                <div className="px-3 pb-1 text-xs font-semibold text-[var(--app-hint)]">
-                                    {t('misc.fastMode')}
-                                </div>
-                                {fastModeOptions.map((option) => (
-                                    <button
-                                        key={option.value ?? 'standard'}
-                                        type="button"
-                                        disabled={settingsControlsDisabled}
-                                        className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                                            settingsControlsDisabled
-                                                ? 'cursor-not-allowed opacity-50'
-                                                : 'cursor-pointer hover:bg-[var(--app-secondary-bg)]'
-                                        }`}
-                                        onClick={() => handleServiceTierChange(option.value)}
-                                        onMouseDown={(e) => e.preventDefault()}
-                                    >
-                                        <div
-                                            className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${
-                                                displayedServiceTier === option.value
-                                                    ? 'border-[var(--app-link)]'
-                                                    : 'border-[var(--app-hint)]'
-                                            }`}
-                                        >
-                                            {displayedServiceTier === option.value && (
-                                                <div className="h-2 w-2 rounded-full bg-[var(--app-link)]" />
-                                            )}
-                                        </div>
-                                        <span className={displayedServiceTier === option.value ? 'text-[var(--app-link)]' : ''}>
-                                            {option.label}
-                                        </span>
-                                    </button>
-                                ))}
-                            </div>
-                        ) : null}
-
-                        {sheetFastModeSettings && (sheetCollaborationSettings || sheetCopilotAgentModeSettings) ? (
-                            <div className="mx-3 h-px bg-[var(--app-divider)]" />
-                        ) : null}
-
-                        {sheetCollaborationSettings ? (
-                            <div className="py-2">
-                                <div className="px-3 pb-1 text-xs font-semibold text-[var(--app-hint)]">
-                                    {t('misc.collaborationMode')}
-                                </div>
-                                {collaborationModeOptions.map((option) => (
-                                    <button
-                                        key={option.mode}
-                                        type="button"
-                                        disabled={settingsControlsDisabled}
-                                        className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                                            settingsControlsDisabled
-                                                ? 'cursor-not-allowed opacity-50'
-                                                : 'cursor-pointer hover:bg-[var(--app-secondary-bg)]'
-                                        }`}
-                                        onClick={() => handleCollaborationChange(option.mode)}
-                                        onMouseDown={(e) => e.preventDefault()}
-                                    >
-                                        <div
-                                            className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${
-                                                collaborationMode === option.mode
-                                                    ? 'border-[var(--app-link)]'
-                                                    : 'border-[var(--app-hint)]'
-                                            }`}
-                                        >
-                                            {collaborationMode === option.mode && (
-                                                <div className="h-2 w-2 rounded-full bg-[var(--app-link)]" />
-                                            )}
-                                        </div>
-                                        <span className={collaborationMode === option.mode ? 'text-[var(--app-link)]' : ''}>
-                                            {option.label}
-                                        </span>
-                                    </button>
-                                ))}
-                            </div>
-                        ) : null}
-
-                        {sheetCopilotAgentModeSettings ? (
-                            <div className="py-2">
-                                <div className="px-3 pb-1 text-xs font-semibold text-[var(--app-hint)]">
-                                    {t('misc.copilotAgentMode')}
-                                </div>
-                                {copilotAgentModeOptions.map((option) => (
-                                    <button
-                                        key={option.mode}
-                                        type="button"
-                                        disabled={settingsControlsDisabled}
-                                        className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors ${
-                                            settingsControlsDisabled
-                                                ? 'cursor-not-allowed opacity-50'
-                                                : 'cursor-pointer hover:bg-[var(--app-secondary-bg)]'
-                                        }`}
-                                        onClick={() => handleCopilotAgentModeChange(option.mode)}
-                                        onMouseDown={(e) => e.preventDefault()}
-                                    >
-                                        <div
-                                            className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${
-                                                copilotAgentMode === option.mode
-                                                    ? 'border-[var(--app-link)]'
-                                                    : 'border-[var(--app-hint)]'
-                                            }`}
-                                        >
-                                            {copilotAgentMode === option.mode && (
-                                                <div className="h-2 w-2 rounded-full bg-[var(--app-link)]" />
-                                            )}
-                                        </div>
-                                        <span className={copilotAgentMode === option.mode ? 'text-[var(--app-link)]' : ''}>
-                                            {option.label}
-                                        </span>
-                                    </button>
-                                ))}
-                            </div>
-                        ) : null}
-
-                    </FloatingOverlay>
-                </div>
+                    {sheetModelReasoningEffortSettings ? (
+                        <section>
+                            <h3>{t('misc.effort')}</h3>
+                            {codexReasoningEffortOptions.map(option => (
+                                <ComposerChoice key={option.value ?? 'default'} label={option.label}
+                                    selected={modelReasoningEffort === option.value} disabled={settingsControlsDisabled}
+                                    onSelect={() => handleModelReasoningEffortChange(option.value)} />
+                            ))}
+                        </section>
+                    ) : null}
+                    {sheetEffortSettings ? (
+                        <section>
+                            <h3>{t('misc.effort')}</h3>
+                            {claudeEffortOptions.map(option => (
+                                <ComposerChoice key={option.value ?? 'default'} label={option.label}
+                                    selected={effort === option.value} disabled={modelEffortControlsDisabled}
+                                    onSelect={() => handleEffortChange(agentFlavor === 'pi' && effort === option.value ? null : option.value)} />
+                            ))}
+                        </section>
+                    ) : null}
+                    {sheetPermissionSettings ? (
+                        <section>
+                            <h3>{t('misc.permissionMode')}</h3>
+                            {permissionModeOptions.map(option => (
+                                <ComposerChoice key={option.mode} label={option.label}
+                                    selected={permissionMode === option.mode} disabled={settingsControlsDisabled}
+                                    onSelect={() => handlePermissionChange(option.mode)} />
+                            ))}
+                        </section>
+                    ) : null}
+                    {sheetFastModeSettings ? (
+                        <section>
+                            <h3>{t('misc.fastMode')}</h3>
+                            {fastModeOptions.map(option => (
+                                <ComposerChoice key={option.value ?? 'default'} label={option.label}
+                                    selected={displayedServiceTier === option.value} disabled={settingsControlsDisabled}
+                                    onSelect={() => handleServiceTierChange(option.value)} />
+                            ))}
+                        </section>
+                    ) : null}
+                    {sheetCollaborationSettings ? (
+                        <section>
+                            <h3>{t('misc.collaborationMode')}</h3>
+                            {collaborationModeOptions.map(option => (
+                                <ComposerChoice key={option.mode} label={option.mode === 'default' ? t('newSession.model.default') : option.label}
+                                    selected={collaborationMode === option.mode} disabled={settingsControlsDisabled}
+                                    onSelect={() => handleCollaborationChange(option.mode)} />
+                            ))}
+                        </section>
+                    ) : null}
+                    {sheetCopilotAgentModeSettings ? (
+                        <section>
+                            <h3>{t('misc.copilotAgentMode')}</h3>
+                            {copilotAgentModeOptions.map(option => (
+                                <ComposerChoice key={option.mode} label={option.label}
+                                    selected={copilotAgentMode === option.mode} disabled={settingsControlsDisabled}
+                                    onSelect={() => handleCopilotAgentModeChange(option.mode)} />
+                            ))}
+                        </section>
+                    ) : null}
+                </ComposerPicker>
             )
         }
 
@@ -2419,6 +2125,7 @@ export function HappyComposer(props: {
     }, [
         showSettings,
         settingsSection,
+        settingsAnchor,
         settingsNotice,
         modelCatalogNotice,
         agentFlavor,
@@ -2435,7 +2142,7 @@ export function HappyComposer(props: {
         cursorDrillDownBase,
         modelEffortOptions,
         piModelGroups,
-        selectedModelBase,
+        normalizedModelKey,
         selectedModelVariant,
         showModelReasoningEffortSettings,
         showEffortSettings,
@@ -2490,11 +2197,19 @@ export function HappyComposer(props: {
 
     return (
         <ComposerParkingContext.Provider value={isParkingScratchlist}>
-        <div className={shellClassName} data-testid="composer-shell" data-expanded={isExpanded || undefined}>
+        <div className={"chat-composer-shell " + shellClassName} data-testid="composer-shell" data-expanded={isExpanded || undefined}>
             <div className={innerClassName}>
                 <ComposerPrimitive.Root className={rootClassName} onSubmit={handleSubmit}>
                     {overlays}
 
+                    {richMentionsEnabled && richComposerFueStatus === 'engaging' ? (
+                        <FueInlineHint
+                            title={t('richComposer.fueTitle')}
+                            body={t('richComposer.fueBody')}
+                            onDismiss={dismissRichComposerFue}
+                            closeAriaLabel={t('fue.closeAriaLabel')}
+                        />
+                    ) : null}
                     <StatusBar
                         active={active}
                         machineId={machineId}
@@ -2503,16 +2218,30 @@ export function HappyComposer(props: {
                         onPendingRequestClick={onPendingRequestClick}
                         inputTranslation={inputTranslation}
                         backgroundTaskCount={backgroundTaskCount}
-                        contextSize={contextSize}
-                        contextCacheRead={contextCacheRead}
-                        contextWindow={contextWindow}
-                        contextModel={contextModel}
-                        model={model}
                         modelReasoningEffort={modelReasoningEffort}
                         effort={effort}
                         serviceTier={serviceTier}
                         permissionMode={permissionMode}
                         collaborationMode={collaborationMode}
+                        collaborationControl={showCollaborationSettings ? (
+                            <ControlButton type="button" ref={collaborationButtonRef} className="composer-collaboration"
+                                data-plan={collaborationMode === 'plan' || undefined}
+                                aria-label={t('misc.collaborationMode') + ' · ' + collaborationLabel}
+                                title={t('misc.collaborationMode')}
+                                aria-expanded={showSettings && settingsSection === 'collaboration'}
+                                disabled={settingsControlsDisabled}
+                                onClick={() => handleSettingsToggle('collaboration')}>
+                                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+                                    strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <path d="m2 5 1.5 1.5 3-3M9 5h9M2 13l1.5 1.5 3-3M9 13h9" />
+                                </svg>
+                                {collaborationLabel}
+                                <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor"
+                                    strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <path d="m2.5 4.5 3.5 3.5 3.5-3.5" />
+                                </svg>
+                            </ControlButton>
+                        ) : null}
                         copilotAgentMode={copilotAgentMode}
                         agentFlavor={agentFlavor}
                         voiceStatus={effectiveVoiceStatus}
@@ -2549,7 +2278,7 @@ export function HappyComposer(props: {
                         >
                             <span className="flex-1">{sendError.message}</span>
                             {sendError.action ? (
-                                <button
+                                <ControlButton
                                     type="button"
                                     data-testid="composer-send-error-action"
                                     onClick={sendError.action.onClick}
@@ -2557,13 +2286,13 @@ export function HappyComposer(props: {
                                     className="shrink-0 rounded-md border border-red-300 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
                                 >
                                     {sendError.action.label}
-                                </button>
+                                </ControlButton>
                             ) : null}
                         </div>
                     ) : null}
 
                     <div
-                        className={`flex overflow-hidden rounded-[20px] bg-[var(--app-secondary-bg)] ${
+                        className={`chat-composer-surface flex overflow-hidden rounded-[28px] ${
                             isExpanded ? 'min-h-0 flex-1' : ''
                         } ${
                             sendError ? 'ring-1 ring-red-500' : ''
@@ -2589,12 +2318,11 @@ export function HappyComposer(props: {
                                 </div>
                             ) : null}
 
-                            <div data-composer-shortcut-input className={`flex px-4 py-3 ${
+                            <div data-composer-shortcut-input className={`flex px-3 py-3 sm:px-4 ${
                                 isExpanded ? 'min-h-0 flex-1 items-stretch' : 'items-center'
                             }`}>
                                 {richMentionsEnabled ? (
                                     <div
-                                        ref={richComposerFueAnchorRef}
                                         className="relative flex min-w-0 flex-1"
                                         data-testid="rich-composer-fue-anchor"
                                     >
@@ -2616,12 +2344,6 @@ export function HappyComposer(props: {
                                             onEdit={handleRichEdit}
                                             className={editorClassName}
                                         />
-                                        {richComposerFueStatus !== 'acknowledged' ? (
-                                            <FueDot
-                                                pulsing={richComposerFueStatus === 'unseen'}
-                                                ariaLabel={t('fue.newFeatureDot')}
-                                            />
-                                        ) : null}
                                     </div>
                                 ) : isExpanded ? (
                                     <ComposerPrimitive.Input
@@ -2666,18 +2388,6 @@ export function HappyComposer(props: {
                                     />
                                 )}
                             </div>
-                            {richMentionsEnabled && richComposerFueStatus === 'engaging' ? (
-                                <FueCallout
-                                    title={t('richComposer.fueTitle')}
-                                    body={t('richComposer.fueBody')}
-                                    onDismiss={dismissRichComposerFue}
-                                    dismissLabel={t('fue.gotIt')}
-                                    closeAriaLabel={t('fue.closeAriaLabel')}
-                                    anchorRef={richComposerFueAnchorRef}
-                                    width={288}
-                                />
-                            ) : null}
-
                             <ComposerButtons
                                 canSend={canSend && !configurationPending}
                                 controlsDisabled={controlsDisabled}
@@ -2715,18 +2425,27 @@ export function HappyComposer(props: {
                                 onClearSchedule={onUserClearSchedule}
                                 hasAttachments={blocksScheduling}
                                 attachmentsEnabled={props.attachmentsEnabled}
+                                permissionValueLabel={showPermissionSettings
+                                    ? permissionModeOptions.find(option => option.mode === permissionMode)?.label ?? permissionMode
+                                    : undefined}
+                                permissionTone={getPermissionModeTone(permissionMode)}
+                                permissionValueButtonRef={permissionValueButtonRef}
+                                permissionValueDisabled={settingsControlsDisabled}
+                                permissionValueOpen={showSettings && settingsSection === 'permission'}
+                                onPermissionValueToggle={handlePermissionValueToggle}
                                 modelValueLabel={modelValueLabel}
                                 modelValueDisabled={modelEffortControlsDisabled}
-                                modelValueOpen={showSettings && settingsSection !== 'effort'}
+                                modelValueOpen={showSettings && settingsSection === 'model'}
                                 onModelValueToggle={handleModelValueToggle}
                                 fastModeEnabled={displayedServiceTier === 'fast'}
                                 fastModeDisabled={settingsControlsDisabled}
                                 onFastModeToggle={onServiceTierChange
                                     ? () => handleServiceTierChange(displayedServiceTier === 'fast' ? 'standard' : 'fast')
                                     : undefined}
+                                contextUsage={{ contextSize, contextCacheRead, contextWindow, contextModel: contextModel ?? model, agentFlavor }}
                                 effortValueLabel={effortValueLabel}
                                 effortValueDisabled={modelEffortControlsDisabled}
-                                effortValueOpen={showSettings && settingsSection !== 'model'}
+                                effortValueOpen={showSettings && settingsSection === 'effort'}
                                 onEffortValueToggle={handleEffortValueToggle}
                                 scratchlistMode={props.scratchlistMode}
                                 scratchlistCount={props.scratchlistCount}
@@ -2739,7 +2458,7 @@ export function HappyComposer(props: {
                         <div
                             className={
                                 phoneLayout
-                                    ? 'flex shrink-0 self-end items-center pb-2 pr-2'
+                                    ? 'flex shrink-0 self-end items-center pb-1.5 pr-1.5'
                                     : primaryFillHeight
                                         ? 'flex shrink-0 self-stretch items-stretch'
                                         : 'flex shrink-0 items-end self-stretch py-3 pr-3'

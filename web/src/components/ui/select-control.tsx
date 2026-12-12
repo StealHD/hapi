@@ -1,4 +1,5 @@
 import { forwardRef, type SelectHTMLAttributes } from 'react'
+import { ControlSelect } from './glass-controls'
 
 export interface SelectControlProps extends SelectHTMLAttributes<HTMLSelectElement> {
     containerClassName?: string
@@ -8,13 +9,13 @@ export const SelectControl = forwardRef<HTMLSelectElement, SelectControlProps>(
     function SelectControl({ children, className = '', containerClassName = '', ...props }, ref) {
         return (
             <span className={`relative block min-w-0 ${containerClassName}`}>
-                <select
+                <ControlSelect
                     ref={ref}
                     className={`peer w-full appearance-none pr-10 ${className}`}
                     {...props}
                 >
                     {children}
-                </select>
+                </ControlSelect>
                 <svg
                     aria-hidden="true"
                     className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--app-fg)] peer-disabled:opacity-50"

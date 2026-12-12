@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { memo, useEffect, useRef } from 'react'
 import type { Suggestion } from '@/hooks/useActiveSuggestions'
 
@@ -31,7 +32,7 @@ export const Autocomplete = memo(function Autocomplete(props: AutocompleteProps)
     return (
         <div ref={listRef}>
             {suggestions.map((suggestion, index) => (
-                <button
+                <ControlButton
                     key={suggestion.key}
                     type="button"
                     data-suggestion-index={index}
@@ -61,7 +62,7 @@ export const Autocomplete = memo(function Autocomplete(props: AutocompleteProps)
                             {suggestion.description}
                         </span>
                     )}
-                </button>
+                </ControlButton>
             ))}
         </div>
     )

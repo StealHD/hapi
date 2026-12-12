@@ -2,6 +2,7 @@
  * TraceSection — shows child tool calls inside a Task/Agent tool dialog.
  * Placed between Input and Result sections.
  */
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useState } from 'react'
 import { isObject, safeStringify } from '@hapi/protocol'
 import type { ChatBlock, ToolCallBlock } from '@/chat/types'
@@ -155,7 +156,7 @@ function TraceSectionInner({
     return (
         <div className="flex flex-col gap-1">
             {/* Header row — clickable to toggle */}
-            <button
+            <ControlButton
                 type="button"
                 className="flex items-center gap-1 text-left text-xs font-medium text-[var(--app-hint)] hover:text-[var(--app-fg)] transition-colors"
                 onClick={() => setOpen((v) => !v)}
@@ -164,7 +165,7 @@ function TraceSectionInner({
                 <span className="w-3 text-center select-none">{open ? '▾' : '▸'}</span>
                 <span>{t('tool.trace')}</span>
                 <span className="font-mono font-normal opacity-70">({summaryText})</span>
-            </button>
+            </ControlButton>
 
             {open ? (
                 <div className={fixedHeight ? 'min-h-[260px] max-h-[45vh] overflow-y-auto pr-1' : undefined}>
@@ -241,7 +242,7 @@ function TraceChildRow({ child, metadata, expanded, onToggle, mode }: TraceChild
 
         return (
             <div className={rowClassName}>
-                <button
+                <ControlButton
                     type="button"
                     className="flex items-center gap-2 text-left text-xs text-[var(--app-hint)] hover:text-[var(--app-fg)] transition-colors disabled:pointer-events-none"
                     onClick={onToggle}
@@ -250,7 +251,7 @@ function TraceChildRow({ child, metadata, expanded, onToggle, mode }: TraceChild
                     {chevron}
                     <span className="font-medium">{label}</span>
                     <span className="min-w-0 truncate">{preview}</span>
-                </button>
+                </ControlButton>
                 {expanded && (
                     <div className={detailClassName}>
                         <MarkdownRenderer content={child.text} />
@@ -263,7 +264,7 @@ function TraceChildRow({ child, metadata, expanded, onToggle, mode }: TraceChild
     if (child.kind === 'cli-output') {
         return (
             <div className={rowClassName}>
-                <button
+                <ControlButton
                     type="button"
                     className="flex items-center gap-2 text-left text-xs text-[var(--app-hint)] hover:text-[var(--app-fg)] transition-colors disabled:pointer-events-none"
                     onClick={onToggle}
@@ -272,7 +273,7 @@ function TraceChildRow({ child, metadata, expanded, onToggle, mode }: TraceChild
                     {chevron}
                     <span className="font-medium">Output</span>
                     <span className="min-w-0 truncate">{child.text.trim().split('\n')[0]}</span>
-                </button>
+                </ControlButton>
                 {expanded && (
                     <div className={detailPlainClassName}>
                         <CodeBlock code={child.text} language="text" />
@@ -306,7 +307,7 @@ function TraceChildRow({ child, metadata, expanded, onToggle, mode }: TraceChild
 
     return (
         <div className={rowClassName}>
-            <button
+            <ControlButton
                 type="button"
                 className="flex items-center gap-2 text-left text-xs text-[var(--app-hint)] hover:text-[var(--app-fg)] transition-colors disabled:pointer-events-none"
                 onClick={onToggle}
@@ -317,7 +318,7 @@ function TraceChildRow({ child, metadata, expanded, onToggle, mode }: TraceChild
                     <TaskStateIcon state={child.tool.state} />
                 </span>
                 <span className={isSessionMode ? 'min-w-0 truncate font-mono' : 'font-mono break-all'}>{label}</span>
-            </button>
+            </ControlButton>
 
             {expanded && (
                 <div className={isSessionMode ? 'flex flex-col gap-2' : 'ml-8 flex flex-col gap-2 rounded border border-[var(--app-border)] p-2'}>

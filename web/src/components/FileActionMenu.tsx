@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useId } from 'react'
 import { safeCopyToClipboard } from '@/lib/clipboard'
 import { usePlatform } from '@/hooks/usePlatform'
@@ -57,7 +58,7 @@ export function FileActionMenu(props: FileActionMenuProps) {
     return (
         <div
             ref={menuRef}
-            className="fixed z-50 box-border w-max max-w-[calc(100vw-16px)] rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] p-1 shadow-lg animate-menu-pop"
+            className="glass-panel fixed z-50 box-border w-max max-w-[calc(100vw-16px)] rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] p-1 shadow-lg animate-menu-pop"
             style={menuStyle}
         >
             <div
@@ -72,7 +73,7 @@ export function FileActionMenu(props: FileActionMenuProps) {
                 aria-labelledby={headingId}
                 className="flex flex-col gap-1"
             >
-                <button
+                <ControlButton
                     type="button"
                     role="menuitem"
                     className={itemClassName}
@@ -81,9 +82,9 @@ export function FileActionMenu(props: FileActionMenuProps) {
                 >
                     <CopyIcon className="h-[18px] w-[18px] text-[var(--app-hint)]" />
                     {t('file.menu.copyPath')}
-                </button>
+                </ControlButton>
 
-                <button
+                <ControlButton
                     type="button"
                     role="menuitem"
                     className={itemClassName}
@@ -92,9 +93,9 @@ export function FileActionMenu(props: FileActionMenuProps) {
                 >
                     <CopyIcon className="h-[18px] w-[18px] text-[var(--app-hint)]" />
                     {t('file.menu.copyAbsolutePath')}
-                </button>
+                </ControlButton>
 
-                <button
+                <ControlButton
                     type="button"
                     role="menuitem"
                     className={itemClassName}
@@ -102,7 +103,7 @@ export function FileActionMenu(props: FileActionMenuProps) {
                 >
                     <PlusCircleIcon className="h-[18px] w-[18px] text-[var(--app-hint)]" />
                     {t('file.menu.addToComposer')}
-                </button>
+                </ControlButton>
             </div>
         </div>
     )

@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useCallback, useEffect, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode, type SyntheticEvent, type WheelEvent } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { useRouter } from '@tanstack/react-router'
@@ -328,7 +329,7 @@ export function ImagePreview(props: {
 
     return (
         <>
-            <button
+            <ControlButton
                 ref={triggerRef}
                 type="button"
                 onPointerDown={handleTriggerPointerDown}
@@ -362,7 +363,7 @@ export function ImagePreview(props: {
                 />
                 {props.caption}
                 <span className="sr-only">{props.fileName}</span>
-            </button>
+            </ControlButton>
 
             <DialogPrimitive.Root
                 open={viewerOpen}
@@ -388,14 +389,14 @@ export function ImagePreview(props: {
                 >
                     <DialogPrimitive.Title className="sr-only">{activePreview.label}</DialogPrimitive.Title>
                     <div className="flex shrink-0 items-center gap-2 border-b border-white/10 bg-black/50 px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] max-sm:gap-1">
-                        <button
+                        <ControlButton
                             type="button"
                             onClick={closeViewer}
                             className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-white/10 hover:bg-white/20 max-sm:order-1"
                             title="Close"
                         >
                             <CloseIcon className="h-4 w-4" />
-                        </button>
+                        </ControlButton>
                         <div
                             data-image-preview-info="desktop"
                             className="flex min-w-0 flex-1 items-center gap-2 text-sm max-sm:hidden"
@@ -411,7 +412,7 @@ export function ImagePreview(props: {
                             data-image-preview-controls=""
                             className="order-0 ml-auto flex shrink-0 items-center gap-2 max-sm:order-2 max-sm:gap-1"
                         >
-                            <button
+                            <ControlButton
                                 type="button"
                                 onClick={() => zoomBy(-IMAGE_SCALE_STEP)}
                                 className="flex h-8 w-8 items-center justify-center rounded bg-white/10 hover:bg-white/20 disabled:opacity-40"
@@ -419,16 +420,16 @@ export function ImagePreview(props: {
                                 title="Zoom out"
                             >
                                 <MinusIcon className="h-4 w-4" />
-                            </button>
-                            <button
+                            </ControlButton>
+                            <ControlButton
                                 type="button"
                                 onClick={resetView}
                                 className="flex h-8 items-center justify-center rounded bg-white/10 px-3 text-sm hover:bg-white/20"
                                 title="Reset zoom"
                             >
                                 {Math.round(scale * 100)}%
-                            </button>
-                            <button
+                            </ControlButton>
+                            <ControlButton
                                 type="button"
                                 onClick={() => zoomBy(IMAGE_SCALE_STEP)}
                                 className="flex h-8 w-8 items-center justify-center rounded bg-white/10 hover:bg-white/20 disabled:opacity-40"
@@ -436,10 +437,10 @@ export function ImagePreview(props: {
                                 title="Zoom in"
                             >
                                 <PlusIcon className="h-4 w-4" />
-                            </button>
+                            </ControlButton>
                             {hasMultiplePreviews ? (
                                 <>
-                                    <button
+                                    <ControlButton
                                         type="button"
                                         onClick={() => showPreview(previewIndex - 1)}
                                         className="flex h-8 w-8 items-center justify-center rounded bg-white/10 text-lg hover:bg-white/20 disabled:opacity-40"
@@ -448,11 +449,11 @@ export function ImagePreview(props: {
                                         aria-label="Previous image"
                                     >
                                         <ArrowLeftIcon className="h-4 w-4" />
-                                    </button>
+                                    </ControlButton>
                                     <span className="min-w-10 text-center text-xs tabular-nums text-white/70">
                                         {previewIndex + 1} / {previewImages.length}
                                     </span>
-                                    <button
+                                    <ControlButton
                                         type="button"
                                         onClick={() => showPreview(previewIndex + 1)}
                                         className="flex h-8 w-8 items-center justify-center rounded bg-white/10 text-lg hover:bg-white/20 disabled:opacity-40"
@@ -461,7 +462,7 @@ export function ImagePreview(props: {
                                         aria-label="Next image"
                                     >
                                         <ArrowRightIcon className="h-4 w-4" />
-                                    </button>
+                                    </ControlButton>
                                 </>
                             ) : null}
                         </div>

@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { diffLines } from 'diff'
 import type { CSSProperties } from 'react'
 import { useMemo } from 'react'
@@ -48,7 +49,7 @@ function DiffWrapToggle() {
     const { codeWrap, setCodeWrap } = useCodeWrapToggle()
 
     return (
-        <button
+        <ControlButton
             type="button"
             data-hapi-code-wrap-toggle="true"
             data-hapi-wrap-enable-label={t('code.wrap.enable')}
@@ -66,7 +67,7 @@ function DiffWrapToggle() {
             aria-pressed={codeWrap}
         >
             <WrapIcon className="h-3.5 w-3.5" />
-        </button>
+        </ControlButton>
     )
 }
 
@@ -119,7 +120,7 @@ export function DiffView(props: {
             <div className="overflow-hidden rounded-2xl bg-[var(--app-code-bg)] transition-colors">
                 <div className="flex items-center gap-3 bg-[var(--app-code-header-bg)] px-3 py-2">
                     <DialogTrigger asChild>
-                        <button
+                        <ControlButton
                             type="button"
                             aria-label={props.filePath ? `Open diff for ${props.filePath}` : 'Open diff preview'}
                             className={cn(
@@ -143,7 +144,7 @@ export function DiffView(props: {
                                 <DiffStatBadge tone="removed" value={stats.deletions} />
                                 <span className="text-xs font-medium text-[var(--app-link)]">{t('diff.view')}</span>
                             </div>
-                        </button>
+                        </ControlButton>
                     </DialogTrigger>
                     <DiffWrapToggle />
                 </div>

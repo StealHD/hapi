@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { formatMachineHealthInline, type MachineHealthPresentation } from '@/lib/machineHealth'
@@ -49,7 +50,7 @@ function MachineFilterChip(props: {
     // The button carries the pill's padding so the entire visible chip is
     // clickable; when a health popup wraps it, the wrapper only draws the border.
     const button = (
-        <button
+        <ControlButton
             type="button"
             onClick={() => onSelect(machine.id)}
             aria-pressed={selected}
@@ -59,12 +60,12 @@ function MachineFilterChip(props: {
         >
             <span className="max-w-32 truncate">{machine.label}</span>
             <span className="tabular-nums opacity-70">({machine.sessionCount})</span>
-        </button>
+        </ControlButton>
     )
 
     if (!hasHealth) {
         return (
-            <button
+            <ControlButton
                 type="button"
                 onClick={() => onSelect(machine.id)}
                 aria-pressed={selected}
@@ -73,7 +74,7 @@ function MachineFilterChip(props: {
             >
                 <span className="max-w-32 truncate">{machine.label}</span>
                 <span className="tabular-nums opacity-70">({machine.sessionCount})</span>
-            </button>
+            </ControlButton>
         )
     }
 
@@ -107,7 +108,7 @@ export function MachineFilterBar(props: {
             aria-label={t('sessions.machineFilter.label')}
             className="flex flex-wrap items-center gap-1.5 px-2 pb-2 max-md:hidden"
         >
-            <button
+            <ControlButton
                 type="button"
                 onClick={() => props.onChange(null)}
                 aria-pressed={props.value === null}
@@ -115,7 +116,7 @@ export function MachineFilterBar(props: {
             >
                 <span className="truncate">{t('sessions.machineFilter.all')}</span>
                 <span className="tabular-nums opacity-70">({props.totalCount})</span>
-            </button>
+            </ControlButton>
             {props.machines.map((machine) => (
                 <MachineFilterChip
                     key={machine.id}
@@ -182,7 +183,7 @@ export function MachineFilterMenuRow(props: {
     const { t } = useTranslation()
     const hasHealth = props.healthPresentation && props.healthPresentation.metrics.length > 0
     return (
-        <button
+        <ControlButton
             type="button"
             role="menuitemradio"
             aria-checked={props.selected}
@@ -203,7 +204,7 @@ export function MachineFilterMenuRow(props: {
                     </span>
                 ) : null}
             </span>
-        </button>
+        </ControlButton>
     )
 }
 
@@ -347,7 +348,7 @@ export function MachineFilterMenu(props: {
 
     return (
         <div ref={wrapperRef} className="relative shrink-0 md:hidden">
-            <button
+            <ControlButton
                 ref={triggerRef}
                 type="button"
                 onClick={() => setOpen(value => !value)}
@@ -361,7 +362,7 @@ export function MachineFilterMenu(props: {
                 {props.value !== null ? (
                     <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-[var(--app-link)]" />
                 ) : null}
-            </button>
+            </ControlButton>
             {open ? (
                 <>
                     <button

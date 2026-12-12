@@ -1234,7 +1234,7 @@ export const RichComposerInput = forwardRef<RichComposerInputHandle, Props>(func
                     <div
                         role="tooltip"
                         data-testid="rich-composer-mention-tooltip"
-                        className="pointer-events-none fixed z-[80] w-[min(20rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-full rounded-lg border border-[var(--app-border)] bg-[var(--app-secondary-bg)] px-2.5 py-2 text-[var(--app-fg)] shadow-lg"
+                        className="glass-panel pointer-events-none fixed z-[80] w-[min(20rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-full rounded-lg border border-[var(--app-border)] bg-[var(--app-secondary-bg)] px-2.5 py-2 text-[var(--app-fg)] shadow-lg"
                         style={{ top: mentionTooltip.top, left: mentionTooltip.left }}
                     >
                         {mentionTooltip.session ? (

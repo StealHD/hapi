@@ -13,7 +13,10 @@ const SEARCH_PLACEHOLDER = 'Search title/path/Agent/machine/ID…'
 const SEARCH_SCOPE_LABEL = 'Search scope'
 
 afterEach(() => cleanup())
-beforeEach(() => window.localStorage.clear())
+beforeEach(() => {
+    window.localStorage.clear()
+    window.localStorage.setItem('hapi-session-list-layout', 'projects')
+})
 
 function makeSession(overrides: Partial<SessionSummary> & { id: string }): SessionSummary {
     return {
@@ -124,6 +127,48 @@ const multiMachineSessions = [
 describe('SessionList machine filter', () => {
     beforeEach(() => {
         window.localStorage.clear()
+        window.localStorage.setItem('hapi-session-list-layout', 'projects')
+    })
+
+    it('quick-starts from the activity project root and omits the action outside allowed or online hosts', () => {
+        localStorage.setItem('hapi-session-list-layout', 'recent')
+        localStorage.setItem('hapi-session-list-activity-grouping', 'machine')
+        const mac = makeMachine({ id: 'mac', metadata: {
+            host: 'mac', platform: 'darwin', happyCliVersion: 'test', workspaceRoots: ['/work'],
+        } })
+        const offline = makeMachine({ id: 'offline', active: false })
+        const codexProject = { id: 'app', root: '/work/app', name: 'HAPI', position: 0 }
+        const sessions = [
+            makeSession({ id: 'subdir', metadata: { path: '/work/app/web', machineId: 'mac', name: 'UI', codexProject } }),
+            makeSession({ id: 'branch', metadata: {
+                path: '/checkout', machineId: 'mac', name: 'Review',
+                worktree: { basePath: '/work/app', branch: 'feature', name: 'feature' },
+            } }),
+            makeSession({ id: 'outside', metadata: { path: '/other/denied', machineId: 'mac', name: 'Outside' } }),
+            makeSession({ id: 'offline', metadata: { path: '/work/app', machineId: 'offline', name: 'Backup' } }),
+        ]
+        const quick = vi.fn()
+        const advanced = vi.fn()
+        const { container } = renderWithProviders(
+            <SessionList sessions={sessions} machinesById={{ mac, offline }}
+                onSelect={vi.fn()} onNewSession={vi.fn()} onRefresh={vi.fn()}
+                onQuickProjectSession={quick} onNewSessionInDirectory={advanced}
+                isLoading={false} renderHeader={false} api={null} />
+        )
+
+        expect(container.querySelectorAll('[data-activity-project]')).toHaveLength(3)
+        const launch = screen.getByRole('button', { name: 'New session in this directory' })
+        const project = launch.closest<HTMLElement>('[data-activity-project]')!
+        expect(project).toHaveAttribute('data-activity-project', '/work/app')
+        expect(project.closest('[data-activity-machine-id]')).toHaveAttribute('data-activity-machine-id', 'mac')
+        const toggle = project.querySelector('button')!
+        expect(toggle).toHaveTextContent('HAPI')
+        expect(within(toggle).getByText('2')).toBeInTheDocument()
+        const open = toggle.getAttribute('aria-expanded')
+        fireEvent.click(launch)
+        expect(quick).toHaveBeenCalledWith({ machineId: 'mac', directory: '/work/app' })
+        expect(advanced).not.toHaveBeenCalled()
+        expect(toggle).toHaveAttribute('aria-expanded', open)
     })
 
     it('lists a second device before its first session, retains empty projects and keeps their names device-scoped', () => {
@@ -389,6 +434,8 @@ describe('SessionList machine filter', () => {
         expect(within(menu).getByRole('group', { name: 'Show' })).toBeTruthy()
         expect(within(menu).getByRole('group', { name: 'Filter sessions by machine' })).toBeTruthy()
         expect(Array.from(menu.querySelectorAll('[role="menuitemradio"], [role="menuitemcheckbox"], [role="menuitem"]')).map((item) => item.textContent?.replace(/\s+/g, ''))).toEqual([
+            'Recentsessions',
+            'Byproject',
             'Lastmessage',
             'Datecreated',
             'Activefirst',
@@ -420,6 +467,8 @@ describe('SessionList session filter menu', () => {
 
         const menu = screen.getByRole('menu', { name: 'Sort and filter' })
         expect(Array.from(menu.querySelectorAll('[role="menuitemradio"], [role="menuitemcheckbox"], [role="menuitem"]')).map((item) => item.textContent)).toEqual([
+            'Recent sessions',
+            'By project',
             'Last message',
             'Date created',
             'Active first',

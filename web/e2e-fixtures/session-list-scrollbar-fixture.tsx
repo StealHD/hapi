@@ -7,6 +7,7 @@ import { SessionList } from '../src/components/SessionList'
 import type { SessionSummary } from '../src/types/api'
 
 const twoProjects = new URLSearchParams(location.search).has('two-projects')
+if (twoProjects) localStorage.setItem('hapi-session-list-layout', 'projects')
 const sessions: SessionSummary[] = Array.from({ length: twoProjects ? 16 : 40 }, (_, index) => ({
     id: `session-list-scroll-${index}`,
     active: true,

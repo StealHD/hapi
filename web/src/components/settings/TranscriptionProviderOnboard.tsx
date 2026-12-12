@@ -1,3 +1,4 @@
+import { ControlInput } from '@/components/ui/glass-controls'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, type ApiClient, type TranscriptionCredentialStatus, type TranscriptionCredentialsUpdate } from '@/api/client'
 import { useTranslation } from '@/lib/use-translation'
@@ -305,7 +306,7 @@ export function TranscriptionProviderOnboard(props: {
                 <>
                     <label className="block space-y-1">
                         <span className="text-sm font-medium text-[var(--app-fg)]">{t('settings.voice.credentials.baseUrl')}</span>
-                        <input
+                        <ControlInput
                             type="url"
                             value={baseUrl}
                             onChange={(event) => setBaseUrl(event.target.value)}
@@ -316,7 +317,7 @@ export function TranscriptionProviderOnboard(props: {
                     </label>
                     <label className="block space-y-1">
                         <span className="text-sm font-medium text-[var(--app-fg)]">{t('settings.voice.credentials.model')}</span>
-                        <input
+                        <ControlInput
                             type="text"
                             value={model}
                             onChange={(event) => setModel(event.target.value)}
@@ -330,7 +331,7 @@ export function TranscriptionProviderOnboard(props: {
 
             <label className="block space-y-1">
                 <span className="text-sm font-medium text-[var(--app-fg)]">{t('settings.voice.credentials.apiKey')}</span>
-                <input
+                <ControlInput
                     type="password"
                     autoComplete="off"
                     spellCheck={false}
@@ -352,7 +353,7 @@ export function TranscriptionProviderOnboard(props: {
                         <span className="text-sm font-medium text-[var(--app-fg)]">
                             {t('settings.voice.credentials.maxDuration.label')}
                         </span>
-                        <input
+                        <ControlInput
                             type="number"
                             min={VOICE_MAX_DURATION_MIN_SECONDS}
                             max={VOICE_MAX_DURATION_MAX_SECONDS}

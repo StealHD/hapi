@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useMemo } from 'react'
 import { stripAnsiAndControls } from '@/components/assistant-ui/markdown-utils'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
@@ -117,10 +118,10 @@ export function CliOutputBlock(props: { text: string }) {
     const title = commandName ?? t('terminal.commandName')
 
     return (
-        <div className="overflow-hidden rounded-[20px] bg-[var(--app-tool-card-bg)] p-3 shadow-none">
+        <div className="glass-row overflow-hidden rounded-[20px] bg-[var(--app-tool-card-bg)] p-3 shadow-none">
             <Dialog>
                 <DialogTrigger asChild>
-                    <button type="button" className="w-full text-left">
+                    <ControlButton type="button" className="w-full text-left">
                         <div className="flex flex-col gap-2">
                             <div className="flex items-center justify-between gap-3">
                                 <div className="min-w-0 flex items-center gap-2">
@@ -145,7 +146,7 @@ export function CliOutputBlock(props: { text: string }) {
                                 collapsedHeight={PREVIEW_MAX_HEIGHT}
                             />
                         </div>
-                    </button>
+                    </ControlButton>
                 </DialogTrigger>
                 <DialogContent className="max-w-3xl">
                     <DialogHeader>

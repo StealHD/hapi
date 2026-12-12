@@ -1,3 +1,7 @@
+import { GlassButton } from '@/components/liquid-glass/glass-button'
+import { headerLensOptics } from '@/components/ui/glass-optics'
+import { useContext } from 'react'
+import { WorkspaceBackContext } from '@/components/WorkspaceDock'
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router'
 import { useTranslation } from '@/lib/use-translation'
 import { useAppGoBack } from '@/hooks/useAppGoBack'
@@ -15,6 +19,7 @@ function BackIcon() {
 export default function SettingsLayout() {
     const { t } = useTranslation()
     const goBack = useAppGoBack()
+    const workspaceBack = useContext(WorkspaceBackContext)
     const navigate = useNavigate()
     const pathname = useLocation({ select: (location) => location.pathname })
     const category = getSettingsCategory(pathname)
@@ -27,22 +32,22 @@ export default function SettingsLayout() {
 
     return (
         <div className="flex h-full min-h-0 flex-col bg-[var(--app-bg)]">
-            <header className="shrink-0 border-b border-[var(--app-border)] bg-[var(--app-bg)] pt-[var(--route-safe-area-top,env(safe-area-inset-top))]">
-                <div className="mx-auto flex w-full max-w-content items-center gap-2 p-3">
-                    <button type="button" onClick={goBack} aria-label={t('common.back')} className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] lg:hidden">
+            <header data-glass-skip className="settings-page-header shrink-0 border-b border-[var(--app-border)] bg-[var(--app-bg)]">
+                <div className="workspace-page-bar mx-auto flex w-full max-w-content items-center gap-2 p-3 pt-[calc(0.75rem+var(--route-safe-area-top,env(safe-area-inset-top)))]">
+                    <GlassButton type="button" optics={headerLensOptics} onClick={() => {
+                        if (workspaceBack || !window.matchMedia('(min-width: 64rem)').matches) goBack()
+                        else void navigate({ to: '/sessions' })
+                    }} aria-label={t('common.back')} className="workspace-clear-button">
                         <BackIcon />
-                    </button>
-                    <button type="button" onClick={() => navigate({ to: '/sessions' })} aria-label={t('common.back')} className="hidden h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] lg:flex">
-                        <BackIcon />
-                    </button>
+                    </GlassButton>
                     <div className="min-w-0 flex-1 font-semibold">
-                        <h1 className="truncate text-lg lg:hidden">{mobileTitle}</h1>
-                        <h1 className="hidden text-lg lg:block">{t('settings.title')}</h1>
+                        <h1 className="workspace-page-title truncate text-lg lg:hidden">{mobileTitle}</h1>
+                        <h1 className="workspace-page-title hidden truncate text-lg lg:block">{t('settings.title')}</h1>
                     </div>
                 </div>
             </header>
 
-            <div className="min-h-0 flex-1">
+            <div className="workspace-page-content min-h-0 flex-1">
                 <div className="mx-auto flex h-full w-full max-w-content min-h-0">
                     <aside className="hidden w-56 shrink-0 border-r border-[var(--app-border)] lg:block">
                         <SettingsNav activeId={category?.id ?? 'display'} />

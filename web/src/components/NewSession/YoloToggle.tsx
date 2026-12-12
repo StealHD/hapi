@@ -1,3 +1,4 @@
+import { GlassToggle } from '@/components/settings/GlassToggle'
 import { useTranslation } from '@/lib/use-translation'
 
 export function YoloToggle(props: {
@@ -28,17 +29,12 @@ export function YoloToggle(props: {
                         </span>
                     ) : null}
                 </div>
-                <label className="relative inline-flex h-5 w-9 items-center">
-                    <input
-                        type="checkbox"
-                        checked={props.yoloMode}
-                        onChange={(e) => props.onToggle(e.target.checked)}
-                        disabled={props.isDisabled}
-                        className="peer sr-only"
-                    />
-                    <span className="absolute inset-0 rounded-full bg-[var(--app-border)] transition-colors peer-checked:bg-[var(--app-link)] peer-disabled:opacity-50" />
-                    <span className="absolute left-0.5 h-4 w-4 rounded-full bg-[var(--app-bg)] transition-transform peer-checked:translate-x-4 peer-disabled:opacity-50" />
-                </label>
+                <GlassToggle
+                    label={t('newSession.yolo.title')}
+                    checked={props.yoloMode}
+                    disabled={props.isDisabled}
+                    onChange={props.onToggle}
+                />
             </div>
         </div>
     )

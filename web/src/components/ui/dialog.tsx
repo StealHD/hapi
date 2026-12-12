@@ -1,5 +1,7 @@
 import * as React from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
+import { GlassLayer } from '@/components/liquid-glass/glass-layer'
+import { surfaceOptics } from './glass-optics'
 import { cn } from '@/lib/utils'
 import { CloseIcon } from '@/components/icons'
 import { useTranslation } from '@/lib/use-translation'
@@ -18,19 +20,22 @@ export const DialogContent = React.forwardRef<
     const { t } = useTranslation()
     return (
         <DialogPrimitive.Portal>
-            <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50" />
+            <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/35" />
             <DialogPrimitive.Content
+                data-glass-host=""
                 ref={ref}
                 className={cn(
-                    'fixed left-1/2 top-1/2 z-50 w-[calc(100vw-24px)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-xl bg-[var(--app-dialog-bg)] p-4 shadow-2xl',
+                    'fixed left-1/2 top-1/2 z-50 isolate w-[calc(100vw-24px)] max-w-lg -translate-x-1/2 -translate-y-1/2 glass-panel glass-surface rounded-[22px] p-5',
                     className
                 )}
                 {...props}
             >
+                <GlassLayer material="tinted" optics={surfaceOptics} swell={false} pull={false} />
                 {children}
                 <DialogPrimitive.Close
+                    data-glass-control="button"
                     className={cn(
-                        'absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]',
+                        'glass-tap absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--app-subtle-bg)] text-[var(--app-icon-fg)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]',
                         closeButtonClassName
                     )}
                     aria-label={t('button.close')}

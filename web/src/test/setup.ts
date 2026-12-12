@@ -6,6 +6,14 @@ afterEach(() => {
     cleanup()
 })
 
+// jsdom has no canvas backend. Return the same fallback value as a browser
+// without a usable graphics context instead of logging on every glass control.
+Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+    configurable: true,
+    writable: true,
+    value: () => null,
+})
+
 // Node 25+ exposes its own Web Storage globals, which shadow jsdom's. Tests spy on
 // Storage.prototype and pass localStorage to StorageEvent, so both must be jsdom's.
 const jsdomWindow = (globalThis as typeof globalThis & { jsdom: { window: Window } }).jsdom.window

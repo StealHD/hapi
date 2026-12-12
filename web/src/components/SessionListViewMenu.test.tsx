@@ -23,7 +23,8 @@ describe('SessionListViewMenu', () => {
         renderMenu()
         expect(screen.getByRole('menuitemradio', { name: 'Last message' })).toHaveAttribute('aria-checked', 'true')
         expect(screen.getByRole('menuitemradio', { name: 'All sessions' })).toHaveAttribute('aria-checked', 'true')
-        expect(screen.getByRole('menuitemcheckbox', { name: 'Active first' })).toHaveAttribute('aria-checked', 'true')
+        expect(screen.getByRole('menuitemradio', { name: 'Recent sessions' })).toHaveAttribute('aria-checked', 'true')
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Active first' })).toHaveAttribute('aria-checked', 'false')
         expect(screen.queryByRole('menuitem', { name: 'Reset to default' })).toBeNull()
     })
 
@@ -32,7 +33,8 @@ describe('SessionListViewMenu', () => {
         fireEvent.click(screen.getByRole('menuitemradio', { name: 'Date created' }))
         fireEvent.click(screen.getByRole('menuitemradio', { name: 'Archived only' }))
         fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Active first' }))
-        expect(onChange.mock.calls).toEqual([[{ sort: 'created' }], [{ status: 'archived' }], [{ activeFirst: false }]])
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'By project' }))
+        expect(onChange.mock.calls).toEqual([[{ sort: 'created' }], [{ status: 'archived' }], [{ activeFirst: true }], [{ layout: 'projects' }]])
         expect(screen.getByRole('menu')).toBeTruthy()
     })
 

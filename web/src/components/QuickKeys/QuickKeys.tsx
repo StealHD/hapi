@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
 import { useLongPress } from '@/hooks/useLongPress'
@@ -117,8 +118,9 @@ function QuickKeyButton(props: {
     })
 
     return (
-        <button
+        <ControlButton
             type="button"
+            data-glass-flat
             {...longPressHandlers}
             onPointerDown={handlePointerDown}
             disabled={disabled}
@@ -130,7 +132,7 @@ function QuickKeyButton(props: {
             title={popupDescription ? `${input.description} (long press: ${popupDescription})` : input.description}
         >
             {input.label}
-        </button>
+        </ControlButton>
     )
 }
 

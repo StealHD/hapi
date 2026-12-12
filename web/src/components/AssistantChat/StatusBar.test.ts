@@ -1,25 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import {
-    formatCompactContextUsageLabel,
     formatContextUsageLabel,
     getContextWarning,
     getContextUsageDetails,
-    shouldShowCodexFastBadge
-} from './StatusBar'
+} from './ContextUsage'
+import { shouldShowCodexFastBadge } from './StatusBar'
 
 describe('context warning colors', () => {
     it('keeps usage below 70% muted', () => {
-        expect(getContextWarning(69, 100).color).toBe('text-[var(--app-hint)]')
+        expect(getContextWarning(69, 100).color).toBe('text-[var(--app-icon-fg)]')
     })
 
     it('shows a warning from 70% through below 90%', () => {
-        expect(getContextWarning(70, 100).color).toBe('text-amber-500')
-        expect(getContextWarning(89, 100).color).toBe('text-amber-500')
+        expect(getContextWarning(70, 100).color).toBe('text-[var(--app-badge-warning-text)]')
+        expect(getContextWarning(89, 100).color).toBe('text-[var(--app-badge-warning-text)]')
     })
 
     it('shows danger at 90% and above', () => {
-        expect(getContextWarning(90, 100).color).toBe('text-red-500')
-        expect(getContextWarning(95, 100).color).toBe('text-red-500')
+        expect(getContextWarning(90, 100).color).toBe('text-[var(--app-badge-error-text)]')
+        expect(getContextWarning(95, 100).color).toBe('text-[var(--app-badge-error-text)]')
     })
 })
 
@@ -28,8 +27,10 @@ describe('context usage labels', () => {
         expect(formatContextUsageLabel(90_000, 258_000)).toBe('35% · 90k / 258k')
     })
 
-    it('uses the compact parenthesized mobile label with a fixed English suffix', () => {
-        expect(formatCompactContextUsageLabel(186_000, 262_000)).toBe('ctx 262k (29% left)')
+    it('keeps used and remaining percentages complementary for the ring', () => {
+        expect(getContextUsageDetails(186_000, 262_000, null)).toMatchObject({
+            usedPercentage: 71, remainingPercentage: 29
+        })
     })
 
     it('orders cache, used, and remaining metrics for the desktop details', () => {
@@ -44,7 +45,6 @@ describe('context usage labels', () => {
 
     it('keeps external and detailed percentages complementary at rounding midpoints', () => {
         expect(formatContextUsageLabel(69, 200)).toBe('35% · 69 / 200')
-        expect(formatCompactContextUsageLabel(69, 200)).toBe('ctx 200 (65% left)')
         expect(getContextUsageDetails(69, 200, 0)).toMatchObject({
             usedPercentage: 35,
             remainingPercentage: 65

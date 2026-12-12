@@ -1,3 +1,4 @@
+import { ControlButton, ControlTextarea } from '@/components/ui/glass-controls'
 import { accountStorage } from '@/lib/accountStorage'
 import {
     type FormEvent as ReactFormEvent,
@@ -358,7 +359,7 @@ function ScratchlistInventory({
                 return (
                     <li
                         key={entry.id}
-                        className="flex flex-col gap-1 rounded-md bg-[var(--app-bg)] px-2 py-1.5 shadow-sm"
+                        className="glass-row flex flex-col gap-1 rounded-md bg-[var(--app-bg)] px-2 py-1.5 shadow-sm"
                         data-testid="scratchlist-entry"
                     >
                         <div className="flex items-start gap-2">
@@ -382,7 +383,7 @@ function ScratchlistInventory({
                             </div>
                             <div className="flex shrink-0 items-center gap-0.5 text-[var(--app-hint)]">
                             <EntryAgeIndicator entry={entry} />
-                            <button
+                            <ControlButton
                                 type="button"
                                 aria-label={t('scratchlist.action.moveUp')}
                                 title={t('scratchlist.action.moveUp')}
@@ -391,8 +392,8 @@ function ScratchlistInventory({
                                 className="flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-30"
                             >
                                 <ArrowUpIcon />
-                            </button>
-                            <button
+                            </ControlButton>
+                            <ControlButton
                                 type="button"
                                 aria-label={t('scratchlist.action.moveDown')}
                                 title={t('scratchlist.action.moveDown')}
@@ -401,8 +402,8 @@ function ScratchlistInventory({
                                 className="flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-30"
                             >
                                 <ArrowDownIcon />
-                            </button>
-                            <button
+                            </ControlButton>
+                            <ControlButton
                                 type="button"
                                 aria-label={t('scratchlist.action.promoteToComposer')}
                                 title={t('scratchlist.action.promoteToComposer')}
@@ -411,8 +412,8 @@ function ScratchlistInventory({
                                 className="flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-30"
                             >
                                 <PencilIcon />
-                            </button>
-                            <button
+                            </ControlButton>
+                            <ControlButton
                                 type="button"
                                 aria-label={t('scratchlist.action.promoteToQueue')}
                                 title={t('scratchlist.action.promoteToQueue')}
@@ -421,8 +422,8 @@ function ScratchlistInventory({
                                 className="flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-30"
                             >
                                 <SendIcon />
-                            </button>
-                            <button
+                            </ControlButton>
+                            <ControlButton
                                 type="button"
                                 aria-label={
                                     copiedEntryId === entry.id
@@ -440,8 +441,8 @@ function ScratchlistInventory({
                                 className="flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-30 data-[copied]:text-[var(--app-badge-warning-text)]"
                             >
                                 {copiedEntryId === entry.id ? <ClipboardCheckIcon /> : <CopyIcon />}
-                            </button>
-                            <button
+                            </ControlButton>
+                            <ControlButton
                                 type="button"
                                 aria-label={t('scratchlist.action.delete')}
                                 title={t('scratchlist.action.delete')}
@@ -450,7 +451,7 @@ function ScratchlistInventory({
                                 className="flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-30"
                             >
                                 <TrashIcon />
-                            </button>
+                            </ControlButton>
                         </div>
                         </div>
                     </li>
@@ -530,7 +531,7 @@ export function ScratchlistDrawer({
     return (
         <div className="mx-auto w-full max-w-content mb-1">
             <div
-                className="rounded-lg border border-[var(--app-badge-warning-border)] bg-[var(--app-chat-user-surface-bg)]"
+                className="glass-panel rounded-lg border border-[var(--app-badge-warning-border)] bg-[var(--app-chat-user-surface-bg)]"
                 data-testid="scratchlist-drawer"
             >
                 <div className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-[var(--app-fg)]">
@@ -726,10 +727,10 @@ export function ScratchlistPanel({
     return (
         <div className="mx-auto w-full max-w-content mb-1">
             <div
-                className="rounded-lg border border-[var(--app-badge-warning-border)] bg-[var(--app-chat-user-surface-bg)]"
+                className="glass-panel rounded-lg border border-[var(--app-badge-warning-border)] bg-[var(--app-chat-user-surface-bg)]"
                 data-testid="scratchlist-panel"
             >
-                <button
+                <ControlButton
                     type="button"
                     onClick={toggleCollapsed}
                     aria-expanded={!collapsed}
@@ -750,7 +751,7 @@ export function ScratchlistPanel({
                     <span className="text-[var(--app-hint)] text-[11px] tabular-nums">
                         {summary}
                     </span>
-                </button>
+                </ControlButton>
 
                 <div
                     id={`scratchlist-body-${sessionId}`}
@@ -771,7 +772,7 @@ export function ScratchlistPanel({
                     <div className="collapsible-inner" inert={collapsed}>
                         <div className="px-3 pb-3">
                             <form onSubmit={handleSubmit} className="flex items-start gap-2">
-                                <textarea
+                                <ControlTextarea
                                     ref={inputRef}
                                     value={draft}
                                     onChange={(e) => setDraft(e.target.value)}
@@ -783,13 +784,13 @@ export function ScratchlistPanel({
                                     disabled={hasReachedCap}
                                     className="flex-1 min-w-0 resize-none rounded-md bg-[var(--app-bg)] px-2 py-1.5 text-sm text-[var(--app-fg)] placeholder-[var(--app-hint)] focus:outline-none focus:ring-1 focus:ring-[var(--app-link)] disabled:cursor-not-allowed disabled:opacity-50"
                                 />
-                                <button
+                                <ControlButton
                                     type="submit"
                                     disabled={hasReachedCap || draft.trim().length === 0}
                                     className="shrink-0 rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-1.5 text-xs font-medium text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)] disabled:cursor-not-allowed disabled:opacity-40"
                                 >
                                     {t('scratchlist.add')}
-                                </button>
+                                </ControlButton>
                             </form>
                             {hasReachedCap ? (
                                 <p className="mt-1 text-[11px] text-[var(--app-hint)]">
@@ -809,7 +810,7 @@ export function ScratchlistPanel({
                                         return (
                                             <li
                                                 key={entry.id}
-                                                className="flex items-start gap-2 rounded-md bg-[var(--app-bg)] px-2 py-1.5 shadow-sm"
+                                                className="glass-row flex items-start gap-2 rounded-md bg-[var(--app-bg)] px-2 py-1.5 shadow-sm"
                                                 data-testid="scratchlist-entry"
                                             >
                                                 <span className="flex-1 min-w-0 whitespace-pre-wrap break-words text-sm text-[var(--app-fg)] line-clamp-4">
@@ -817,7 +818,7 @@ export function ScratchlistPanel({
                                                 </span>
                                                 <div className="flex shrink-0 items-center gap-0.5 text-[var(--app-hint)]">
                                                     <EntryAgeIndicator entry={entry} />
-                                                    <button
+                                                    <ControlButton
                                                         type="button"
                                                         aria-label={t('scratchlist.action.moveUp')}
                                                         title={t('scratchlist.action.moveUp')}
@@ -826,8 +827,8 @@ export function ScratchlistPanel({
                                                         className="flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-30"
                                                     >
                                                         <ArrowUpIcon />
-                                                    </button>
-                                                    <button
+                                                    </ControlButton>
+                                                    <ControlButton
                                                         type="button"
                                                         aria-label={t('scratchlist.action.moveDown')}
                                                         title={t('scratchlist.action.moveDown')}
@@ -836,8 +837,8 @@ export function ScratchlistPanel({
                                                         className="flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-30"
                                                     >
                                                         <ArrowDownIcon />
-                                                    </button>
-                                                    <button
+                                                    </ControlButton>
+                                                    <ControlButton
                                                         type="button"
                                                         aria-label={t('scratchlist.action.promoteToComposer')}
                                                         title={t('scratchlist.action.promoteToComposer')}
@@ -846,8 +847,8 @@ export function ScratchlistPanel({
                                                         className="flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-30"
                                                     >
                                                         <PencilIcon />
-                                                    </button>
-                                                    <button
+                                                    </ControlButton>
+                                                    <ControlButton
                                                         type="button"
                                                         aria-label={t('scratchlist.action.promoteToQueue')}
                                                         title={t('scratchlist.action.promoteToQueue')}
@@ -856,8 +857,8 @@ export function ScratchlistPanel({
                                                         className="flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-30"
                                                     >
                                                         <SendIcon />
-                                                    </button>
-                                                    <button
+                                                    </ControlButton>
+                                                    <ControlButton
                                                         type="button"
                                                         aria-label={
                                                             copiedEntryId === entry.id
@@ -875,8 +876,8 @@ export function ScratchlistPanel({
                                                         className="flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-30 data-[copied]:text-[var(--app-badge-warning-text)]"
                                                     >
                                                         {copiedEntryId === entry.id ? <ClipboardCheckIcon /> : <CopyIcon />}
-                                                    </button>
-                                                    <button
+                                                    </ControlButton>
+                                                    <ControlButton
                                                         type="button"
                                                         aria-label={t('scratchlist.action.delete')}
                                                         title={t('scratchlist.action.delete')}
@@ -885,7 +886,7 @@ export function ScratchlistPanel({
                                                         className="flex h-6 w-6 items-center justify-center rounded hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-30"
                                                     >
                                                         <TrashIcon />
-                                                    </button>
+                                                    </ControlButton>
                                                 </div>
                                             </li>
                                         )

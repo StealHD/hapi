@@ -2,7 +2,7 @@ import { getAgentConfigDescriptor, type PiThinkingLevelMap } from '@hapi/protoco
 import { getPiThinkingLevelOptions } from '@/components/AssistantChat/piThinkingLevelOptions'
 import { getCodexComposerReasoningEffortOptions } from '@/components/AssistantChat/codexReasoningEffortOptions'
 import { useTranslation } from '@/lib/use-translation'
-import { SelectControl } from '@/components/ui/select-control'
+import { SessionPicker } from './SessionPicker'
 import type { AgentType, CodexReasoningEffort, LaunchEffort } from './types'
 import { CLAUDE_EFFORT_OPTIONS, CODEX_REASONING_EFFORT_OPTIONS, GROK_EFFORT_OPTIONS } from './types'
 
@@ -102,18 +102,13 @@ export function EffortField(props: EffortFieldProps) {
                 {t('newSession.effort')}{' '}
                 <span className="font-normal">({t('newSession.model.optional')})</span>
             </label>
-            <SelectControl
+            <SessionPicker
+                label={t('newSession.effort')}
                 value={value}
-                onChange={(e) => onChange(e.target.value)}
+                options={options}
                 disabled={props.isDisabled}
-                className="py-2 pl-3 text-sm rounded-lg border border-[var(--app-divider)] bg-[var(--app-bg)] text-[var(--app-text)] focus:outline-none focus:ring-2 focus:ring-[var(--app-link)] disabled:opacity-50"
-            >
-                {options.map((option) => (
-                    <option key={option.value} value={option.value}>
-                        {option.label}
-                    </option>
-                ))}
-            </SelectControl>
+                onChange={onChange}
+            />
         </div>
     )
 }

@@ -1,3 +1,5 @@
+import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
+import '@/components/settings/settings-surfaces.css'
 import { useState } from 'react'
 import { getFlavorLabel } from '@hapi/protocol'
 import type { AgentAvailabilityEntry } from '@hapi/protocol'
@@ -45,10 +47,10 @@ export function AgentSelector(props: {
         return (
             <label
                 key={entry.agent}
-                className={`flex items-center gap-1.5 ${entry.available ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}`}
+                className={`settings-agent-option flex min-h-9 items-center gap-1.5 rounded-full px-2.5 ${entry.available ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}`}
                 title={unavailableReason ?? undefined}
             >
-                <input
+                <ControlInput
                     type="radio"
                     name="agent"
                     value={entry.agent}
@@ -56,7 +58,6 @@ export function AgentSelector(props: {
                     onChange={() => props.onAgentChange(entry.agent as AgentType)}
                     disabled={props.isDisabled || !entry.available}
                     aria-label={unavailableReason ? `${label} (${unavailableReason})` : label}
-                    className="accent-[var(--app-link)]"
                 />
                 <AgentFlavorIcon flavor={entry.agent} className="h-4 w-4 shrink-0" />
                 <span className="text-sm">{label}</span>
@@ -72,10 +73,10 @@ export function AgentSelector(props: {
             <label className="text-xs font-medium text-[var(--app-hint)]">
                 {t('newSession.agent')}
             </label>
-            <div className="flex flex-wrap gap-x-3 gap-y-2">
+            <div className="project-agents flex flex-wrap gap-x-3 gap-y-2">
                 {availableAgents.map(renderAgent)}
                 {unavailableAgents.length > 0 ? (
-                    <button
+                    <ControlButton
                         type="button"
                         aria-expanded={showUnavailableAgents}
                         onClick={() => setShowUnavailableAgents((expanded) => !expanded)}
@@ -85,7 +86,7 @@ export function AgentSelector(props: {
                         {showUnavailableAgents
                             ? t('newSession.hideOtherAgents')
                             : t('newSession.moreAgents')}
-                    </button>
+                    </ControlButton>
                 ) : null}
                 {visibleUnavailableAgents.map(renderAgent)}
             </div>

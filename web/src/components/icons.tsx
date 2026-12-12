@@ -23,6 +23,14 @@ function createIcon(paths: ReactNode, props: IconProps, strokeWidth = 1.5) {
     )
 }
 
+export function MachineIcon(props: IconProps) {
+    return createIcon(
+        <><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8m-4-4v4" /></>,
+        props,
+        1.8
+    )
+}
+
 export function CloseIcon(props: IconProps) {
     return createIcon(
         <path d="M6 18 18 6M6 6l12 12" />,
@@ -50,6 +58,17 @@ export function ArrowRightIcon(props: IconProps) {
 export function MinusIcon(props: IconProps) {
     return createIcon(
         <path d="M5 12h14" />,
+        props,
+        2
+    )
+}
+
+export function SearchIcon(props: IconProps) {
+    return createIcon(
+        <>
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.35-4.35" />
+        </>,
         props,
         2
     )

@@ -1,5 +1,6 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import type { CSSProperties, ReactNode, RefObject } from 'react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 /**
@@ -11,7 +12,7 @@ import { createPortal } from 'react-dom'
  * to a static dot once the user has engaged with it (the parent's
  * useFue hook flips `pulsing` to false during the acknowledge window).
  *
- * Visual: 8px circle, defaulting to amber. Caller can override `color`
+ * Visual: 8px circle, defaulting to the theme accent. Caller can override `color`
  * with any Tailwind bg-* class to match the feature's theme.
  *
  * NOT a counter. The entry counter is a separate badge component — by
@@ -25,7 +26,7 @@ export function FueDot(props: {
     ariaLabel?: string
     className?: string
 }) {
-    const color = props.color ?? 'bg-amber-500'
+    const color = props.color ?? 'bg-[var(--app-link)]'
     return (
         <span
             role={props.ariaLabel ? 'status' : undefined}
@@ -33,6 +34,57 @@ export function FueDot(props: {
             aria-hidden={props.ariaLabel ? undefined : true}
             className={`absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full ${color} shadow-sm ${props.pulsing ? 'animate-pulse' : ''} ${props.className ?? ''}`.trim()}
         />
+    )
+}
+
+// Auto-discovered features share the composer's normal flow so their
+// explanation can never cover the input, status or approval actions.
+export function FueInlineHint(props: {
+    title: string
+    body: ReactNode
+    closeAriaLabel: string
+    onDismiss: () => void
+}) {
+    const [open, setOpen] = useState(false)
+    const id = useId()
+    useEffect(() => {
+        const dismiss = (event: KeyboardEvent) => {
+            if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) props.onDismiss()
+        }
+        window.addEventListener('keydown', dismiss)
+        return () => window.removeEventListener('keydown', dismiss)
+    }, [props.onDismiss])
+
+    return (
+        <div role="dialog" data-fue-callout="true" aria-label={props.title} className="chat-feature-hint">
+            <div className="flex items-center">
+                <ControlButton
+                    type="button"
+                    aria-controls={id}
+                    aria-expanded={open}
+                    onClick={() => setOpen(value => !value)}
+                    className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-full pl-3 text-left font-medium"
+                >
+                    <span className="truncate">{props.title}</span>
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true" className={open ? 'shrink-0 rotate-180' : 'shrink-0'}>
+                        <path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                </ControlButton>
+                <ControlButton
+                    type="button"
+                    aria-label={props.closeAriaLabel}
+                    onClick={props.onDismiss}
+                    className="grid size-[44px] shrink-0 place-items-center rounded-full"
+                >
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="m4 4 8 8m0-8-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                    </svg>
+                </ControlButton>
+            </div>
+            <div id={id} hidden={!open} className="max-h-[20dvh] overflow-y-auto break-words px-3 pb-3 text-[var(--app-fg)]">
+                {props.body}
+            </div>
+        </div>
     )
 }
 
@@ -91,9 +143,7 @@ export function computeFueCalloutPlacement(params: {
  * anchor's bounding rect on mount and on viewport changes.
  *
  * Lifetime is owned by the parent (typically by useFue's `status`):
- * mount when `status === 'engaging'`, unmount when status becomes
- * `acknowledged` or the user hits the dismiss button. The 5-second
- * auto-acknowledge timer lives in useFue, so this component just renders.
+ * mount when `status === 'engaging'`, unmount after explicit dismissal.
  */
 export function FueCallout(props: {
     title: string
@@ -208,26 +258,22 @@ export function FueCallout(props: {
                       }
                     : { position: 'fixed', visibility: 'hidden', width: panelWidth }
             }
-            // Solid theme-aware bg + solid amber border. The badge-warning CSS
-            // vars are alpha 0.2 (designed to layer over chat content); using
-            // them here made the popover translucent and unreadable when the
-            // scratchlist drawer (same vars) was open behind it.
-            className="z-[60] rounded-lg border-2 border-amber-500 bg-[var(--app-bg)] shadow-2xl p-3 text-xs text-[var(--app-fg)]"
+            className="glass-panel z-[75] max-h-[min(75dvh,calc(var(--app-viewport-height,100dvh)-16px))] max-w-[calc(100vw-16px)] overflow-y-auto rounded-2xl border border-[var(--app-divider)] bg-[var(--app-dialog-bg)] p-3 text-[0.8125rem] text-[var(--app-fg)] shadow-lg"
         >
             <div className="flex items-start gap-2">
                 <div className="flex-1 min-w-0">
-                    <div className="font-semibold mb-1 text-amber-500">
+                    <div className="font-semibold mb-1 text-[var(--app-link)]">
                         {props.title}
                     </div>
                     <div className="text-[var(--app-fg)] leading-snug">
                         {props.body}
                     </div>
                 </div>
-                <button
+                <ControlButton
                     type="button"
                     onClick={props.onDismiss}
                     aria-label={props.closeAriaLabel ?? 'Dismiss'}
-                    className="flex h-5 w-5 -mr-1 -mt-1 items-center justify-center rounded-full text-[var(--app-fg)]/60 hover:bg-[var(--app-fg)]/10 hover:text-[var(--app-fg)]"
+                    className="flex size-[44px] shrink-0 -mr-2 -mt-2 items-center justify-center rounded-full text-[var(--app-fg)]/60 hover:bg-[var(--app-fg)]/10 hover:text-[var(--app-fg)]"
                 >
                     <svg
                         xmlns="http://www.w3.org/2000/svg"
@@ -243,19 +289,19 @@ export function FueCallout(props: {
                         <line x1="18" y1="6" x2="6" y2="18" />
                         <line x1="6" y1="6" x2="18" y2="18" />
                     </svg>
-                </button>
+                </ControlButton>
             </div>
             {/* Affirmative-action dismiss. No auto-timeout: reading speed
                 varies, and a popover that disappears on its own undercuts
                 the "user is in control" model. */}
             <div className="mt-3 flex justify-end">
-                <button
+                <ControlButton
                     type="button"
                     onClick={props.onDismiss}
-                    className="rounded-md bg-amber-500 px-3 py-1 text-xs font-medium text-white hover:bg-amber-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                    className="min-h-[44px] rounded-full bg-[var(--app-subtle-bg)] px-4 text-sm font-semibold text-[var(--app-link)] hover:bg-[var(--app-secondary-bg)]"
                 >
                     {props.dismissLabel ?? 'Got it'}
-                </button>
+                </ControlButton>
             </div>
         </div>
     )

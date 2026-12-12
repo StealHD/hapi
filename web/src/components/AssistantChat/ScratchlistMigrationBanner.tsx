@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useTranslation } from '@/lib/use-translation'
 
 /**
@@ -50,14 +51,14 @@ export function ScratchlistMigrationBanner({
                         {t('scratchlist.migrationBanner.body')}
                     </div>
                 </div>
-                <button
+                <ControlButton
                     type="button"
                     onClick={onDismiss}
                     className="shrink-0 rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] px-2 py-1 text-xs font-medium text-[var(--app-fg)] hover:bg-[var(--app-subtle-bg)]"
                     data-testid="scratchlist-migration-banner-dismiss"
                 >
                     {t('scratchlist.migrationBanner.dismiss')}
-                </button>
+                </ControlButton>
             </div>
         </div>
     )

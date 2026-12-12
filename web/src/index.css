@@ -2,60 +2,77 @@
 @import "katex/dist/katex.min.css";
 @config "../tailwind.config.ts";
 
+/* Follow HAPI's explicit palette even when the operating system differs. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, [data-theme="oled"], [data-theme="oled"] *));
+
+@font-face {
+    font-family: Geist;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('/fonts/geist-latin-v5.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122;
+}
+
+@theme {
+    --font-sans: Geist, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
 :root {
-    --app-bg: var(--tg-theme-bg-color, #ffffff);
-    --app-fg: var(--tg-theme-text-color, #111827);
-    --app-hint: var(--tg-theme-hint-color, #6b7280);
-    --app-link: var(--tg-theme-link-color, #111827);
-    --app-button: var(--tg-theme-button-color, #111827);
-    --app-button-text: var(--tg-theme-button-text-color, #ffffff);
-    --app-banner-bg: var(--tg-theme-button-color, #111827);
-    --app-banner-text: var(--tg-theme-button-text-color, #ffffff);
-    --app-secondary-bg: var(--tg-theme-secondary-bg-color, #f3f4f6);
+    --app-bg: var(--tg-theme-bg-color, #fbfbfc);
+    --app-fg: var(--tg-theme-text-color, #0b0b0c);
+    --app-hint: var(--tg-theme-hint-color, #66666e);
+    /* Use the darker blue for small text on light surfaces. */
+    --app-accent: var(--tg-theme-link-color, #3291ff);
+    --app-link: var(--tg-theme-link-color, #1b5bcc);
+    --app-button: var(--tg-theme-button-color, #0b0b0c);
+    --app-button-text: var(--tg-theme-button-text-color, #fbfbfc);
+    --app-banner-bg: var(--tg-theme-button-color, #0b0b0c);
+    --app-banner-text: var(--tg-theme-button-text-color, #fbfbfc);
+    --app-secondary-bg: var(--tg-theme-secondary-bg-color, #f3f3f5);
 
     --app-dialog-bg: #ffffff;
-    --app-chat-user-bg: #f2f4f6;
+    --app-chat-user-bg: #f3f3f5;
     --app-chat-user-surface-bg: var(--app-chat-user-bg);
-    --app-chat-user-fg: #24292f;
-    --app-chat-user-chip-bg: #DBEAFE;
-    --app-chat-user-chip-fg: #1447E6;
-    --app-chat-user-chip-action-bg: #1d4ed8;
-    --app-chat-user-chip-action-fg: #bfdbfe;
-    --app-chat-user-chip-action-hover-fg: #fecaca;
-    --app-tool-card-bg: #f2f4f6;
+    --app-chat-user-fg: var(--app-fg);
+    --app-chat-user-chip-bg: #3291ff18;
+    --app-chat-user-chip-fg: #1b5bcc;
+    --app-chat-user-chip-action-bg: #3291ff20;
+    --app-chat-user-chip-action-fg: #1b5bcc;
+    --app-chat-user-chip-action-hover-fg: #b4234a;
+    --app-tool-card-bg: var(--app-dialog-bg);
     --app-tool-group-bg: var(--app-tool-card-bg);
-    --app-tool-card-hover-bg: #e9edf2;
-    --app-tool-card-accent: #7b8491;
-    --app-tool-card-muted-action-fg: #aeb4bd;
-    --app-tool-card-subtitle: #6b7280;
-    --app-code-header-bg: #eceff2;
-    --app-code-header-fg: #717784;
-    --app-code-copy-hover-bg: rgba(17, 24, 39, 0.06);
+    --app-tool-card-hover-bg: #f3f3f5;
+    --app-tool-card-accent: #6e6e75;
+    --app-tool-card-muted-action-fg: #6e6e75;
+    --app-tool-card-subtitle: var(--app-hint);
+    --app-code-header-bg: #ececee;
+    --app-code-header-fg: var(--app-hint);
+    --app-code-copy-hover-bg: #00000014;
     --app-inline-code-border: transparent;
-    --app-inline-code-fg: #2d333b;
-    --app-md-quote-bg: #f1f3f5;
-    --app-md-quote-border: #c9d0d8;
-    --app-md-quote-fg: #525965;
-    --app-md-table-bg: #f5f6f7;
-    --app-md-table-head-bg: #eceff2;
-    --app-reasoning-bg: #f2f4f6;
+    --app-inline-code-fg: var(--app-fg);
+    --app-md-quote-bg: #f6f6f7;
+    --app-md-quote-border: #00000024;
+    --app-md-quote-fg: #48484f;
+    --app-md-table-bg: #ffffff;
+    --app-md-table-head-bg: #f3f3f5;
+    --app-reasoning-bg: #f3f3f5;
     --app-mermaid-node-fill: #f8fbff;
     --app-mermaid-node-border: #b8cdfd;
     --app-mermaid-cluster-fill: #eef4ff;
     --app-mermaid-text: #2d333b;
-    --app-link-muted: rgba(17, 24, 39, 0.18);
-    --app-scrollbar-thumb: rgba(107, 114, 128, 0.34);
-    --app-scrollbar-thumb-hover: rgba(107, 114, 128, 0.5);
+    --app-link-muted: color-mix(in srgb, var(--app-link) 36%, transparent);
+    --app-scrollbar-thumb: #66666e56;
+    --app-scrollbar-thumb-hover: #66666e80;
     --app-search-match-bg: #fef3c7;
     --app-search-match-fg: #78350f;
     --app-search-match-outline: #d97706;
 
     /* Theme-aware colors (light mode defaults) */
-    --app-border: rgba(15, 23, 42, 0.08);
-    --app-divider: rgba(15, 23, 42, 0.08);
-    --app-subtle-bg: rgba(15, 23, 42, 0.04);
-    --app-code-bg: #f5f6f7;
-    --app-inline-code-bg: #ebecef;
+    --app-border: #00000014;
+    --app-divider: #00000014;
+    --app-subtle-bg: #0000000a;
+    --app-code-bg: #f6f6f7;
+    --app-inline-code-bg: #ececee;
 
     /* Diff colors (light) - from hapi-app */
     --app-diff-added-bg: #e6ffed;
@@ -64,22 +81,27 @@
     --app-diff-removed-text: #24292e;
 
     /* Git status colors (light) */
-    --app-git-staged-color: #34C759;
-    --app-git-unstaged-color: #FF9500;
-    --app-git-deleted-color: #FF3B30;
-    --app-git-renamed-color: #2563eb;
-    --app-git-untracked-color: #8E8E93;
+    --app-git-staged-color: #007044;
+    --app-git-unstaged-color: #954f00;
+    --app-git-deleted-color: #b4234a;
+    --app-git-renamed-color: #1b5bcc;
+    --app-git-untracked-color: var(--app-hint);
 
     /* Badge colors (light) */
-    --app-badge-warning-bg: rgba(245, 158, 11, 0.2);
-    --app-badge-warning-text: #b45309;
-    --app-badge-warning-border: rgba(245, 158, 11, 0.3);
-    --app-badge-success-bg: rgba(34, 197, 94, 0.2);
-    --app-badge-success-text: #15803d;
-    --app-badge-success-border: rgba(34, 197, 94, 0.3);
-    --app-badge-error-bg: rgba(239, 68, 68, 0.18);
-    --app-badge-error-text: #b91c1c;
-    --app-badge-error-border: rgba(239, 68, 68, 0.3);
+    --app-badge-warning-bg: color-mix(in srgb, var(--app-badge-warning-text) 10%, transparent);
+    --app-badge-warning-text: #954f00;
+    --app-badge-warning-border: color-mix(in srgb, var(--app-badge-warning-text) 22%, transparent);
+    --app-badge-success-bg: color-mix(in srgb, var(--app-badge-success-text) 10%, transparent);
+    --app-badge-success-text: #007044;
+    --app-badge-success-border: color-mix(in srgb, var(--app-badge-success-text) 22%, transparent);
+    --app-badge-error-bg: color-mix(in srgb, var(--app-badge-error-text) 10%, transparent);
+    --app-badge-error-text: #b4234a;
+    --app-badge-error-border: color-mix(in srgb, var(--app-badge-error-text) 22%, transparent);
+
+    /* Shared navigation colors follow the active palette and user overrides. */
+    --app-icon-fg: color-mix(in srgb, var(--app-fg) 64%, var(--app-hint));
+    --app-icon-bg: color-mix(in srgb, var(--app-icon-fg) 10%, var(--app-bg));
+    --app-selection-tint: color-mix(in srgb, var(--app-accent) 11%, transparent);
 
     --app-font-scale: 1;
     --app-chat-font-size: 0.9375rem;
@@ -89,58 +111,58 @@
 
 [data-theme="dark"] {
     /* Primary colors - override fallbacks for non-Telegram browsers */
-    --app-bg: var(--tg-theme-bg-color, #1c1c1e);
-    --app-fg: var(--tg-theme-text-color, #ffffff);
-    --app-hint: var(--tg-theme-hint-color, #8e8e93);
-    --app-link: var(--tg-theme-link-color, #ffffff);
-    --app-button: var(--tg-theme-button-color, #ffffff);
-    --app-button-text: var(--tg-theme-button-text-color, #111827);
-    --app-banner-bg: var(--tg-theme-button-color, #3A3A3C);
-    --app-banner-text: var(--tg-theme-button-text-color, #ffffff);
-    --app-secondary-bg: var(--tg-theme-secondary-bg-color, #2C2C2E);
+    --app-bg: var(--tg-theme-bg-color, #08090a);
+    --app-fg: var(--tg-theme-text-color, #f4f4f5);
+    --app-hint: var(--tg-theme-hint-color, #8e8f98);
+    --app-link: var(--tg-theme-link-color, #3291ff);
+    --app-button: var(--tg-theme-button-color, #f4f4f5);
+    --app-button-text: var(--tg-theme-button-text-color, #08090a);
+    --app-banner-bg: var(--tg-theme-button-color, #131416);
+    --app-banner-text: var(--tg-theme-button-text-color, #f4f4f5);
+    --app-secondary-bg: var(--tg-theme-secondary-bg-color, #131416);
 
-    --app-dialog-bg: #202226;
-    --app-chat-user-bg: #2b2f34;
+    --app-dialog-bg: #0d0e10;
+    --app-chat-user-bg: #131416;
     --app-chat-user-surface-bg: var(--app-chat-user-bg);
-    --app-chat-user-fg: #f5f7fa;
-    --app-chat-user-chip-bg: rgba(37, 99, 235, 0.22);
-    --app-chat-user-chip-fg: #93c5fd;
-    --app-chat-user-chip-action-bg: #171f32;
-    --app-chat-user-chip-action-fg: #7088aa;
-    --app-chat-user-chip-action-hover-fg: #f87171;
-    --app-tool-card-bg: #2b2f34;
+    --app-chat-user-fg: var(--app-fg);
+    --app-chat-user-chip-bg: #3291ff25;
+    --app-chat-user-chip-fg: #7cb0ff;
+    --app-chat-user-chip-action-bg: #3291ff20;
+    --app-chat-user-chip-action-fg: #7cb0ff;
+    --app-chat-user-chip-action-hover-fg: #f58aa6;
+    --app-tool-card-bg: var(--app-dialog-bg);
     --app-tool-group-bg: var(--app-tool-card-bg);
-    --app-tool-card-hover-bg: #343a41;
-    --app-tool-card-accent: #b8c0cb;
-    --app-tool-card-muted-action-fg: #7f8792;
-    --app-tool-card-subtitle: #b3bac5;
-    --app-code-header-bg: #353b43;
-    --app-code-header-fg: #c4cbd6;
-    --app-code-copy-hover-bg: rgba(255, 255, 255, 0.08);
+    --app-tool-card-hover-bg: #131416;
+    --app-tool-card-accent: #8e8f98;
+    --app-tool-card-muted-action-fg: #7c7d85;
+    --app-tool-card-subtitle: var(--app-hint);
+    --app-code-header-bg: #131416;
+    --app-code-header-fg: var(--app-hint);
+    --app-code-copy-hover-bg: #ffffff13;
     --app-inline-code-border: transparent;
-    --app-inline-code-fg: #f5f7fa;
-    --app-md-quote-bg: #31363d;
-    --app-md-quote-border: #6b7481;
-    --app-md-quote-fg: #d7dde6;
-    --app-md-table-bg: #2a2f35;
-    --app-md-table-head-bg: #353b43;
-    --app-reasoning-bg: #2b3036;
+    --app-inline-code-fg: var(--app-fg);
+    --app-md-quote-bg: #0d0e10;
+    --app-md-quote-border: #ffffff24;
+    --app-md-quote-fg: #c4c4cc;
+    --app-md-table-bg: #0d0e10;
+    --app-md-table-head-bg: #131416;
+    --app-reasoning-bg: #131416;
     --app-mermaid-node-fill: #323843;
     --app-mermaid-node-border: #7aa2ff;
     --app-mermaid-cluster-fill: #2d3440;
     --app-mermaid-text: #edf1f5;
-    --app-link-muted: rgba(255, 255, 255, 0.2);
-    --app-scrollbar-thumb: rgba(196, 203, 214, 0.28);
-    --app-scrollbar-thumb-hover: rgba(196, 203, 214, 0.42);
+    --app-link-muted: color-mix(in srgb, var(--app-link) 36%, transparent);
+    --app-scrollbar-thumb: #8e8f9856;
+    --app-scrollbar-thumb-hover: #8e8f9880;
     --app-search-match-bg: rgba(250, 204, 21, 0.3);
     --app-search-match-fg: #fef08a;
     --app-search-match-outline: #facc15;
 
-    --app-border: rgba(255, 255, 255, 0.08);
-    --app-divider: rgba(255, 255, 255, 0.08);
-    --app-subtle-bg: rgba(255, 255, 255, 0.05);
-    --app-code-bg: #2a2f35;
-    --app-inline-code-bg: #383e47;
+    --app-border: #ffffff13;
+    --app-divider: #ffffff13;
+    --app-subtle-bg: #ffffff0d;
+    --app-code-bg: #0d0e10;
+    --app-inline-code-bg: #131416;
 
     /* Diff colors (dark) - from hapi-app */
     --app-diff-added-bg: #0d2e1f;
@@ -149,22 +171,22 @@
     --app-diff-removed-text: #c9d1d9;
 
     /* Git status colors (dark) */
-    --app-git-staged-color: #4ade80;
-    --app-git-unstaged-color: #f59e0b;
-    --app-git-deleted-color: #f87171;
-    --app-git-renamed-color: #60a5fa;
-    --app-git-untracked-color: #9ca3af;
+    --app-git-staged-color: #4fd6a0;
+    --app-git-unstaged-color: #f2c27b;
+    --app-git-deleted-color: #f58aa6;
+    --app-git-renamed-color: #7cb0ff;
+    --app-git-untracked-color: var(--app-hint);
 
     /* Badge colors (dark) */
-    --app-badge-warning-bg: rgba(251, 191, 36, 0.2);
-    --app-badge-warning-text: #fbbf24;
-    --app-badge-warning-border: rgba(251, 191, 36, 0.3);
-    --app-badge-success-bg: rgba(74, 222, 128, 0.2);
-    --app-badge-success-text: #4ade80;
-    --app-badge-success-border: rgba(74, 222, 128, 0.3);
-    --app-badge-error-bg: rgba(248, 113, 113, 0.2);
-    --app-badge-error-text: #fca5a5;
-    --app-badge-error-border: rgba(248, 113, 113, 0.35);
+    --app-badge-warning-bg: color-mix(in srgb, var(--app-badge-warning-text) 10%, transparent);
+    --app-badge-warning-text: #f2c27b;
+    --app-badge-warning-border: color-mix(in srgb, var(--app-badge-warning-text) 22%, transparent);
+    --app-badge-success-bg: color-mix(in srgb, var(--app-badge-success-text) 10%, transparent);
+    --app-badge-success-text: #4fd6a0;
+    --app-badge-success-border: color-mix(in srgb, var(--app-badge-success-text) 22%, transparent);
+    --app-badge-error-bg: color-mix(in srgb, var(--app-badge-error-text) 10%, transparent);
+    --app-badge-error-text: #f58aa6;
+    --app-badge-error-border: color-mix(in srgb, var(--app-badge-error-text) 22%, transparent);
 }
 
 [data-theme="oled"] {
@@ -176,6 +198,7 @@
     --app-bg: #000000;
     --app-fg: #f5f5f7;
     --app-hint: #8e8e93;
+    --app-accent: #4ea1ff;
     --app-link: #4ea1ff;
     --app-button: #4ea1ff;
     --app-button-text: #000000;
@@ -515,9 +538,13 @@ html:has(.chat-scroll-y) #root {
     }
     .session-list-row:hover .session-row-trailing {
         visibility: hidden;
+    }
+    /* Reserve the action width before hover. Otherwise the request icon
+       moves away from the pointer between pointerenter and pointerdown. */
+    .session-list-row[data-quick-action-count] .session-row-trailing {
         min-width: var(--session-row-action-reserve, 0px);
     }
-    .session-list-row:hover .session-row-header {
+    .session-list-row[data-quick-action-count] .session-row-header {
         grid-template-columns: minmax(min(9rem, calc(100% - var(--session-row-action-span, 0px))), 1fr) minmax(0, max-content);
     }
 }
@@ -601,7 +628,7 @@ html:has(.chat-scroll-y) #root {
 .sidebar-resize-handle {
     width: 4px;
     cursor: col-resize;
-    background: var(--app-divider);
+    background: linear-gradient(to right, transparent 1px, var(--app-divider) 1px 2px, transparent 2px);
     transition: background-color 0.15s;
 }
 
@@ -849,6 +876,11 @@ html[data-theme="oled"] .shiki span:not([data-line-number]) {
 }
 
 /* PWA install prompt animation */
+.glass-status-banner {
+    background-image: linear-gradient(to top, rgb(255 255 255 / 12%), transparent 70%);
+    box-shadow: inset 0 -1px 0 rgb(255 255 255 / 15%);
+}
+
 @keyframes slide-up {
   from {
     transform: translateY(100%);
@@ -947,6 +979,13 @@ html[data-theme="oled"] .shiki span:not([data-line-number]) {
   transform: translateY(50%);
 }
 
+/* At phone widths the devtools launcher overlaps the clear-search button. */
+@media (max-width: 36rem) {
+    body:has(.session-dock-search-panel) .tsqd-open-btn-container {
+        visibility: hidden;
+    }
+}
+
 /* Composer attachment controls stay discoverable on touch, but stay quiet
    until the attachment is targeted on mouse-driven layouts. */
 @media (hover: hover) and (pointer: fine) {
@@ -980,25 +1019,36 @@ html[data-theme="oled"] .shiki span:not([data-line-number]) {
     --session-list-height: var(--session-list-keyboard-bottom, var(--session-list-resting-height));
 }
 
-html:has(.session-list-pwa),
-html:has(.session-list-pwa) body {
+html:has(.workspace-pwa-dock),
+html:has(.workspace-pwa-dock) body {
     height: var(--session-list-height);
     background-color: var(--app-bg);
 }
 
-html:has(.session-list-pwa),
-html:has(.session-list-pwa) body,
-html:has(.session-list-pwa) #root {
+html:has(.workspace-pwa-dock),
+html:has(.workspace-pwa-dock) body,
+html:has(.workspace-pwa-dock) #root {
     overflow: hidden;
+}
+
+.workspace-pwa-dock {
+    /* Keep the lens shadow inside the viewport. Otherwise focusing search
+       scrolls the app root by the canvas overhang when the keyboard opens. */
+    overflow: clip;
+    /* Keep text below the system blur, which can reach 40px past an
+       overlapping status bar. Use a narrow edge when the inset is zero. */
+    --workspace-blur-clearance: min(44px, calc(var(--session-list-safe-top) * 2));
+    --workspace-top-edge: var(--route-safe-area-top, max(12px, calc(var(--session-list-safe-top) + var(--workspace-blur-clearance))));
+    --workspace-header-control-size: max(44px, 2.75rem);
+    /* Allow a two-line translated label at larger text sizes. */
+    --session-dock-height: max(64px, calc(36px + 1.75rem));
+    --session-dock-bottom: max(8px, calc(env(safe-area-inset-bottom, 0px) - var(--session-list-obscured-bottom, 0px)));
+    --session-dock-clearance: calc(var(--session-dock-height) + var(--session-dock-bottom) + 8px);
 }
 
 .session-list-pwa,
 .session-list-pwa-background {
-    /* Keep text below the system blur, which can reach 40px past an
-       overlapping status bar. Use a narrow edge when the inset is zero. */
-    --session-list-blur-clearance: min(44px, calc(var(--session-list-safe-top) * 2));
-    --session-list-top-edge: var(--route-safe-area-top, max(12px, calc(var(--session-list-safe-top) + var(--session-list-blur-clearance))));
-    padding-top: var(--session-list-top-edge);
+    padding-top: var(--workspace-top-edge);
     touch-action: manipulation;
 }
 
@@ -1007,7 +1057,7 @@ html:has(.session-list-pwa) #root {
     position: fixed;
     top: 0;
     inset-inline: 0;
-    height: var(--session-list-top-edge);
+    height: var(--workspace-top-edge);
     background-color: var(--app-bg);
     pointer-events: none;
 }
@@ -1019,90 +1069,83 @@ html:has(.session-list-pwa) #root {
     contain-intrinsic-block-size: auto 60px;
 }
 
-/* The list and dock occupy separate flex rows so the last session can scroll
-   completely into view, even above the keyboard in standalone mode. */
-.session-dock-frame {
-    --dock-bg: #faf9ff;
-    --dock-border: #dfddea;
-    --dock-ink: #4e4d5d;
-    --dock-accent: #5d43af;
-    --dock-active: #eae5fa;
-    --dock-primary: #6d52bd;
-    --dock-on-primary: #fff;
-    position: relative;
-    flex: none;
-    padding: 4px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
-    padding-bottom: max(8px, calc(env(safe-area-inset-bottom, 0px) - var(--session-list-obscured-bottom, 0px)));
+/* Let rows pass behind the dock, but give the last row room to clear it. */
+.workspace-pwa-dock .app-scroll-y:not(.session-dock-frame *) {
+    padding-block-end: var(--session-dock-clearance);
+    scroll-padding-block-end: var(--session-dock-clearance);
 }
 
-:is([data-theme="dark"], [data-theme="oled"]) .session-dock-frame {
-    --dock-bg: #25242c;
-    --dock-border: #41404c;
-    --dock-ink: #d7d5e1;
-    --dock-accent: #c1a8ff;
-    --dock-active: #393245;
-    --dock-primary: #c1a8ff;
-    --dock-on-primary: #2d1b4b;
+.session-dock-frame {
+    --dock-bg: var(--app-bg);
+    --dock-border: var(--app-border);
+    --dock-ink: var(--app-fg);
+    --dock-accent: var(--app-accent);
+    --dock-primary: var(--app-button);
+    --dock-on-primary: var(--app-button-text);
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    z-index: 30;
+    inset-inline: 0;
+    inset-block-end: 0;
+    pointer-events: none;
+    padding-inline: max(14px, env(safe-area-inset-left)) max(14px, env(safe-area-inset-right));
+    padding-block-end: var(--session-dock-bottom);
+}
+
+.session-dock-frame > :is(.session-dock, .session-dock-search-panel) {
+    width: 100%;
+}
+
+.session-dock-frame > .session-dock {
+    pointer-events: auto;
+}
+
+.session-dock-frame > .session-dock-search-panel {
+    order: -1;
 }
 
 .session-dock {
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
-    align-items: center;
     max-width: 28rem;
-    min-height: 60px;
+    min-height: var(--session-dock-height);
     margin-inline: auto;
-    padding: 3px 5px;
-    border: 1px solid var(--dock-border);
-    border-radius: 32px;
-    background: var(--dock-bg);
-    box-shadow: 0 4px 16px rgb(25 19 49 / 10%);
+    border-radius: 999px;
 }
 
 .session-dock-action {
+    position: relative;
+    z-index: 1;
     display: flex;
     min-width: 0;
-    min-height: 52px;
+    min-height: 54px;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 2px;
-    border-radius: 26px;
-    color: var(--dock-ink);
+    border-radius: 999px;
+    color: color-mix(in srgb, var(--app-fg) 32%, var(--app-hint));
+    background-color: transparent;
     touch-action: manipulation;
 }
 
 .session-dock-glyph {
     display: grid;
-    width: 28px;
-    height: 28px;
+    width: 24px;
+    height: 24px;
     place-items: center;
-    border-radius: 50%;
 }
 
 .session-dock-label {
     max-width: 100%;
     padding-inline: 2px;
-    font-size: .6875rem;
-    font-weight: 550;
+    font-size: max(11px, .71875rem);
+    font-weight: 500;
     line-height: 1.2;
     text-align: center;
     overflow-wrap: anywhere;
-}
-
-.session-dock-action[data-active], .session-dock-action:active {
-    color: var(--dock-accent);
-    background: var(--dock-active);
-}
-
-.session-dock-action[data-primary] {
-    color: var(--dock-accent);
-}
-
-.session-dock-action[data-primary] .session-dock-glyph {
-    color: var(--dock-on-primary);
-    background: var(--dock-primary);
 }
 
 .session-dock-action:disabled {
@@ -1110,7 +1153,7 @@ html:has(.session-list-pwa) #root {
 }
 
 .session-dock-action:focus-visible {
-    outline: 2px solid var(--dock-accent);
+    outline: 2px solid var(--app-accent);
     outline-offset: -2px;
 }
 
@@ -1119,65 +1162,102 @@ html:has(.session-list-pwa) #root {
     min-width: 0;
     min-height: 48px;
     align-items: stretch;
-    border-bottom: 1px solid var(--dock-border);
+    margin: 8px 8px 2px;
+    border-radius: 999px;
+    background-color: var(--glass-track);
+    box-shadow: inset 0 0 0 1px var(--app-divider);
     color: var(--dock-ink);
+}
+
+.session-dock-search:focus-within {
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--app-accent) 70%, transparent);
 }
 
 .session-dock-search input {
     font-size: max(16px, 1rem);
+    padding-inline-end: 14px;
 }
 
-.session-dock-search .session-list-search-scope {
-    border-top-left-radius: 19px;
+.session-dock-search input:focus-visible {
+    outline: none;
 }
 
-.session-dock-search .session-list-search-clear-endcap {
-    border-top-right-radius: 19px;
+.session-dock-search :is(.session-list-search-scope, .session-list-search-clear-endcap, .session-list-search-date-embedded) {
+    border: 0;
+    border-radius: 999px;
+    background-color: transparent;
+}
+
+.session-dock-search .session-list-search-scope[data-search-scope="content"] {
+    color: var(--app-accent);
+    background-color: var(--app-selection-tint);
+}
+
+.session-dock-search .session-list-search-scope > [role="status"] {
+    top: 7px;
+    right: 7px;
 }
 
 .session-dock-search button[aria-expanded] {
     min-width: 44px;
 }
 
-.session-dock-search-panel {
+.session-dock-search-panel.glass-surface {
+    --material-alpha: 80%;
+    --filter-actions-height: 44px;
+    --filter-actions-gap: 6px;
+    --filter-actions-inset: 8px;
+    --filter-actions-space: calc(var(--filter-actions-height) + var(--filter-actions-gap) + var(--filter-actions-inset));
     display: flex;
     max-width: 28rem;
-    max-height: min(calc(var(--session-list-height, 100dvh) * .35), 15rem);
+    max-height: min(
+        calc(15rem + var(--filter-actions-space)),
+        max(12rem, calc(var(--session-list-height) * .35 + var(--filter-actions-space))),
+        calc(var(--session-list-height) - var(--session-dock-height) - var(--session-dock-bottom) - 8px)
+    );
     flex-direction: column;
     margin: 0 auto 8px;
-    border: 1px solid var(--dock-border);
-    border-radius: 20px;
-    background: var(--dock-bg);
+    border: 1px solid var(--app-divider);
+    border-radius: 28px;
     color: var(--dock-ink);
-    box-shadow: 0 4px 16px rgb(25 19 49 / 10%);
+    pointer-events: auto;
+}
+
+.session-dock-filter-card {
+    position: relative;
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
 }
 
 .session-dock-search-panel:focus {
     outline: none;
 }
 
-.session-dock-filter-tabs {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    gap: 4px;
-    margin-bottom: 4px;
-    padding-bottom: 4px;
-    border-bottom: 1px solid var(--dock-border);
+.session-dock-filter-tabs.app-glass-segments {
+    margin-block: 2px 8px;
+}
+
+.session-dock-filter-tabs.app-glass-segments [role="radio"] {
+    min-height: 44px;
+    font-size: .875rem;
 }
 
 .session-dock-filter-body {
     min-height: 0;
+    border-radius: 0 0 27px 27px;
     padding: 4px 8px;
-    border-radius: 0 0 20px 20px;
+    padding-block-end: var(--filter-actions-space);
+    scroll-padding-block-end: var(--filter-actions-space);
     overscroll-behavior: contain;
+    isolation: isolate;
 }
 
 .session-dock-filter-options {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
-    margin-bottom: 4px;
+    gap: 6px;
+    margin-bottom: 6px;
 }
 
 .session-dock-filter-primary {
@@ -1195,8 +1275,9 @@ html:has(.session-list-pwa) #root {
     justify-content: center;
     gap: 5px;
     padding: 3px 10px;
-    border-radius: 12px;
-    background: var(--app-subtle-bg);
+    border-radius: 999px;
+    background: var(--glass-track);
+    color: var(--app-icon-fg);
     font-size: .8125rem;
     font-weight: 550;
     line-height: 1.25;
@@ -1204,16 +1285,12 @@ html:has(.session-list-pwa) #root {
     touch-action: manipulation;
 }
 
-.session-dock-filter-tabs .session-dock-filter-chip,
-.session-dock-filter-footer .session-dock-filter-chip {
-    background: transparent;
-}
-
 .session-dock-filter-chip[aria-pressed="true"],
 .session-dock-filter-chip[aria-expanded="true"],
 .session-dock-filter-chip[data-selected] {
-    background: var(--dock-active);
-    color: var(--dock-accent);
+    background: var(--app-selection-tint);
+    color: var(--app-link);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-accent) 24%, transparent);
 }
 
 .session-dock-filter-chip:focus-visible {
@@ -1229,19 +1306,49 @@ html:has(.session-list-pwa) #root {
     font-variant-numeric: tabular-nums;
 }
 
-.session-dock-filter-footer {
+.session-dock-filter-actions {
+    position: absolute;
+    z-index: 1;
+    inset-inline: var(--filter-actions-inset);
+    inset-block-end: var(--filter-actions-inset);
     display: flex;
-    min-height: 24px;
+    min-height: var(--filter-actions-height);
     align-items: center;
     justify-content: space-between;
-    gap: 4px;
-    padding-inline-start: 4px;
-    color: var(--app-hint);
-    font-size: .75rem;
+    gap: 8px;
+    pointer-events: none;
 }
 
-.session-dock-filter-footer .session-dock-filter-chip {
-    color: var(--dock-accent);
+.session-dock-match-count.glass-capsule {
+    --material-alpha: 91%;
+    padding: 8px 12px;
+    color: var(--dock-ink);
+    font-size: .75rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+}
+
+.session-dock-match-count:empty {
+    visibility: hidden;
+}
+
+.session-dock-filter-reset {
+    display: grid;
+    flex: none;
+    width: 52px;
+    height: var(--filter-actions-height);
+    place-items: center;
+    border-radius: 999px;
+    color: var(--dock-on-primary);
+    background-color: var(--dock-primary);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), 0 4px 12px rgb(0 0 0 / 24%);
+    pointer-events: auto;
+    touch-action: manipulation;
+}
+
+.session-dock-filter-reset:focus-visible {
+    outline-offset: 2px;
 }
 
 @keyframes session-dock-enter {

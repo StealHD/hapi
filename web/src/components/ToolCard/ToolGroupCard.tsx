@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ToolGroupBlock } from '@/chat/toolGroups'
 import type { ToolCallBlock } from '@/chat/types'
@@ -166,10 +167,10 @@ function CodexExplorationRows(props: {
         getCodexCommandActions(tool).map((action, index) => {
             const label = codexActionLabel(action, t)
             return (
-                <button
+                <ControlButton
                     key={`${tool.id}:${index}`}
                     type="button"
-                    className="flex min-w-0 items-start gap-2 rounded-lg px-2 py-1 text-left hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
+                    className="flex min-h-[44px] min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
                     onClick={() => props.onSelect(tool.id)}
                 >
                     <span className="mt-1 text-xs text-[var(--app-hint)]">└</span>
@@ -181,7 +182,7 @@ function CodexExplorationRows(props: {
                             {label.detail}
                         </span>
                     ) : null}
-                </button>
+                </ControlButton>
             )
         })
     ))
@@ -299,30 +300,30 @@ export function ToolGroupCard(props: {
     const fileCount = props.block.summary.fileTargets.length
 
     return (
-        <Card className="overflow-hidden rounded-[20px] bg-[var(--app-tool-group-bg)] shadow-none">
+        <Card className="overflow-hidden rounded-2xl border border-[var(--app-divider)] bg-[var(--app-tool-group-bg)] shadow-none">
             <CardHeader
                 className={cn('space-y-0 px-3 pt-2', subtitle ? 'pb-2' : 'pb-3')}
                 data-testid="tool-group-card-header"
             >
-                <button
+                <ControlButton
                     type="button"
                     onClick={() => setOpen((value) => !value)}
                     className="w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
                     aria-expanded={open}
                 >
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-h-[44px] flex-col justify-center gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
                         <div className="min-w-0 flex flex-1 flex-col gap-1">
                             <div className="min-w-0 flex items-center gap-2">
                                 <div className="shrink-0 flex h-3.5 w-3.5 items-center justify-center text-[var(--app-tool-card-accent)] leading-none">
                                     <DetailsIcon open={open} />
                                 </div>
-                                <CardTitle className="min-w-0 truncate whitespace-nowrap text-sm font-medium leading-tight text-[var(--app-fg)]">
+                                <CardTitle className="min-w-0 truncate whitespace-nowrap text-[0.9375rem] font-medium leading-tight text-[var(--app-fg)]">
                                     {primaryTitle}
                                 </CardTitle>
                             </div>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-2 self-center text-[var(--app-hint)]">
+                        <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5 text-[var(--app-hint)] sm:max-w-[60%] sm:self-center">
                             <ToolTimingSummary
                                 startedAt={groupTiming.startedAt}
                                 completedAt={groupTiming.completedAt}
@@ -333,6 +334,12 @@ export function ToolGroupCard(props: {
                                     <ToolStatusIcon state="running" />
                                 </span>
                             ) : null}
+                            {props.block.tools.length > 0 && props.block.tools.every(block => block.tool.state === 'completed') && (
+                                <span className="inline-flex items-center gap-1 text-[0.8125rem]">
+                                    <span className={toolStatusColorClass('completed')}><ToolStatusIcon state="completed" /></span>
+                                    {t('toolGroup.rowStatus.completed')}
+                                </span>
+                            )}
                             {summaryBadgeText ? (
                                 <>
                                     <SummaryBadge
@@ -373,7 +380,7 @@ export function ToolGroupCard(props: {
                             ) : null}
                         </div>
                     </div>
-                </button>
+                </ControlButton>
             </CardHeader>
 
             {open ? (
@@ -384,10 +391,10 @@ export function ToolGroupCard(props: {
                         ) : props.block.tools.map((tool) => {
                             const timing = getToolTimingDetails(tool.tool, now)
                             return (
-                                <button
+                                <ControlButton
                                     key={tool.id}
                                     type="button"
-                                    className="flex items-center gap-3 rounded-[16px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2 text-left transition-colors hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
+                                    className="flex min-h-[44px] items-center gap-3 rounded-[16px] border border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2 text-left transition-colors hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
                                     onClick={() => setSelectedToolId(tool.id)}
                                 >
                                     <span className={cn('shrink-0', toolStatusColorClass(tool.tool.state))}>
@@ -402,7 +409,7 @@ export function ToolGroupCard(props: {
                                         ) : null}
                                         <RowStatusBadge block={tool} />
                                     </div>
-                                </button>
+                                </ControlButton>
                             )
                         })}
                     </div>

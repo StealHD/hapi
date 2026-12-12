@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { accountStorage } from '@/lib/accountStorage'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ApiClient } from '@/api/client'
@@ -117,15 +118,15 @@ function DirectoryFileRow(props: {
         >
             <span className="h-4 w-4" />
             <FileIcon fileName={props.fileName} size={22} />
-            <button
+            <ControlButton
                 type="button"
                 {...rowHandlers}
                 className="min-w-0 flex-1 text-left"
             >
                 <div className="truncate font-medium">{props.fileName}</div>
                 {props.metadata ? <div className="truncate text-xs text-[var(--app-hint)]">{props.metadata}</div> : null}
-            </button>
-            <button
+            </ControlButton>
+            <ControlButton
                 type="button"
                 onClick={props.onDownload}
                 disabled={props.downloadDisabled}
@@ -134,7 +135,7 @@ function DirectoryFileRow(props: {
                 aria-label={t('files.directories.downloadNamed', { name: props.fileName })}
             >
                 <DownloadIcon className={`h-4 w-4 ${props.isDownloading ? 'animate-pulse' : ''}`} />
-            </button>
+            </ControlButton>
         </div>
     )
 }
@@ -193,7 +194,7 @@ function DirectoryNode(props: {
 
     return (
         <div>
-            <button
+            <ControlButton
                 type="button"
                 onClick={() => props.onToggle(props.path)}
                 className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-[var(--app-subtle-bg)] transition-colors"
@@ -204,7 +205,7 @@ function DirectoryNode(props: {
                 <div className="min-w-0 flex-1">
                     <div className="truncate font-medium">{props.label}</div>
                 </div>
-            </button>
+            </ControlButton>
 
             {isExpanded ? (
                 isLoading ? (

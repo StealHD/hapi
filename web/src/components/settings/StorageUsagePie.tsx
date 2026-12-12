@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useId, useMemo, useState, type KeyboardEvent } from 'react'
 import { formatFileSize } from '@/lib/file-metadata'
 import {
@@ -136,7 +137,7 @@ export function StorageUsagePie(props: StorageUsagePieProps) {
                             const isActive = active?.key === slice.key
                             const sizeLabel = formatFileSize(slice.bytes) ?? '0 B'
                             return (
-                                <button
+                                <ControlButton
                                     key={slice.key}
                                     id={`${chartId}-${slice.key}`}
                                     type="button"
@@ -163,7 +164,7 @@ export function StorageUsagePie(props: StorageUsagePieProps) {
                                     <span className="min-w-0 flex-1 truncate font-medium">{labelFor(slice.key, labels)}</span>
                                     <span className="shrink-0 tabular-nums">{sizeLabel}</span>
                                     <span className="w-12 shrink-0 text-right tabular-nums">{formatStoragePercent(slice.percent)}</span>
-                                </button>
+                                </ControlButton>
                             )
                         })}
                     </div>

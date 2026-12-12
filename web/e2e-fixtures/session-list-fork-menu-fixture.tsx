@@ -8,6 +8,8 @@ import { ToastProvider } from '../src/lib/toast-context'
 import type { SessionSummary } from '../src/types/api'
 import '../src/index.css'
 
+localStorage.setItem('hapi-session-list-layout', 'projects')
+
 const requestedLocale = new URLSearchParams(location.search).get('lang')
 if (requestedLocale) localStorage.setItem('hapi-lang', requestedLocale)
 

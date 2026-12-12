@@ -1,3 +1,4 @@
+import { projectPathKey } from '@hapi/protocol'
 import { getPathDisplayName } from '@/utils/path'
 
 export type SessionProjectMetadata = {
@@ -17,9 +18,21 @@ export function getSessionProjectPath(metadata: SessionProjectMetadata | null | 
     return metadata?.path?.trim() || null
 }
 
+// Scope the UI key to its machine, while keeping the original path for spawning.
+export function activityProjectKey(metadata: (SessionProjectMetadata & { machineId?: string }) | null | undefined): string {
+    const path = getSessionProjectPath(metadata)
+    return JSON.stringify([metadata?.machineId ?? null, path ? projectPathKey(path) : null])
+}
+
 /** Match the compact project labels used by the session sidebar. */
 export function getSessionProjectLabel(directory: string): string {
     return getPathDisplayName(directory)
+}
+
+export function getProjectHue(name: string): number {
+    let hash = 0
+    for (const char of name) hash = Math.imul(hash, 31) + char.charCodeAt(0) | 0
+    return (hash >>> 0) % 360
 }
 
 export type ProjectGroupTitleInput = {

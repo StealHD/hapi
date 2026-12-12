@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionSummary } from '@/types/api'
 import { I18nProvider } from '@/lib/i18n-context'
 import { ToastProvider } from '@/lib/toast-context'
@@ -8,7 +8,10 @@ import { SessionList } from './SessionList'
 
 const PROJECT_PATH = '/work/proj'
 
+beforeEach(() => localStorage.setItem('hapi-session-list-layout', 'projects'))
+
 afterEach(() => {
+    localStorage.removeItem('hapi-session-list-layout')
     cleanup()
     localStorage.clear()
 })
@@ -89,6 +92,98 @@ function renderList(sessions: SessionSummary[], selectedSessionId: string | null
         </QueryClientProvider>
     )
 }
+
+describe('SessionList activity projects', () => {
+    beforeEach(() => {
+        localStorage.setItem('hapi-session-list-layout', 'recent')
+        localStorage.setItem('hapi-session-list-activity-grouping', 'machine')
+    })
+
+    function host(label: string) {
+        return screen.getByRole('button', { name: label }).closest<HTMLElement>('[data-activity-machine-id]')!
+    }
+
+    it('counts unique matches on their own host including nested, pinned and working sessions', () => {
+        localStorage.setItem('hapi-pin-in-progress-sessions', 'all')
+        const sessions = groupSessions().map(session => ({
+            ...session,
+            metadata: { ...session.metadata!, machineId: session.id === 'member-b' ? 'win' : 'mac' },
+        }))
+        const pinned = makeSession({ id: 'pin', globalPinned: true, metadata: { path: PROJECT_PATH, name: 'Pinned review', machineId: 'mac' } })
+        const working = makeSession({ id: 'job', active: true, thinking: true, metadata: { path: PROJECT_PATH, name: 'Working review', machineId: 'mac' } })
+        const backup = makeSession({ id: 'backup', globalPinned: true, metadata: { path: '/backup', name: 'Saved backup', machineId: 'backup' } })
+        renderList([...sessions, sessions[1]!, pinned, working, backup])
+
+        const mac = host('mac 1 project · 4 sessions')
+        const win = host('win 1 project · 1 session')
+        const allPinned = host('backup 1 project · 1 session')
+        const project = mac.querySelector<HTMLElement>(`[data-activity-project="${PROJECT_PATH}"]`)!
+        expect(within(project).getByText('4')).toBeInTheDocument()
+        expect(project).toHaveTextContent('2 shown above')
+        expect(within(project).getByRole('button', { name: /Release leader/ })).toBeInTheDocument()
+        fireEvent.click(within(project).getByRole('button', { name: /1 member/ }))
+        expect(within(project).getAllByRole('button', { name: /Fix login/ })).toHaveLength(1)
+        const other = win.querySelector<HTMLElement>('[data-activity-project="/work/other"]')!
+        fireEvent.click(other.querySelector('button[aria-expanded="false"]')!)
+        expect(within(other).getByRole('button', { name: /Update docs/ })).toBeInTheDocument()
+        for (const id of ['pin', 'job', 'backup']) {
+            const rows = document.querySelectorAll(`[data-session-row-id="${id}"]`)
+            expect(rows).toHaveLength(1)
+            expect(rows[0]!.closest('[data-activity-machine-id]')).toBeNull()
+        }
+        expect(allPinned.querySelector('[data-activity-project="/backup"]')).toHaveTextContent('1 shown above')
+    })
+
+    it('counts a whole group moved above when a member is working, excluding a search-only parent', () => {
+        localStorage.setItem('hapi-pin-in-progress-sessions', 'all')
+        const sessions = groupSessions({ thinking: true }).slice(0, 2)
+        renderList(sessions)
+
+        const project = () => document.querySelector(`[data-activity-project="${PROJECT_PATH}"]`)
+        expect(project()).toHaveTextContent('2 shown above')
+        expect(project()?.querySelector('[data-session-row-id]')).toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: /^Search sessions/ }))
+        fireEvent.change(screen.getByPlaceholderText(/^Search title/), { target: { value: 'login' } })
+        expect(project()).toHaveTextContent('1 shown above')
+        expect(screen.getByRole('button', { name: 'Unknown host 1 project · 1 session' })).toBeInTheDocument()
+    })
+
+    it('previews the latest title and surfaces an older pending member when the project is folded', () => {
+        localStorage.setItem('hapi-pin-in-progress-sessions', 'off')
+        const sessions = groupSessions({ pendingRequestsCount: 1, pendingRequestKinds: ['permission'] })
+        renderList([
+            makeSession({ id: 'working', active: true, thinking: true, lastUserMessageAt: 1000,
+                metadata: { path: PROJECT_PATH, name: 'Current build' } }),
+            ...sessions,
+        ])
+        const project = document.querySelector(`[data-activity-project="${PROJECT_PATH}"]`)!
+        const toggle = project.querySelector('button')!
+        fireEvent.click(toggle)
+        expect(toggle).toHaveAttribute('aria-expanded', 'false')
+        expect(toggle).toHaveTextContent('Current build')
+        expect(within(toggle).getByText('pending')).toBeInTheDocument()
+        expect(project.querySelector('[data-session-row-id]')).toBeNull()
+    })
+
+    it('counts matching members while keeping their unmatched leader available only as a container', () => {
+        const sessions = groupSessions().map(session => ({
+            ...session,
+            metadata: { ...session.metadata!, machineId: 'mac', name: session.id === 'leader' ? 'Coordinator' : 'Report ' + session.id },
+        }))
+        renderList(sessions)
+        expect(screen.getByRole('button', { name: 'mac 2 projects · 3 sessions' })).toBeInTheDocument()
+        fireEvent.click(screen.getByRole('button', { name: /^Search sessions/ }))
+        fireEvent.change(screen.getByPlaceholderText(/^Search title/), { target: { value: 'Report' } })
+        const mac = host('mac 2 projects · 2 sessions')
+        const same = mac.querySelector<HTMLElement>(`[data-activity-project="${PROJECT_PATH}"]`)!
+        const other = mac.querySelector<HTMLElement>('[data-activity-project="/work/other"]')!
+        expect(within(same.querySelector('button')!).getByText('1')).toBeInTheDocument()
+        expect(within(same).getByRole('button', { name: /Coordinator/ })).toBeInTheDocument()
+        expect(within(same).getByRole('button', { name: /Report member-a/ })).toBeInTheDocument()
+        expect(within(other).getByRole('button', { name: /Report member-b/ })).toBeInTheDocument()
+        expect(within(other).queryByRole('button', { name: /Coordinator/ })).toBeNull()
+    })
+})
 
 describe('SessionList session groups', () => {
     it('folds members under their leader and opens them on request', () => {

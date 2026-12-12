@@ -1,4 +1,5 @@
-import { useCallback } from 'react'
+import { useCallback, useContext } from 'react'
+import { WorkspaceBackContext } from '@/components/WorkspaceDock'
 import { useLocation, useNavigate, useRouter } from '@tanstack/react-router'
 import { PRESERVE_SESSION_SIDEBAR_SCROLL } from '@/lib/sessionNavigation'
 
@@ -25,12 +26,21 @@ export function getSessionFilesBackSearch(search: unknown): {
 }
 
 export function useAppGoBack(): () => void {
+    const workspaceBack = useContext(WorkspaceBackContext)
     const navigate = useNavigate()
     const router = useRouter()
     const pathname = useLocation({ select: (location) => location.pathname })
     const search = useLocation({ select: (location) => location.search })
 
     return useCallback(() => {
+        if (workspaceBack) {
+            const parent = getSettingsBackTarget(pathname)
+                ?? (pathname === '/browse' || /^\/sessions\/[^/]+$/.test(pathname) ? '/sessions' : null)
+            if (parent) {
+                workspaceBack(parent)
+                return
+            }
+        }
         // Use explicit path navigation for consistent behavior across all environments
         if (pathname === '/sessions/new') {
             navigate({
@@ -82,5 +92,5 @@ export function useAppGoBack(): () => void {
 
         // Fallback to history.back() for other cases
         router.history.back()
-    }, [navigate, pathname, router, search])
+    }, [navigate, pathname, router, search, workspaceBack])
 }

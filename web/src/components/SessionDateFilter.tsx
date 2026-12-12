@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { CheckIcon } from '@/components/icons'
@@ -45,7 +46,7 @@ export function SessionDateFilterMenuRow(props: {
         : t('sessions.filter.date')
 
     return (
-        <button
+        <ControlButton
             ref={props.buttonRef}
             type="button"
             role="menuitem"
@@ -70,7 +71,7 @@ export function SessionDateFilterMenuRow(props: {
                     <path d="m9 6 6 6-6 6" />
                 </svg>
             </span>
-        </button>
+        </ControlButton>
     )
 }
 
@@ -250,30 +251,30 @@ export function SessionDateRangePicker(props: {
                 isFloating
                     ? 'fixed z-[60] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto'
                     : props.inline ? 'relative mx-auto my-2 w-full max-w-72' : 'absolute top-full z-30 mt-2 w-72',
-                'rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)] p-3 shadow-xl',
+                'glass-panel rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)] p-3 shadow-xl',
                 !isFloating && !props.inline && (props.align === 'left' ? 'left-0' : 'right-0')
             )}
         >
             <div className="mb-2 flex items-center justify-between">
-                <button
+                <ControlButton
                     type="button"
                     onClick={() => setVisibleMonth(new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() - 1, 1))}
                     className="rounded-lg p-1.5 text-[var(--app-hint)] hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)]"
                     aria-label={t('sessions.timeFilter.previousMonth')}
                 >
                     <span aria-hidden="true">‹</span>
-                </button>
+                </ControlButton>
                 <div className="text-sm font-medium">
                     {visibleMonth.toLocaleDateString(undefined, { year: 'numeric', month: 'long' })}
                 </div>
-                <button
+                <ControlButton
                     type="button"
                     onClick={() => setVisibleMonth(new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 1))}
                     className="rounded-lg p-1.5 text-[var(--app-hint)] hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)]"
                     aria-label={t('sessions.timeFilter.nextMonth')}
                 >
                     <span aria-hidden="true">›</span>
-                </button>
+                </ControlButton>
             </div>
             <div className="mb-1 grid grid-cols-7 text-center text-[10px] text-[var(--app-hint)]">
                 {weekdays.map((weekday, index) => <div key={weekday + '-' + index} className="py-1">{weekday}</div>)}
@@ -292,7 +293,7 @@ export function SessionDateRangePicker(props: {
                         ? t('sessions.timeFilter.dayWithActivity', { date: dateLabel })
                         : dateLabel
                     return (
-                        <button
+                        <ControlButton
                             key={value}
                             type="button"
                             onClick={() => selectDate(value)}
@@ -309,7 +310,7 @@ export function SessionDateRangePicker(props: {
                             )}
                         >
                             {index + 1}
-                        </button>
+                        </ControlButton>
                     )
                 })}
             </div>
@@ -322,9 +323,9 @@ export function SessionDateRangePicker(props: {
                             : props.start + ' – ' + props.end}
                 </span>
                 {props.start ? (
-                    <button type="button" onClick={props.onClear} className="text-[var(--app-link)]">
+                    <ControlButton type="button" onClick={props.onClear} className="text-[var(--app-link)]">
                         {t('sessions.timeFilter.clear')}
-                    </button>
+                    </ControlButton>
                 ) : null}
             </div>
         </div>

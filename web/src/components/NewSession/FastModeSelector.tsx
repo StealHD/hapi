@@ -1,6 +1,6 @@
 import { useTranslation } from '@/lib/use-translation'
 import type { NewSessionServiceTier } from './types'
-import { SelectControl } from '@/components/ui/select-control'
+import { SessionPicker } from './SessionPicker'
 
 export type { NewSessionServiceTier }
 
@@ -22,16 +22,16 @@ export function FastModeSelector(props: {
                 {t('newSession.fastMode')}{' '}
                 <span className="font-normal">({t('newSession.model.optional')})</span>
             </label>
-            <SelectControl
-                aria-label={t('newSession.fastMode')}
+            <SessionPicker
+                label={t('newSession.fastMode')}
                 value={props.value}
-                onChange={(e) => props.onChange(e.target.value as NewSessionServiceTier)}
+                options={[
+                    { value: 'standard', label: t('misc.fastModeStandard') },
+                    { value: 'fast', label: t('misc.fastModeFast') }
+                ]}
                 disabled={props.isDisabled}
-                className="py-2 pl-3 text-sm rounded-lg border border-[var(--app-divider)] bg-[var(--app-bg)] text-[var(--app-text)] focus:outline-none focus:ring-2 focus:ring-[var(--app-link)] disabled:opacity-50"
-            >
-                <option value="standard">{t('misc.fastModeStandard')}</option>
-                <option value="fast">{t('misc.fastModeFast')}</option>
-            </SelectControl>
+                onChange={value => props.onChange(value as NewSessionServiceTier)}
+            />
         </div>
     )
 }

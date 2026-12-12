@@ -1,0 +1,261 @@
+/* The action row stays in flow so even a wrapped label reserves its full
+   height at the end. The scrollport itself runs beneath both floating rows. */
+.project-scroll {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    color: var(--app-fg);
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    padding: 12px 12px var(--session-dock-clearance);
+    scroll-padding-block: 12px calc(var(--session-dock-clearance) + max(60px, 3.75rem));
+}
+
+.project-scroll > :is(.project-basics, .project-options, [role="alert"]) {
+    flex: none;
+    width: 100%;
+    max-width: 44rem;
+    margin-inline: auto;
+}
+
+.project-options { margin-top: 12px; }
+
+.project-basics > div {
+    min-width: 0;
+    padding: 12px 14px;
+}
+
+.project-basics > div > :first-child:is(span, label),
+.project-options-fields > div > label {
+    color: color-mix(in srgb, var(--app-hint) 70%, var(--app-fg));
+    font-size: .8125rem;
+    line-height: 1.25;
+}
+
+.project-form :is(.workspace-picker-trigger, input[type="text"]) {
+    width: 100%;
+    min-height: 44px;
+    padding-inline: 12px;
+    border: 1px solid var(--app-divider);
+    border-radius: 16px;
+    background: var(--app-secondary-bg);
+}
+
+.project-form input[type="text"]:focus {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 1px;
+    box-shadow: none;
+    background: var(--app-dialog-bg);
+}
+
+.project-form input[type="text"] {
+    padding-block: 8px;
+    font-size: max(16px, 1rem);
+    line-height: 1.3;
+}
+
+.project-form :is(button, .settings-agent-option) {
+    min-height: 44px;
+}
+
+.project-form .project-basics button:not(.workspace-picker-trigger) {
+    border-radius: 999px;
+    font-size: .875rem;
+}
+
+.project-type {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 4px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--app-fg) 4%, var(--app-dialog-bg));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-fg) 5%, transparent);
+}
+
+/* The native radios own focus and selection. The lens only follows them. */
+.project-type .app-glass-selection {
+    position: absolute;
+    inset-block: 4px;
+    inset-inline-start: 4px;
+    width: calc(50% - 4px);
+    border-radius: inherit;
+    pointer-events: none;
+    background: var(--app-dialog-bg);
+    box-shadow: inset 0 0 0 1px var(--app-divider), 0 1px 4px rgb(0 0 0 / 7%);
+}
+
+:is([data-theme="dark"], [data-theme="oled"]) .project-type .app-glass-selection {
+    background: color-mix(in srgb, var(--app-fg) 11%, var(--app-dialog-bg));
+    box-shadow: inset 0 0 0 1px var(--app-divider), 0 2px 5px rgb(0 0 0 / 13%);
+}
+
+.project-type:has(label:last-of-type[data-selected]) .app-glass-selection {
+    translate: 100% 0;
+}
+
+.project-type:dir(rtl):has(label:last-of-type[data-selected]) .app-glass-selection {
+    translate: -100% 0;
+}
+
+.project-type[data-glass-moving] .app-glass-selection {
+    opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .project-type .app-glass-selection {
+        transition: translate 280ms cubic-bezier(.25, 1.18, .38, 1);
+    }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    .project-type [data-glass-lens] { display: none; }
+    .project-type[data-glass-moving] .app-glass-selection { opacity: 1; }
+}
+
+.project-type label {
+    display: grid;
+    position: relative;
+    min-height: 44px;
+    place-items: center;
+    padding-inline: 6px;
+    border-radius: inherit;
+    color: var(--app-hint);
+    font-size: .875rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.project-type:not([data-glass-traveling]) label:has(:checked) { color: var(--app-fg); }
+
+.project-type label:has(:disabled) {
+    opacity: .6;
+    cursor: default;
+}
+
+.project-type label:has(:focus-visible),
+.project-agents label:has(:focus-visible),
+.project-options summary:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: -2px;
+}
+
+.project-form .project-agents { gap: 6px; }
+.project-form .project-agents label { min-width: 0; overflow-wrap: anywhere; }
+
+.project-form .project-recent-paths {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+}
+
+.project-form .project-recent-paths button { flex: none; }
+.project-form .project-history > div > div:first-child > div:first-child { color: var(--app-fg); font-size: .875rem; }
+.project-form .project-history > div > div:first-child > div + div { font-size: .75rem; }
+
+.project-options summary {
+    cursor: pointer;
+    list-style: none;
+    border-radius: inherit;
+    padding: 12px 14px;
+}
+
+.project-options summary::-webkit-details-marker { display: none; }
+.project-options summary svg { color: var(--app-hint); }
+.project-options[open] summary svg { transform: rotate(180deg); }
+.project-options[open] .project-options-summary { display: none; }
+
+.project-options-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+    margin-top: 6px;
+    color: color-mix(in srgb, var(--app-hint) 70%, var(--app-fg));
+    font-size: .8125rem;
+    overflow-wrap: anywhere;
+}
+
+.project-options-summary [data-tone="danger"] { color: var(--app-badge-error-text); font-weight: 600; }
+.project-options-summary [data-tone="warning"] { color: var(--app-badge-warning-text); font-weight: 600; }
+
+.project-options-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: 14px;
+    padding: 12px 14px 14px;
+}
+
+.project-options-fields > div {
+    min-width: 0;
+    padding: 0;
+}
+
+.project-form .project-actions {
+    position: sticky;
+    /* Sticky offsets start at the scrollport's padded edge. */
+    bottom: 0;
+    z-index: 2;
+    flex: none;
+    width: min(100% - 4px, 28rem);
+    margin-inline: auto;
+    margin-top: auto;
+    padding: 12px 0 0;
+    pointer-events: none;
+}
+
+.project-form .project-actions button {
+    --glass-tint: var(--app-secondary-bg);
+    pointer-events: auto;
+    height: auto;
+    min-height: 48px;
+    padding: 8px 18px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    border: 0;
+    border-radius: 999px;
+    color: var(--app-fg);
+    font-size: .9375rem;
+    font-weight: 600;
+    background-color: var(--glass-tint);
+    box-shadow: inset 0 0 0 1px var(--glass-rim), inset 0 1px 0 var(--glass-shine), 0 3px 12px rgb(0 0 0 / 15%);
+}
+
+.project-form .project-actions button:last-child { flex: 1; }
+
+.project-form .project-actions button:last-child:enabled {
+    --glass-tint: var(--app-button);
+    color: var(--app-button-text);
+}
+
+.project-form .project-actions button:disabled { opacity: 1; color: var(--app-hint); }
+
+.project-form .project-actions button:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 2px;
+}
+
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    .project-form .project-actions button {
+        background-color: color-mix(in srgb, var(--glass-tint) 84%, transparent);
+        -webkit-backdrop-filter: blur(16px);
+        backdrop-filter: blur(16px);
+    }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    .project-form .project-actions button {
+        background-color: var(--glass-tint) !important;
+        outline: 1px solid var(--app-border);
+    }
+
+    .project-actions canvas { display: none; }
+    .project-type label:has(:checked) { box-shadow: inset 0 0 0 2px currentColor; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .project-type label { transition: color 150ms ease-out, background-color 150ms ease-out; }
+    .project-options summary svg { transition: transform 170ms ease-out; }
+}

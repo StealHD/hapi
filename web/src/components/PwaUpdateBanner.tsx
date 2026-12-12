@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useOnlineStatus } from '@/hooks/useOnlineStatus'
 import { usePlatform } from '@/hooks/usePlatform'
 import { usePwaUpdateContext } from '@/lib/pwa-update-context'
@@ -22,7 +23,7 @@ export function PwaUpdateBanner({ topClassName, inStatusStack = false }: { topCl
     return (
         <div
             data-testid="pwa-update-banner"
-            className={`${placement} bg-[var(--app-secondary-bg)] border border-[var(--app-border)] rounded-lg p-4 shadow-lg`}
+            className={`glass-panel ${placement} bg-[var(--app-secondary-bg)] border border-[var(--app-border)] rounded-lg p-4 shadow-lg`}
         >
             <div className="flex items-center justify-between gap-3">
                 <div className="flex-1 min-w-0">
@@ -33,7 +34,7 @@ export function PwaUpdateBanner({ topClassName, inStatusStack = false }: { topCl
                         {t('pwa.update.body')}
                     </p>
                 </div>
-                <button
+                <ControlButton
                     type="button"
                     onClick={() => {
                         haptic.impact('light')
@@ -42,11 +43,11 @@ export function PwaUpdateBanner({ topClassName, inStatusStack = false }: { topCl
                     className="shrink-0 px-4 py-2 bg-[var(--app-fg)] text-[var(--app-bg)] rounded-lg text-sm font-medium active:opacity-80"
                 >
                     {t('pwa.update.reload')}
-                </button>
+                </ControlButton>
             </div>
 
             <details className="mt-3 border-t border-[var(--app-border)] pt-2">
-                <summary className="cursor-pointer text-xs text-[var(--app-link)] active:opacity-60 list-none [&::-webkit-details-marker]:hidden">
+                <summary data-glass-control="button" className="cursor-pointer text-xs text-[var(--app-link)] active:opacity-60 list-none [&::-webkit-details-marker]:hidden">
                     {t('pwa.update.whyToggle')}
                 </summary>
                 <p className="mt-2 text-xs text-[var(--app-hint)] leading-relaxed">

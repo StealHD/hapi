@@ -1,0 +1,162 @@
+.composer-picker {
+    position: absolute;
+    z-index: 12;
+    bottom: calc(100% + 8px);
+    width: min(100%, 19rem);
+    max-height: min(22rem, 55dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 6px;
+    border-radius: 22px;
+    color: var(--app-fg);
+    overflow-wrap: anywhere;
+}
+
+.composer-picker[data-composer-picker="collaboration"],
+.composer-picker[data-composer-picker="permission"],
+.composer-picker[data-composer-picker="effort"] {
+    width: min(100%, 15rem);
+}
+
+.composer-picker section + section {
+    margin-top: 5px;
+    padding-top: 5px;
+    border-top: 1px solid var(--app-divider);
+}
+
+.composer-picker :is(h3, h4) {
+    padding: 8px 12px 5px;
+    font-size: .8125rem;
+    font-weight: 500;
+    line-height: 1.35;
+    color: var(--app-hint);
+}
+
+.composer-picker h4 {
+    font-weight: 450;
+    font-size: .75rem;
+}
+
+.composer-choice {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    justify-content: space-between;
+    border-radius: 16px;
+    text-align: start;
+    font-size: .9375rem;
+    line-height: 1.35;
+}
+
+.composer-choice[aria-pressed="true"] {
+    background: var(--app-selection-tint);
+    font-weight: 500;
+}
+
+.composer-choice svg {
+    color: var(--app-accent);
+}
+
+.composer-selector {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    border-radius: 999px;
+    height: 36px;
+    min-width: 36px;
+    padding-inline: 8px;
+    max-width: 100%;
+    font-weight: 500;
+    font-size: .875rem;
+    line-height: 1.25;
+}
+
+.composer-selector:not(.composer-context) {
+    color: var(--app-fg);
+}
+
+.composer-selector > svg {
+    flex: none;
+}
+
+.composer-selector > span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.composer-selector[data-tone="warning"] {
+    color: var(--app-badge-warning-text);
+}
+
+.composer-selector[data-tone="danger"] {
+    color: var(--app-badge-error-text);
+}
+
+.composer-selector:not(.composer-context):is([aria-expanded="true"], [aria-pressed="true"]) {
+    color: var(--app-link);
+    background: var(--app-selection-tint);
+}
+
+:is(.composer-choice, .composer-selector):disabled {
+    opacity: .48;
+    cursor: not-allowed;
+}
+
+@media (hover: hover) {
+    :is(.composer-choice, .composer-selector):enabled:hover {
+        background: color-mix(in srgb, var(--app-fg) 7%, transparent);
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .composer-picker {
+        transform-origin: bottom center;
+        animation: composer-picker-open 150ms ease-out;
+    }
+    @keyframes composer-picker-open {
+        from { opacity: 0; transform: translateY(5px) scale(.98); }
+    }
+}
+
+.composer-context[aria-expanded="true"] {
+    background: var(--app-selection-tint);
+}
+
+.composer-context-details {
+    display: grid;
+    gap: 8px;
+    width: min(15rem, calc(100vw - 24px));
+    padding: 14px 16px;
+    font-size: .875rem;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+    color: var(--app-fg);
+}
+
+.composer-collaboration {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background-color: var(--glass-track);
+    color: var(--app-icon-fg);
+    font-weight: 500;
+    font-size: .8125rem;
+    margin-inline-end: -6px;
+}
+
+.composer-collaboration:is([data-plan], [aria-expanded="true"], :focus-visible) {
+    color: var(--app-link);
+    background-color: var(--app-selection-tint);
+}
+
+.composer-collaboration:disabled {
+    opacity: .5;
+}

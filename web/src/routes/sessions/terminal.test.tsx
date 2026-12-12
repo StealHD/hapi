@@ -324,7 +324,7 @@ describe('TerminalPage compact command input', () => {
     it('provides an explicit space key in direct mode', () => {
         renderWithProviders()
 
-        fireEvent.click(screen.getByRole('button', { name: 'Direct' }))
+        fireEvent.click(screen.getByRole('radio', { name: 'Direct' }))
         expect(screen.queryByRole('textbox', { name: 'Command input' })).not.toBeInTheDocument()
 
         fireEvent.click(screen.getByRole('button', { name: 'Space' }))
@@ -354,33 +354,33 @@ describe('TerminalPage compact command input', () => {
     it('shows direct terminal keys in paged multi-row grids', () => {
         renderWithProviders()
 
-        fireEvent.click(screen.getByRole('button', { name: 'Direct' }))
+        fireEvent.click(screen.getByRole('radio', { name: 'Direct' }))
 
         expect(screen.getByTestId('compact-terminal-quick-keys')).toHaveClass('grid-cols-4')
         expect(screen.getByRole('button', { name: 'Shift Tab' })).toBeInTheDocument()
         expect(screen.getByRole('button', { name: 'Enter' })).toBeInTheDocument()
 
-        fireEvent.click(screen.getByRole('button', { name: 'Navigation' }))
+        fireEvent.click(screen.getByRole('radio', { name: 'Navigation' }))
         expect(screen.getByRole('button', { name: 'Page down' })).toBeInTheDocument()
 
-        fireEvent.click(screen.getByRole('button', { name: 'Shell' }))
+        fireEvent.click(screen.getByRole('radio', { name: 'Shell' }))
         expect(screen.getByRole('button', { name: 'Pipe' })).toBeInTheDocument()
 
-        fireEvent.click(screen.getByRole('button', { name: 'Symbols' }))
+        fireEvent.click(screen.getByRole('radio', { name: 'Symbols' }))
         expect(screen.getByRole('button', { name: 'Left brace' })).toBeInTheDocument()
     })
 
     it('sends added direct terminal key sequences', () => {
         renderWithProviders()
 
-        fireEvent.click(screen.getByRole('button', { name: 'Direct' }))
+        fireEvent.click(screen.getByRole('radio', { name: 'Direct' }))
         fireEvent.click(screen.getByRole('button', { name: 'Shift Tab' }))
         fireEvent.click(screen.getByRole('button', { name: 'Enter' }))
 
-        fireEvent.click(screen.getByRole('button', { name: 'Navigation' }))
+        fireEvent.click(screen.getByRole('radio', { name: 'Navigation' }))
         fireEvent.click(screen.getByRole('button', { name: 'Page down' }))
 
-        fireEvent.click(screen.getByRole('button', { name: 'Shell' }))
+        fireEvent.click(screen.getByRole('radio', { name: 'Shell' }))
         fireEvent.click(screen.getByRole('button', { name: 'Pipe' }))
 
         expect(writeMock).toHaveBeenNthCalledWith(1, '\u001b[Z')
@@ -392,7 +392,7 @@ describe('TerminalPage compact command input', () => {
     it('sends dedicated Ctrl+X and Ctrl+S C0 sequences from the Control pad', () => {
         renderWithProviders()
 
-        fireEvent.click(screen.getByRole('button', { name: 'Direct' }))
+        fireEvent.click(screen.getByRole('radio', { name: 'Direct' }))
         fireEvent.click(screen.getByRole('button', { name: 'Cancel / prefix (C-x)' }))
         fireEvent.click(screen.getByRole('button', { name: 'XOFF / search / save (C-s)' }))
 

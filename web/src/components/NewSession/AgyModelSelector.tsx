@@ -1,3 +1,5 @@
+import { ControlButton } from '@/components/ui/glass-controls'
+import { SessionPicker } from './SessionPicker'
 import { getAgyModelLabel } from '@hapi/protocol'
 import { useTranslation } from '@/lib/use-translation'
 import type { AgyModelSummary } from '@/types/api'
@@ -5,6 +7,7 @@ import type { AgyModelSummary } from '@/types/api'
 export type AgyModelSelectorProps = {
     machineId: string | null
     isLoading: boolean
+    isDisabled?: boolean
     error: string | null
     /** Catalog is usable, but the machine's last sign-in check failed. */
     warning?: string | null
@@ -45,7 +48,7 @@ function RetryButton(props: { onRetry?: () => void; isFetching?: boolean }) {
     }
 
     return (
-        <button
+        <ControlButton
             type="button"
             onClick={props.onRetry}
             disabled={props.isFetching}
@@ -54,7 +57,7 @@ function RetryButton(props: { onRetry?: () => void; isFetching?: boolean }) {
             {props.isFetching
                 ? t('newSession.agyModel.fetchingModels')
                 : t('newSession.agyModel.retry')}
-        </button>
+        </ControlButton>
     )
 }
 
@@ -104,23 +107,21 @@ export function AgyModelSelector(props: AgyModelSelectorProps) {
                             <RetryButton onRetry={props.onRetry} isFetching={props.isFetching} />
                         </div>
                     ) : null}
-                    <select
-                        data-testid="agy-model-list"
+                    <SessionPicker
+                        testId="agy-model-list"
+                        label={t('newSession.model')}
                         value={props.selectedModel ?? ''}
-                        onChange={(e) => props.onModelChange(e.target.value || null)}
-                        className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--app-divider)] bg-[var(--app-bg)] text-[var(--app-text)] focus:outline-none focus:ring-2 focus:ring-[var(--app-link)] disabled:opacity-50"
-                    >
-                        <option value="">{t('newSession.model.default')}</option>
-                        {withSelectedModel(
-                            props.availableModels,
-                            props.selectedModel,
-                            t('newSession.agyModel.notListed')
-                        ).map((model) => (
-                            <option key={model.modelId} value={model.modelId}>
-                                {model.name ?? model.modelId}
-                            </option>
-                        ))}
-                    </select>
+                        onChange={value => props.onModelChange(value || null)}
+                        disabled={props.isDisabled}
+                        options={[
+                            { value: '', label: t('newSession.model.default') },
+                            ...withSelectedModel(
+                                props.availableModels,
+                                props.selectedModel,
+                                t('newSession.agyModel.notListed')
+                            ).map(model => ({ value: model.modelId, label: model.name ?? model.modelId })),
+                        ]}
+                    />
                 </div>
             )}
         </div>

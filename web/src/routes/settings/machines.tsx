@@ -1,3 +1,4 @@
+import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
 import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { MACHINE_DISPLAY_NAME_MAX_LENGTH } from '@hapi/protocol'
@@ -69,7 +70,7 @@ function MachineRow(props: { api: ApiClient | null; machine: Machine }) {
             <div className="flex min-h-9 items-center justify-between gap-3">
                 <div className="min-w-0 flex-1">
                     {editing ? (
-                        <input
+                        <ControlInput
                             autoFocus
                             value={draft}
                             maxLength={MACHINE_DISPLAY_NAME_MAX_LENGTH}
@@ -91,14 +92,14 @@ function MachineRow(props: { api: ApiClient | null; machine: Machine }) {
                             className="w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] px-2 py-1 text-sm text-[var(--app-fg)] outline-none focus:border-[var(--app-link)] disabled:opacity-60"
                         />
                     ) : (
-                        <button
+                        <ControlButton
                             type="button"
                             onClick={startEditing}
                             aria-label={t('settings.machines.rename', { name: label })}
                             className="block w-full truncate text-left text-sm font-medium text-[var(--app-fg)] hover:text-[var(--app-link)]"
                         >
                             {label}
-                        </button>
+                        </ControlButton>
                     )}
                     {subtitle ? (
                         <div className="mt-0.5 truncate text-xs leading-snug text-[var(--app-hint)]">{subtitle}</div>

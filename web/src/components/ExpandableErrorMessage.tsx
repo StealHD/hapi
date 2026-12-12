@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useState } from 'react'
 
 const DEFAULT_MAX_LENGTH = 160
@@ -35,7 +36,7 @@ function ExpandableErrorMessageContent(props: ExpandableErrorMessageProps) {
     return (
         <div role="alert" className={props.className}>
             {truncated ? (
-                <button
+                <ControlButton
                     type="button"
                     data-hapi-expandable-error-toggle="true"
                     aria-expanded={expanded}
@@ -45,7 +46,7 @@ function ExpandableErrorMessageContent(props: ExpandableErrorMessageProps) {
                     className={`block w-full min-w-0 cursor-pointer text-left hover:text-[var(--app-fg)] ${expanded ? 'whitespace-pre-wrap break-words' : 'truncate'}`}
                 >
                     {expanded ? props.message : preview}
-                </button>
+                </ControlButton>
             ) : (
                 props.message
             )}

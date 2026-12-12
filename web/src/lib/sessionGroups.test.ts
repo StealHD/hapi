@@ -49,6 +49,38 @@ describe('layoutSessionGroups', () => {
         expect(ids(layoutSessionGroups(sessions, sessions).topLevel)).toEqual(['leader'])
     })
 
+    it('keeps activity members with their leader only within the same host and project root', () => {
+        const leader = makeSession('leader', { metadata: { machineId: 'mac', path: '/repo' } })
+        const member = { machineId: 'mac', groupLeaderId: 'leader', path: '/repo' }
+        const worktree = makeSession('branch', { metadata: {
+            ...member, path: '/checkouts/feature', worktree: { basePath: '/repo', branch: 'feature', name: 'feature' },
+        } })
+        const official = makeSession('official', { metadata: {
+            ...member, path: '/repo/web', codexProject: { id: 'repo', root: '/repo', name: 'App', position: 0 },
+        } })
+        const remote = makeSession('remote', { metadata: { ...member, machineId: 'linux' } })
+        const sibling = makeSession('sibling', { metadata: { ...member, path: '/other/repo' } })
+        const sessions = [leader, worktree, official, remote, sibling]
+        const layout = layoutSessionGroups(sessions, sessions, 'project')
+
+        expect(ids(layout.topLevel)).toEqual(['leader', 'remote', 'sibling'])
+        expect(ids(layout.membersByLeader.get('leader'))).toEqual(['branch', 'official'])
+        expect(ids(layoutSessionGroups(sessions, [sibling], 'project').topLevel)).toEqual(['sibling'])
+    })
+
+    it('treats Windows path spelling variants as one activity project but preserves POSIX case', () => {
+        const sessions = [
+            makeSession('win', { metadata: { machineId: 'pc', path: 'D:\\Projects\\HAPI' } }),
+            makeSession('win-child', { metadata: { machineId: 'pc', path: 'd:/projects/hapi/', groupLeaderId: 'win' } }),
+            makeSession('linux', { metadata: { machineId: 'unix', path: '/projects/HAPI' } }),
+            makeSession('linux-child', { metadata: { machineId: 'unix', path: '/projects/hapi', groupLeaderId: 'linux' } }),
+        ]
+
+        const layout = layoutSessionGroups(sessions, sessions, 'project')
+        expect(ids(layout.topLevel)).toEqual(['win', 'linux', 'linux-child'])
+        expect(ids(layout.membersByLeader.get('win'))).toEqual(['win-child'])
+    })
+
     it('keeps a member as an ordinary row when its leader is not in the list', () => {
         const sessions = [makeSession('m1', { groupLeaderId: 'deleted' })]
 

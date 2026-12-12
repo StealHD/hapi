@@ -1,3 +1,4 @@
+import { ControlTextarea } from '@/components/ui/glass-controls'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { BranchConversationRequest } from '@hapi/protocol/apiTypes'
@@ -93,7 +94,7 @@ export function BranchConversationDialog(props: {
                 </label>
                 <p className="text-xs text-[var(--app-hint)]">{t('branch.filesNotice')}</p>
                 <label className="text-sm">{t('branch.instruction')}
-                    <textarea aria-label={t('branch.instruction')} className={control} rows={4} value={instruction} maxLength={16000}
+                    <ControlTextarea aria-label={t('branch.instruction')} className={control} rows={4} value={instruction} maxLength={16000}
                         disabled={pending} onChange={event => setInstruction(event.target.value)} />
                 </label>
                 {error ? <div role="alert" className="text-sm text-red-600">

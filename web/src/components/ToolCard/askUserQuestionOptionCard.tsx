@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { cn } from '@/lib/utils'
 import { MarkdownRenderer } from '@/components/MarkdownRenderer'
 
@@ -31,7 +32,7 @@ export function AskUserQuestionOptionRow(props: {
     markdown?: boolean
 }) {
     return (
-        <button
+        <ControlButton
             type="button"
             role={props.mode === 'multi' ? 'checkbox' : 'radio'}
             aria-checked={props.checked}
@@ -50,7 +51,7 @@ export function AskUserQuestionOptionRow(props: {
                 interactive
                 markdown={props.markdown}
             />
-        </button>
+        </ControlButton>
     )
 }
 

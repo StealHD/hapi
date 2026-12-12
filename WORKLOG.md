@@ -333,3 +333,23 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   ]
 }
 ```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-13",
+  "result": "Web 和 PWA 采用 Liquid Glass 深浅色和浮动导航，最近会话支持按主机、项目原地展开。创建表单支持透过悬浮操作栏滚动，目录选择按来源和主机恢复草稿。纠正切换 Hub 时的地址同步，创建完成只在原页面自动打开会话。",
+  "status": "completed",
+  "task_id": "2026-12-13-hapi-web-liquid-glass-workspace",
+  "unresolved": [
+    "WebKit 的纯文本技能补全与部分后台置顶时的 2px 偏移在原版同样复现。iPhone 主屏幕 PWA 的触控手感待真机验收。"
+  ],
+  "validation": [
+    "冻结锁文件安装、四个包的类型检查及 Web 正式构建通过。Web 单测 5277 项通过，另有 1 项已标记的预期失败。",
+    "Chrome 和 WebKit 验证切换 Hub、登录恢复、创建草稿隔离、延迟创建、活动视图和键盘布局。旧安装更新到新版后保留自选主题。",
+    "已验证隔离 Hub 加载正式资源以及预缓存完整性。通过发布脚本的保护逻辑测试和 31 项客户端相关测试。"
+  ]
+}
+```

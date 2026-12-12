@@ -1,3 +1,4 @@
+import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
 import { useState, useEffect, useRef } from 'react'
 import {
     Dialog,
@@ -135,7 +136,7 @@ export function RenameSessionDialog(props: RenameSessionDialogProps) {
                 </DialogHeader>
                 <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-4">
                     <div className="relative">
-                        <input
+                        <ControlInput
                             type="text"
                             value={name}
                             onChange={(e) => {
@@ -149,7 +150,7 @@ export function RenameSessionDialog(props: RenameSessionDialogProps) {
                             disabled={busy}
                             maxLength={255}
                         />
-                        <button
+                        <ControlButton
                             ref={titleLockButtonRef}
                             type="button"
                             aria-label={t('dialog.rename.titleLock')}
@@ -172,7 +173,7 @@ export function RenameSessionDialog(props: RenameSessionDialogProps) {
                                     ariaLabel={t('fue.newFeatureDot')}
                                 />
                             ) : null}
-                        </button>
+                        </ControlButton>
                         {titleLockFue.status === 'engaging' ? (
                             <FueCallout
                                 title={t('dialog.rename.titleLock.fueTitle')}

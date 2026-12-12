@@ -1,0 +1,153 @@
+.activity-host {
+    --activity-project-axis: 54px;
+    container-type: inline-size;
+}
+
+.activity-host + .activity-host {
+    border-top: 1px solid var(--app-divider);
+    margin-top: 6px;
+    padding-top: 6px;
+}
+
+.activity-host-toggle,
+.activity-project-header,
+.activity-project-toggle {
+    display: flex;
+    align-items: center;
+    min-height: max(44px, 2.75rem);
+    min-width: 0;
+    width: 100%;
+    border-radius: 12px;
+    color: var(--app-fg);
+}
+
+.activity-host-toggle {
+    gap: 7px;
+    padding: 6px 12px 6px 8px;
+    text-align: start;
+    font-weight: 600;
+    font-size: .9375rem;
+}
+
+.activity-totals,
+.activity-count {
+    font-variant-numeric: tabular-nums;
+    font-size: .75rem;
+    color: var(--app-hint);
+    font-weight: 500;
+}
+
+.activity-totals {
+    margin-inline-start: auto;
+    max-width: 58%;
+    flex-shrink: 0;
+    text-align: end;
+}
+
+.activity-project-header {
+    /* Center the 22px folder over its children's guide, including the button inset. */
+    padding-inline-start: calc(var(--activity-project-axis) - 20px);
+}
+
+.activity-project-toggle {
+    flex: 1;
+    gap: 9px;
+    padding-block: 7px;
+    padding-inline: 9px 6px;
+}
+
+.activity-project-toggle:disabled,
+.activity-host-toggle:disabled {
+    opacity: 1;
+    cursor: default;
+}
+
+@media (hover: hover) {
+    .activity-project-toggle:enabled:hover,
+    .activity-host-toggle:enabled:hover {
+        background-color: var(--app-subtle-bg);
+    }
+}
+
+.activity-count {
+    flex-shrink: 0;
+    min-width: 23px;
+    padding: 2px 7px;
+    text-align: center;
+    border-radius: 16px;
+    background-color: var(--app-subtle-bg);
+}
+
+.activity-project-icon {
+    flex-shrink: 0;
+    color: var(--app-icon-fg);
+}
+
+.activity-project-toggle[aria-expanded="true"] .activity-project-icon {
+    color: var(--app-accent);
+}
+
+.activity-above-only {
+    margin-block: -4px 6px;
+    margin-inline: calc(var(--activity-project-axis) + 20px) 8px;
+    font-size: .75rem;
+    color: var(--app-hint);
+}
+
+.activity-project-rows {
+    margin-block: 1px 6px;
+    margin-inline-start: var(--activity-project-axis);
+    border-inline-start: 1px solid var(--app-divider);
+}
+
+.activity-project-rows .session-list-recent .session-list-item {
+    min-height: max(45px, 2.75rem);
+    justify-content: center;
+    padding-block: 6px;
+}
+
+.activity-project-rows .recent-session-avatar {
+    width: 18px;
+    height: 18px;
+    background: none;
+}
+
+.activity-project-rows .recent-session-avatar > svg {
+    max-width: 100%;
+    max-height: 100%;
+}
+
+.activity-project-rows .recent-activity-ring {
+    inset: -4px;
+}
+
+.activity-project-rows .session-list-recent > .session-list-row::after {
+    display: none;
+}
+
+@container (max-width: 345px) {
+    .activity-host-toggle {
+        gap: 5px;
+        padding-inline: 4px 6px;
+    }
+
+    [data-activity-project] {
+        --activity-project-axis: 42px;
+    }
+}
+
+/* Keep a full line for the host name when larger type squeezes the counts. */
+@container (max-width: 19rem) {
+    .activity-host-toggle {
+        display: grid;
+        grid-template-columns: auto auto minmax(0, 1fr);
+        row-gap: 1px;
+    }
+
+    .activity-totals {
+        grid-column: 3;
+        max-width: 100%;
+        margin-inline-start: 0;
+        text-align: start;
+    }
+}

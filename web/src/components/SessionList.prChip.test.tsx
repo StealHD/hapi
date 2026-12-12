@@ -19,6 +19,7 @@ vi.mock('@/hooks/queries/useFeatures', () => ({
 
 afterEach(() => {
     cleanup()
+    localStorage.removeItem('hapi-session-list-layout')
     localStorage.removeItem('hapi-session-preview-limit')
     localStorage.removeItem('hapi-pin-in-progress-sessions')
 })
@@ -49,7 +50,8 @@ function makeSession(overrides: Partial<SessionSummary> & { id: string }): Sessi
 }
 
 describe('SessionList PR chip', () => {
-    it('renders an interactive PR chip beside the row button that opens the PR', async () => {
+    it.each(['recent', 'projects'] as const)('renders an interactive PR chip beside the row button that opens the PR (%s)', async (layout) => {
+        localStorage.setItem('hapi-session-list-layout', layout)
         const onSelect = vi.fn()
         render(
             <QueryClientProvider
@@ -92,8 +94,8 @@ describe('SessionList PR chip', () => {
             </QueryClientProvider>
         )
 
-        // Upstream now starts inactive project groups collapsed.
-        fireEvent.click(screen.getByTitle('/tmp/demo'))
+        // Inactive project groups are initially collapsed.
+        if (layout === 'projects') fireEvent.click(screen.getByTitle('/tmp/demo'))
         const chip = await screen.findByTestId('session-pr-chip')
         expect(chip.tagName).toBe('A')
         expect(chip).toHaveAttribute('href', 'https://github.com/tiann/hapi/pull/1163')
@@ -110,7 +112,8 @@ describe('SessionList PR chip', () => {
         expect(rowButton.closest('div')?.className.split(/\s+/)).not.toContain('group/session-row')
     })
 
-    it('reserves PR chip padding for two quick actions on a pinned active row', async () => {
+    it.each(['recent', 'projects'] as const)('reserves PR chip padding for two quick actions on a pinned active row (%s)', async (layout) => {
+        localStorage.setItem('hapi-session-list-layout', layout)
         render(
             <QueryClientProvider
                 client={new QueryClient({
@@ -154,7 +157,10 @@ describe('SessionList PR chip', () => {
             </QueryClientProvider>
         )
 
-        fireEvent.click(screen.getByTitle('/tmp/demo'))
+        if (layout === 'projects') {
+            const header = screen.getByTitle('/tmp/demo')
+            if (header.getAttribute('aria-expanded') === 'false') fireEvent.click(header)
+        }
         const chip = await screen.findByTestId('session-pr-chip')
         const row = chip.closest('.session-list-row')
         expect(row).toHaveAttribute('data-quick-action-count', '2')

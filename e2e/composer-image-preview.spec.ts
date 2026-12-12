@@ -27,12 +27,18 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
         })
 
         test('retains preview while drag controls change and clears removed attachments', async ({ page }) => {
-            await page.locator(attachment('first.png')).getByTitle('Click to zoom').click()
+            const first = page.locator(attachment('first.png'))
+            // The modal hides the composer from the accessibility tree while it is open.
+            const handle = first.getByTestId('attachment-drag-handle')
+            await expect(handle).toHaveCount(1)
+            await expect(handle).toHaveAccessibleName('Reorder attachment first.png')
+            await first.getByTitle('Click to zoom').click()
             await page.evaluate(() => window.__composerImagePreview!.setDisabled(true))
             await expect(page.getByRole('dialog', { name: 'first.png' })).toBeVisible()
-            await expect(page.getByRole('button', { name: 'Reorder attachment first.png' })).toHaveCount(0)
+            await expect(handle).toHaveCount(0)
             await page.evaluate(() => window.__composerImagePreview!.setDisabled(false))
-            await expect(page.getByRole('button', { name: 'Reorder attachment first.png' })).toHaveCount(1)
+            await expect(handle).toHaveCount(1)
+            await expect(handle).toHaveAttribute('aria-label', 'Reorder attachment first.png')
             await expect(page.getByRole('dialog', { name: 'first.png' })).toBeVisible()
             await page.evaluate(() => window.__composerImagePreview!.clearAttachments())
             await expect(page.getByRole('dialog')).toBeHidden()

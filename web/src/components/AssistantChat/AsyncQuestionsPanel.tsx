@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ApiClient } from '@/api/client'
 import type { AgentState } from '@/types/api'
@@ -62,8 +63,8 @@ export function AsyncQuestionsPanel(props: {
     if (requests.length === 0) return null
 
     return (
-        <section className="mx-auto mb-2 w-full max-w-content rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)]" aria-label={t('chat.asyncQuestions.title')}>
-            <button
+        <section className="glass-panel mx-auto mb-2 w-full max-w-content rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)]" aria-label={t('chat.asyncQuestions.title')}>
+            <ControlButton
                 type="button"
                 className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
                 aria-expanded={expanded}
@@ -73,7 +74,7 @@ export function AsyncQuestionsPanel(props: {
                 <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>
                 <span className="min-w-0 flex-1 font-medium">{t('chat.asyncQuestions.title')}</span>
                 <span className="rounded-full bg-[var(--app-subtle-bg)] px-2 text-xs tabular-nums">{requests.length}</span>
-            </button>
+            </ControlButton>
             {/* Keep forms mounted so collapsing never discards a draft. */}
             <div id={contentId} hidden={!expanded} className="max-h-[35dvh] overflow-y-auto overscroll-contain px-3 pb-3">
                 <p className="text-xs text-[var(--app-hint)]">{t('chat.asyncQuestions.hint')}</p>
@@ -105,7 +106,7 @@ export function AsyncQuestionsPanel(props: {
                                 ? 'border-[#FF9500] ring-2 ring-[#FF9500]/40'
                                 : 'border-[var(--app-border)]'}`}
                         >
-                            <summary className="cursor-pointer break-words text-sm font-medium">
+                            <summary className="glass-row cursor-pointer break-words text-sm font-medium">
                                 {parseRequestUserInputInput(request.arguments).questions.map((question) => question.question).filter(Boolean).join(' · ') || t('tool.question')}
                             </summary>
                             <RequestUserInputFooter

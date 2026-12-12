@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useState, useEffect } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useTranslation } from '@/lib/use-translation'
@@ -141,15 +142,15 @@ export function ForkPreviewDialog({ isOpen, view, prefixMayHaveMore = false, sta
                     </div>
                 ) : null}
                 <div className={`flex gap-2 ${pending || loading ? 'opacity-60' : ''}`}>
-                    <button
+                    <ControlButton
                         type="button"
                         onClick={onCancel}
                         disabled={pending}
                         className="flex-1 rounded-lg border border-[var(--app-subtle-bg)] px-3 py-2 text-sm hover:bg-[var(--app-subtle-bg)]"
                     >
                         {t('forkPreview.cancel')}
-                    </button>
-                    <button
+                    </ControlButton>
+                    <ControlButton
                         type="button"
                         onClick={() => { void handleConfirm() }}
                         disabled={pending || loading}
@@ -157,7 +158,7 @@ export function ForkPreviewDialog({ isOpen, view, prefixMayHaveMore = false, sta
                         className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium hover:opacity-90 ${rewind ? 'bg-red-600 text-white' : 'bg-[var(--app-link)] text-[var(--app-bg)]'}`}
                     >
                         {t(rewind ? 'forkPreview.rewindConfirm' : 'forkPreview.confirm')}
-                    </button>
+                    </ControlButton>
                 </div>
             </DialogContent>
         </Dialog>

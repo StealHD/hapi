@@ -1,0 +1,141 @@
+.workspace-picker-trigger,
+.workspace-picker-option {
+    display: flex;
+    min-width: 0;
+    min-height: 44px;
+    align-items: center;
+    gap: 10px;
+    text-align: start;
+    color: var(--app-fg);
+    font-size: .875rem;
+    line-height: 1.3;
+    cursor: pointer;
+}
+
+.workspace-picker-trigger {
+    width: 100%;
+    padding: 6px 10px;
+}
+
+.workspace-picker-trigger.glass-capsule {
+    padding-inline: 12px 15px;
+    padding-block: 7px;
+    gap: 8px;
+}
+
+.workspace-picker-trigger:not(.glass-capsule) {
+    border: 1px solid var(--app-divider);
+    border-radius: 13px;
+    background: var(--app-subtle-bg);
+}
+
+.workspace-picker-trigger:disabled { opacity: .6; cursor: default; }
+.workspace-picker-trigger:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+.workspace-picker-trigger:not(.glass-capsule)[aria-expanded="true"] { border-color: var(--app-accent); }
+.workspace-picker-trigger[aria-expanded="true"] .workspace-picker-chevron { transform: rotate(180deg); }
+
+.workspace-picker-symbol {
+    display: grid;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    place-items: center;
+    color: var(--app-icon-fg);
+}
+
+.workspace-picker-symbol svg {
+    width: 18px;
+    height: 18px;
+}
+
+.workspace-picker-path {
+    margin-top: 2px;
+    color: var(--app-hint);
+    font-size: .75rem;
+}
+
+.workspace-picker-chevron { flex: none; color: var(--app-hint); }
+
+.workspace-picker-menu {
+    z-index: 50;
+    width: max(16rem, var(--anchor-width));
+    max-width: calc(100vw - 20px);
+    max-height: min(22rem, var(--available-height));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 6px;
+    border-radius: 22px;
+}
+
+.workspace-picker-option {
+    padding: 8px 11px;
+    border-radius: 16px;
+    overflow-wrap: anywhere;
+}
+
+.workspace-picker-option[data-highlighted] { background: var(--app-subtle-bg); }
+.workspace-picker-option[data-selected] { background: var(--app-selection-tint); }
+.workspace-picker-option[data-selected] .workspace-picker-symbol,
+.workspace-picker-trigger[aria-expanded="true"] .workspace-picker-symbol {
+    color: var(--app-accent);
+}
+.workspace-picker-menu[data-modality="keyboard"] .workspace-picker-option[data-highlighted] {
+    outline: 2px solid var(--app-accent);
+    outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .workspace-picker-chevron { transition: transform 160ms ease-out; }
+}
+
+.workspace-picker-option[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.workspace-picker-group {
+    padding: 10px 11px 4px;
+    color: var(--app-hint);
+    font-size: .8125rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.workspace-picker-sheet-title { display: none; }
+
+.workspace-picker-menu[data-presentation="sheet"] {
+    /* Scroll-snapped sheets can lose backdrop blur in WebKit. Keep the
+       underlying directory names from showing through the option labels. */
+    --material-alpha: 97%;
+    width: 100%;
+    max-width: none;
+    max-height: min(72dvh, 36rem);
+    padding: 0 10px max(12px, env(safe-area-inset-bottom));
+    border-radius: 26px 26px 0 0;
+}
+
+.workspace-picker-menu[data-presentation="sheet"] .workspace-picker-sheet-title {
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin-inline: -10px;
+    padding: 10px 16px 14px;
+    background: linear-gradient(var(--material-base) 82%, transparent);
+    color: var(--app-fg);
+    text-align: center;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.workspace-picker-menu[data-presentation="sheet"] .workspace-picker-sheet-title::before {
+    display: block;
+    width: 34px;
+    height: 4px;
+    margin: 0 auto 10px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--app-hint) 42%, transparent);
+    content: "";
+}
+
+.workspace-picker-menu[data-presentation="sheet"] .workspace-picker-option {
+    min-height: 50px;
+    font-size: 1rem;
+    scroll-margin-top: 60px;
+}

@@ -1,11 +1,13 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useTranslation } from '@/lib/use-translation'
 import type { OpencodeModelSummary } from '@/types/api'
-import { SelectControl } from '@/components/ui/select-control'
+import { SessionPicker } from './SessionPicker'
 
 export type OpencodeModelSelectorProps = {
     cwd: string
     machineId: string | null
     isLoading: boolean
+    isDisabled?: boolean
     error: string | null
     availableModels: OpencodeModelSummary[]
     currentModelId: string | null
@@ -49,13 +51,13 @@ export function OpencodeModelSelector(props: OpencodeModelSelectorProps) {
                         {t('newSession.opencodeModel.loadFailed')}: {props.error}
                     </div>
                     {props.onRetry ? (
-                        <button
+                        <ControlButton
                             type="button"
                             onClick={props.onRetry}
                             className="self-start rounded border border-[var(--app-divider)] px-2 py-1 text-xs text-[var(--app-link)] hover:bg-[var(--app-secondary-bg)]"
                         >
                             {t('newSession.opencodeModel.retry')}
-                        </button>
+                        </ControlButton>
                     ) : null}
                 </div>
             ) : props.availableModels.length === 0 ? (
@@ -63,19 +65,22 @@ export function OpencodeModelSelector(props: OpencodeModelSelectorProps) {
                     {t('newSession.opencodeModel.empty')}
                 </div>
             ) : (
-                <SelectControl
-                    data-testid="opencode-model-list"
+                <SessionPicker
+                    testId="opencode-model-list"
+                    label={t('newSession.model')}
                     value={props.selectedModel ?? ''}
-                    onChange={(event) => props.onModelChange(event.target.value || null)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-[var(--app-divider)] bg-[var(--app-bg)] text-[var(--app-text)] focus:outline-none focus:ring-2 focus:ring-[var(--app-link)]"
-                >
-                    <option value="">{t('newSession.model.default')}</option>
-                    {props.availableModels.map((model) => (
-                        <option key={model.modelId} value={model.modelId}>
-                            {model.name ?? model.modelId}{props.currentModelId === model.modelId ? ` (${t('newSession.opencodeModel.default')})` : ''}
-                        </option>
-                    ))}
-                </SelectControl>
+                    onChange={value => props.onModelChange(value || null)}
+                    disabled={props.isDisabled}
+                    options={[
+                        { value: '', label: t('newSession.model.default') },
+                        ...props.availableModels.map(model => ({
+                            value: model.modelId,
+                            label: (model.name ?? model.modelId) + (props.currentModelId === model.modelId
+                                ? ` (${t('newSession.opencodeModel.default')})`
+                                : ''),
+                        })),
+                    ]}
+                />
             )}
         </div>
     )

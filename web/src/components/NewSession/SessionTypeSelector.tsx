@@ -1,6 +1,10 @@
-import type { RefObject } from 'react'
+import { GlassLens } from '@/components/liquid-glass/glass-lens'
+import { ControlInput } from '@/components/ui/glass-controls'
+import { useContext, type RefObject } from 'react'
+import { ProjectFormContext } from './SessionPicker'
 import type { SessionType } from './types'
 import { useTranslation } from '@/lib/use-translation'
+import '@/components/ui/glass-segments.css'
 
 export function SessionTypeSelector(props: {
     sessionType: SessionType
@@ -11,6 +15,46 @@ export function SessionTypeSelector(props: {
     onWorktreeNameChange: (value: string) => void
 }) {
     const { t } = useTranslation()
+    const workspace = useContext(ProjectFormContext)
+    if (workspace) {
+        return (
+            <div className="flex flex-col gap-1.5 px-3 py-3">
+                <span className="text-xs font-medium text-[var(--app-hint)]">{t('newSession.type')}</span>
+                <div className="project-type" role="radiogroup" data-glass-host="" aria-label={t('newSession.type')}>
+                    <GlassLens value={props.sessionType} follow="label[data-selected]" orientation="horizontal" disabled={props.isDisabled} />
+                    <span className="app-glass-selection" data-glass-highlight="" aria-hidden="true" />
+                    {(['simple', 'worktree'] as const).map(type => (
+                        <label key={type} data-selected={props.sessionType === type || undefined}>
+                            <ControlInput
+                                className="sr-only"
+                                type="radio"
+                                name="sessionType"
+                                value={type}
+                                checked={props.sessionType === type}
+                                onChange={() => props.onSessionTypeChange(type)}
+                                disabled={props.isDisabled}
+                            />
+                            {t(`newSession.type.${type}`)}
+                        </label>
+                    ))}
+                </div>
+                {props.sessionType === 'worktree' && (
+                    <ControlInput
+                        ref={props.worktreeInputRef}
+                        aria-label={t('newSession.type.worktree.name')}
+                        type="text"
+                        placeholder={t('newSession.type.worktree.placeholder')}
+                        value={props.worktreeName}
+                        onChange={event => props.onWorktreeNameChange(event.target.value)}
+                        disabled={props.isDisabled}
+                    />
+                )}
+                <span className="text-xs leading-relaxed text-[var(--app-hint)] [overflow-wrap:anywhere]">
+                    {t(`newSession.type.${props.sessionType}.desc`)}
+                </span>
+            </div>
+        )
+    }
 
     return (
         <div className="flex flex-col gap-1.5 px-3 py-3">
@@ -22,7 +66,7 @@ export function SessionTypeSelector(props: {
                     <div key={type} className="flex flex-col gap-2">
                         {type === 'worktree' ? (
                             <div className="flex items-center gap-2">
-                                <input
+                                <ControlInput
                                     id="session-type-worktree"
                                     type="radio"
                                     name="sessionType"
@@ -35,7 +79,7 @@ export function SessionTypeSelector(props: {
                                 <div className="flex-1">
                                     <div className="min-h-[34px] flex items-center">
                                         {props.sessionType === 'worktree' ? (
-                                            <input
+                                            <ControlInput
                                                 ref={props.worktreeInputRef}
                                                 type="text"
                                                 placeholder={t('newSession.type.worktree.placeholder')}
@@ -62,7 +106,7 @@ export function SessionTypeSelector(props: {
                             </div>
                         ) : (
                             <label className="flex items-center gap-2 cursor-pointer min-h-[34px]">
-                                <input
+                                <ControlInput
                                     id="session-type-simple"
                                     type="radio"
                                     name="sessionType"

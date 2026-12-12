@@ -1,4 +1,5 @@
-import { useCallback, useId, useLayoutEffect, useRef } from 'react'
+import { ControlButton } from '@/components/ui/glass-controls'
+import { useCallback, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { useTranslation } from '@/lib/use-translation'
 import { safeCopyToClipboard } from '@/lib/clipboard'
 import { buildSessionReferenceText } from '@/lib/sessionReference'
@@ -41,14 +42,14 @@ function ReadAction({ session, className, onClose }: { session: ReadTarget; clas
     const markRead = () => { onClose(); markListedSessionSeen(session) }
     return (
         <>
-            {unread && <button ref={actionRef} type="button" role="menuitem" className={className} onClick={markRead}>
+            {unread && <ControlButton ref={actionRef} type="button" role="menuitem" className={className} onClick={markRead}>
                 <CheckIcon className="text-[var(--app-hint)]" />
                 {t('session.action.markRead')}
-            </button>}
-            {!manual && <button ref={actionRef} type="button" role="menuitem" className={className} onClick={markUnread}>
+            </ControlButton>}
+            {!manual && <ControlButton ref={actionRef} type="button" role="menuitem" className={className} onClick={markUnread}>
                 <UnreadIcon className="text-[var(--app-hint)]" />
                 {t('session.action.markUnread')}
-            </button>}
+            </ControlButton>}
         </>
     )
 }
@@ -68,6 +69,7 @@ type SessionActionMenuProps = {
     onClose: () => void
     sessionId: string
     sessionTitle: string
+    projectPath?: string
     sessionActive: boolean
     canArchive?: boolean
     onRename: () => void
@@ -97,6 +99,7 @@ type SessionActionMenuProps = {
     onDelete: () => void
     anchorPoint: { x: number; y: number }
     menuId?: string
+    headerActions?: ReactNode
 }
 
 function EditIcon(props: { className?: string }) {
@@ -275,6 +278,7 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
         onClose,
         sessionId,
         sessionTitle,
+        projectPath,
         sessionActive,
         canArchive = sessionActive,
         onRename,
@@ -316,10 +320,10 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
         onLinkPr?.()
     }
 
-    const handleCopyReference = async () => {
+    const handleCopy = async (value: string) => {
         onClose()
         try {
-            await safeCopyToClipboard(buildSessionReferenceText(sessionTitle, sessionId))
+            await safeCopyToClipboard(value)
             haptic.notification('success')
         } catch {
             haptic.notification('error')
@@ -388,7 +392,7 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
     return (
         <div
             ref={menuRef}
-            className="fixed z-50 box-border w-max max-w-[calc(100vw-16px)] max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-16px)] overflow-y-auto rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] p-1 shadow-lg animate-menu-pop"
+            className="glass-panel glass-surface session-action-surface fixed z-50 box-border w-max max-w-[calc(100vw-16px)] max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-16px)] overflow-y-auto rounded-[22px] p-1.5 animate-menu-pop"
             style={menuStyle}
         >
             {linkedPr ? (
@@ -400,7 +404,7 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                     <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--app-hint)]">
                         {t('session.menu.linkedPr')}
                     </div>
-                    <a
+                    <a data-glass-control="link"
                         href={linkedPr.href}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -416,7 +420,7 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
             ) : null}
             <div
                 id={headingId}
-                className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--app-hint)]"
+                className="sr-only"
             >
                 {t('session.more')}
             </div>
@@ -424,9 +428,10 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                 id={resolvedMenuId}
                 role="menu"
                 aria-labelledby={headingId}
-                className="flex flex-col gap-1"
+                className="flex flex-col"
             >
-                <button
+                {props.headerActions}
+                <ControlButton
                     type="button"
                     role="menuitem"
                     className={`${baseItemClassName} hover:bg-[var(--app-subtle-bg)]`}
@@ -434,10 +439,10 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                 >
                     <EditIcon className="text-[var(--app-hint)]" />
                     {t('session.action.rename')}
-                </button>
+                </ControlButton>
 
                 {onLinkPr ? (
-                    <button
+                    <ControlButton
                         type="button"
                         role="menuitem"
                         className={`${baseItemClassName} hover:bg-[var(--app-subtle-bg)]`}
@@ -445,22 +450,34 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                     >
                         <EditIcon className="text-[var(--app-hint)]" />
                         {t('session.menu.linkPr')}
-                    </button>
+                    </ControlButton>
                 ) : null}
 
-                <button
+                <ControlButton
                     type="button"
                     role="menuitem"
                     className={`${baseItemClassName} hover:bg-[var(--app-subtle-bg)]`}
-                    onClick={() => void handleCopyReference()}
+                    onClick={() => void handleCopy(buildSessionReferenceText(sessionTitle, sessionId))}
                 >
                     <CopyIcon className="h-[18px] w-[18px] text-[var(--app-hint)]" />
                     {t('session.action.copyReference')}
-                </button>
+                </ControlButton>
+
+                {projectPath ? (
+                    <ControlButton
+                        type="button"
+                        role="menuitem"
+                        className={`${baseItemClassName} hover:bg-[var(--app-subtle-bg)]`}
+                        onClick={() => void handleCopy(projectPath)}
+                    >
+                        <CopyIcon className="h-[18px] w-[18px] text-[var(--app-hint)]" />
+                        {t('file.menu.copyPath')}
+                    </ControlButton>
+                ) : null}
 
                 {onForkSession || forkDisabledReason ? (
                     <>
-                        <button
+                        <ControlButton
                             type="button"
                             role="menuitem"
                             aria-disabled={forkDisabledReason ? true : undefined}
@@ -472,13 +489,13 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                         >
                             <ForkIcon className="h-[18px] w-[18px] text-[var(--app-hint)]" />
                             {t('session.action.fork')}
-                        </button>
+                        </ControlButton>
                         <MenuHint id={`${resolvedMenuId}-fork-hint`} text={forkDisabledReason} />
                     </>
                 ) : null}
 
                 {!isTelegram ? (
-                    <a
+                    <a data-glass-control="link"
                         href={buildSessionWindowPath(sessionId)}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -495,7 +512,7 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                     className={`${baseItemClassName} hover:bg-[var(--app-subtle-bg)]`} /> : null}
 
                 {onToggleTranslateInput ? (
-                    <button
+                    <ControlButton
                         type="button"
                         role="menuitemcheckbox"
                         aria-checked={translateInputEnabled}
@@ -504,12 +521,12 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                     >
                         <TranslateIcon className={translateInputEnabled ? 'text-[var(--app-link)]' : 'text-[var(--app-hint)]'} />
                         {t(translateInputEnabled ? 'session.action.translateInputOff' : 'session.action.translateInputOn')}
-                    </button>
+                    </ControlButton>
                 ) : null}
 
                 {onSetPinMode ? (
                     <>
-                        <button
+                        <ControlButton
                             type="button"
                             role="menuitem"
                             className={`${baseItemClassName} hover:bg-[var(--app-subtle-bg)]`}
@@ -517,8 +534,8 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                         >
                             <PinIcon filled={sessionPinned} className="text-[var(--app-hint)]" />
                             {t(sessionPinned ? 'session.action.unpinProject' : 'session.action.pinProject')}
-                        </button>
-                        <button
+                        </ControlButton>
+                        <ControlButton
                             type="button"
                             role="menuitem"
                             className={`${baseItemClassName} hover:bg-[var(--app-subtle-bg)]`}
@@ -526,12 +543,12 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                         >
                             <PinIcon filled={sessionGlobalPinned} className="text-[var(--app-hint)]" />
                             {t(sessionGlobalPinned ? 'session.action.unpinGlobal' : 'session.action.pinGlobal')}
-                        </button>
+                        </ControlButton>
                     </>
                 ) : null}
 
                 {onExport ? (
-                    <button
+                    <ControlButton
                         type="button"
                         role="menuitem"
                         className={`${baseItemClassName} hover:bg-[var(--app-subtle-bg)]`}
@@ -539,11 +556,11 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                     >
                         <DownloadIcon className="text-[var(--app-hint)]" />
                         {t('session.action.export')}
-                    </button>
+                    </ControlButton>
                 ) : null}
 
                 {onSyncCodex ? (
-                    <button
+                    <ControlButton
                         type="button"
                         role="menuitem"
                         className={`${baseItemClassName} hover:bg-[var(--app-subtle-bg)]`}
@@ -551,11 +568,11 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                     >
                         <SyncIcon className="text-[var(--app-hint)]" />
                         {t('session.action.syncCodex')}
-                    </button>
+                    </ControlButton>
                 ) : null}
 
                 {onSyncPi ? (
-                    <button
+                    <ControlButton
                         type="button"
                         role="menuitem"
                         className={`${baseItemClassName} hover:bg-[var(--app-subtle-bg)]`}
@@ -563,26 +580,26 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                     >
                         <SyncIcon className="text-[var(--app-hint)]" />
                         {t('session.action.syncPi')}
-                    </button>
+                    </ControlButton>
                 ) : null}
 
                 {onDissolveGroup ? (
-                    <button
+                    <ControlButton
                         type="button"
                         role="menuitem"
-                        className={`${baseItemClassName} text-red-500 hover:bg-red-500/10`}
+                        className={`${baseItemClassName} session-action-danger text-red-500 hover:bg-red-500/10`}
                         onClick={handleDissolveGroup}
                     >
                         <ArchiveIcon className="h-[18px] w-[18px] text-red-500" />
                         {t('sessions.members.dissolve')}
-                    </button>
+                    </ControlButton>
                 ) : null}
                 {abortAction ? (
-                    <button
+                    <ControlButton
                         type="button"
                         role="menuitem"
                         disabled={abortAction.pending}
-                        className={`${baseItemClassName} text-red-500 hover:bg-red-500/10 disabled:opacity-50`}
+                        className={`${baseItemClassName} session-action-danger text-red-500 hover:bg-red-500/10 disabled:opacity-50`}
                         onClick={() => {
                             onClose()
                             abortAction.run()
@@ -592,24 +609,24 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                             <span className="h-2.5 w-2.5 rounded-sm bg-current" />
                         </span>
                         {abortAction.label}
-                    </button>
+                    </ControlButton>
                 ) : null}
                 {canArchive ? (
-                    <button
+                    <ControlButton
                         type="button"
                         role="menuitem"
-                        className={`${baseItemClassName} text-red-500 hover:bg-red-500/10`}
+                        className={`${baseItemClassName} session-action-danger text-red-500 hover:bg-red-500/10`}
                         onClick={handleArchive}
                     >
                         <ArchiveIcon className="h-[18px] w-[18px] text-red-500" />
                         {t('session.action.archive')}
-                    </button>
+                    </ControlButton>
                 ) : null}
                 {!sessionActive && (
                     <>
                         {onReopen || reopenDisabledReason || reopenHint ? (
                             <>
-                                <button
+                                <ControlButton
                                     type="button"
                                     role="menuitem"
                                     aria-disabled={reopenDisabledReason ? true : undefined}
@@ -625,19 +642,19 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                                 >
                                     <ReopenIcon className="text-[var(--app-hint)]" />
                                     {t('session.action.reopen')}
-                                </button>
+                                </ControlButton>
                                 <MenuHint id={`${resolvedMenuId}-reopen-hint`} text={reopenDisabledReason ?? reopenHint} />
                             </>
                         ) : null}
-                        <button
+                        <ControlButton
                             type="button"
                             role="menuitem"
-                            className={`${baseItemClassName} text-red-500 hover:bg-red-500/10`}
+                            className={`${baseItemClassName} session-action-danger text-red-500 hover:bg-red-500/10`}
                             onClick={handleDelete}
                         >
                             <TrashIcon className="text-red-500" />
                             {t('session.action.delete')}
-                        </button>
+                        </ControlButton>
                     </>
                 )}
             </div>

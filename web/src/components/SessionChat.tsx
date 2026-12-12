@@ -2796,7 +2796,9 @@ function SessionChatInner(props: SessionChatProps) {
                         selectedModelBase={
                             agentFlavor === 'cursor' && cursorPicker
                                 ? cursorSelectedBaseValue
-                                : undefined
+                                : agentFlavor === 'codex' && (!props.session.model || props.session.model === 'auto')
+                                    ? codexModelsState.models.find(entry => entry.isDefault)?.id
+                                    : undefined
                         }
                         selectedModelVariant={
                             agentFlavor === 'cursor' && !cursorCatalogPending

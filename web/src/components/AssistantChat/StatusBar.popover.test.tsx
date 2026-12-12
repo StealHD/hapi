@@ -2,13 +2,14 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { I18nProvider } from '@/lib/i18n-context'
 import { StatusBar } from './StatusBar'
+import { ContextUsageButton } from './ContextUsage'
 
-describe('StatusBar context details popover', () => {
+describe('StatusBar and composer context details', () => {
     beforeEach(() => {
         localStorage.clear()
     })
 
-    it('keeps stable connection labels in English and offsets the whole left status', () => {
+    it('localizes connection labels and offsets the whole left status', () => {
         localStorage.setItem('hapi-lang', 'zh-CN')
         const { rerender } = render(
             <I18nProvider>
@@ -16,7 +17,7 @@ describe('StatusBar context details popover', () => {
             </I18nProvider>
         )
 
-        const onlineLabel = screen.getByText('online')
+        const onlineLabel = screen.getByText('在线')
         expect(onlineLabel.className.split(' ')).not.toContain('top-px')
         expect(onlineLabel.previousElementSibling?.className.split(' ')).not.toContain('top-px')
         expect(onlineLabel.parentElement?.className.split(' ')).toContain('top-px')
@@ -28,10 +29,10 @@ describe('StatusBar context details popover', () => {
             </I18nProvider>
         )
 
-        const offlineLabel = screen.getByText('offline')
-        expect(offlineLabel.className.split(' ')).toContain('text-[#999]')
+        const offlineLabel = screen.getByText('离线')
+        expect(offlineLabel.className.split(' ')).toContain('text-[var(--app-hint)]')
         expect(offlineLabel.className.split(' ')).not.toContain('top-px')
-        expect(offlineLabel.previousElementSibling?.className.split(' ')).toContain('bg-[#999]')
+        expect(offlineLabel.previousElementSibling?.className.split(' ')).toContain('bg-[var(--app-hint)]')
         expect(offlineLabel.previousElementSibling?.className.split(' ')).not.toContain('top-px')
         expect(offlineLabel.parentElement?.className.split(' ')).toContain('top-px')
         expect(offlineLabel.parentElement?.className.split(' ')).toContain('sm:top-0.5')
@@ -42,7 +43,7 @@ describe('StatusBar context details popover', () => {
             </I18nProvider>
         )
 
-        const thinkingLabel = screen.getByText(/…$/)
+        const thinkingLabel = screen.getByText('思考中…')
         expect(thinkingLabel.className.split(' ')).not.toContain('top-px')
         expect(thinkingLabel.previousElementSibling?.className.split(' ')).not.toContain('top-px')
         expect(thinkingLabel.parentElement?.className.split(' ')).toContain('top-px')
@@ -171,18 +172,12 @@ describe('StatusBar context details popover', () => {
         localStorage.setItem('hapi-lang', 'zh-CN')
         render(
             <I18nProvider>
-                <StatusBar
-                    active
-                    thinking={false}
-                    agentState={null}
-                    contextSize={90_000}
-                    contextCacheRead={86_000}
-                    contextWindow={258_000}
-                />
+                <StatusBar active thinking={false} agentState={null} />
+                <ContextUsageButton contextSize={90_000} contextCacheRead={86_000} contextWindow={258_000} />
             </I18nProvider>
         )
 
-        const connectionLabel = screen.getByText('online')
+        const connectionLabel = screen.getByText('在线')
         const leftStatusGroup = connectionLabel.parentElement?.parentElement
         const statusBar = leftStatusGroup?.parentElement
         const rightStatusGroup = statusBar?.lastElementChild
@@ -198,45 +193,55 @@ describe('StatusBar context details popover', () => {
         expect(rightStatusGroup?.className.split(' ')).toContain('gap-2')
 
         const trigger = screen.getByRole('button', { name: '上下文详情' })
-        expect(trigger.className.split(' ')).not.toContain('relative')
-        expect(trigger.className.split(' ')).not.toContain('-top-px')
-        expect(trigger.className.split(' ')).toContain('text-[10px]')
-        expect(trigger.className.split(' ')).toContain('leading-4')
-        expect(trigger.className.split(' ')).toContain('text-[var(--app-hint)]')
-        expect(trigger.textContent).toBe('ctx 258k (65% left)35% · 90k / 258k')
-        expect(trigger.className.split(' ')).not.toContain('hidden')
-        const progressTrack = trigger.querySelector('[aria-hidden="true"]')
-        expect((progressTrack?.firstElementChild as HTMLElement | null)?.style.width).toBe('35%')
+        expect(trigger).toHaveAccessibleDescription('使用：90k（35%）')
+        expect(trigger.querySelector('circle[pathLength]')).toHaveAttribute('stroke-dasharray', '35 100')
+        expect(statusBar).not.toContainElement(trigger)
 
         fireEvent.click(trigger)
 
         const cacheLine = await screen.findByText('缓存：86k')
         const details = cacheLine.parentElement
         expect(details?.textContent).toBe('缓存：86k使用：90k（35%）剩余：168k（65%）')
-        expect(screen.queryByText('上下文详情')).toBeNull()
+        expect(screen.getByRole('dialog', { name: '上下文详情' })).toHaveTextContent('258k')
     })
 
-    it('localizes the popover content without localizing the external left label', async () => {
+    it('localizes the ring description and detail metrics', async () => {
         localStorage.setItem('hapi-lang', 'en')
         render(
             <I18nProvider>
-                <StatusBar
-                    active
-                    thinking={false}
-                    agentState={null}
-                    contextSize={90_000}
-                    contextCacheRead={86_000}
-                    contextWindow={258_000}
-                />
+                <StatusBar active thinking={false} agentState={null} />
+                <ContextUsageButton contextSize={90_000} contextCacheRead={86_000} contextWindow={258_000} />
             </I18nProvider>
         )
 
         const trigger = screen.getByRole('button', { name: 'Context details' })
-        expect(trigger.textContent).toContain('ctx 258k (65% left)')
+        expect(trigger).toHaveAccessibleDescription('Used: 90k (35%)')
 
         fireEvent.click(trigger)
 
         const cacheLine = await screen.findByText('Cache: 86k')
         expect(cacheLine.parentElement?.textContent).toBe('Cache: 86kUsed: 90k (35%)Remaining: 168k (65%)')
+    })
+
+    it('distinguishes missing data, a real zero, estimates and over-budget usage', () => {
+        localStorage.setItem('hapi-lang', 'en')
+        const view = (size?: number, limit?: number, flavor?: string) => (
+            <I18nProvider>
+                <ContextUsageButton contextSize={size} contextWindow={limit} agentFlavor={flavor} />
+            </I18nProvider>
+        )
+        const { rerender } = render(view())
+        const trigger = screen.getByRole('button', { name: 'Context details' })
+        expect(trigger).toHaveAccessibleDescription('Context usage is unavailable')
+        expect(trigger.querySelector('circle')).toHaveAttribute('stroke-dasharray')
+        rerender(view(0, 100))
+        expect(trigger).toHaveAccessibleDescription('Used: 0 (0%)')
+        expect(trigger.querySelector('circle')).not.toHaveAttribute('stroke-dasharray')
+        rerender(view(500))
+        expect(trigger).toHaveAccessibleDescription('Used: 500')
+        rerender(view(50000, undefined, 'codex'))
+        expect(trigger).toHaveAccessibleDescription(/^Estimated Used: 50k/)
+        rerender(view(120, 100))
+        expect(trigger.querySelector('circle[pathLength]')).toHaveAttribute('stroke-dasharray', '100 100')
     })
 })

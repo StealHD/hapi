@@ -1,3 +1,7 @@
+import { PlusIcon, SearchIcon } from '@/components/icons'
+import { Spinner } from '@/components/Spinner'
+import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
+import '@/components/settings/settings-surfaces.css'
 import { useMemo, useState } from 'react'
 import { isCodexWorktreePath, MACHINE_CAPABILITIES } from '@hapi/protocol'
 import type { SessionGroup } from '@/components/SessionList'
@@ -61,17 +65,23 @@ export function QuickProjectPicker(props: {
     }), [props.projects, props.machineLabelsById, normalizedQuery])
 
     return (
-        <section className="mx-auto w-full max-w-content space-y-3 p-3">
-            <input
-                type="search"
-                aria-label={t('newSession.quick.search')}
-                placeholder={t('newSession.quick.search')}
-                value={query}
-                onChange={event => setQuery(event.target.value)}
-                className="h-11 w-full rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)] px-3 text-base"
-            />
+        <section className="mx-auto w-full max-w-[44rem] space-y-3 p-4">
+            <div className="project-search-sticky">
+                <div className="glass-capsule project-search-field">
+                    <SearchIcon className="size-[19px] shrink-0" />
+                    <ControlInput
+                        data-glass-flat=""
+                        type="search"
+                        aria-label={t('newSession.quick.search')}
+                        placeholder={t('newSession.quick.search')}
+                        value={query}
+                        onChange={event => setQuery(event.target.value)}
+                        className="h-11 min-w-0 flex-1 bg-transparent text-base text-[var(--app-fg)] placeholder:text-[var(--app-hint)]"
+                    />
+                </div>
+            </div>
             {projects.length > 0 ? (
-                <ul className="divide-y divide-[var(--app-divider)] rounded-xl border border-[var(--app-border)]">
+                <ul className="settings-group">
                     {projects.map(({ project, machineLabel }) => {
                         const attempt = props.attempts[project.key]
                         const unavailable = quickProjectUnavailable(project.machine, project.directory)
@@ -79,18 +89,21 @@ export function QuickProjectPicker(props: {
                             : attempt?.message ?? (unavailable ? t(unavailable) : null)
                         return (
                             <li key={project.key} className="px-1">
-                                <button
+                                <ControlButton
                                     type="button"
                                     disabled={props.pending || Boolean(unavailable) || attempt?.state === 'unconfirmed'}
                                     onClick={() => props.onCreate({ machineId: project.machineId, directory: project.directory })}
-                                    className="flex min-h-14 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left hover:bg-[var(--app-secondary-bg)] disabled:opacity-60"
+                                    data-glass-flat=""
+                                    className="settings-action flex min-h-14 w-full items-center justify-between gap-3 rounded-[18px] px-3 py-2.5 text-left disabled:opacity-60"
                                 >
                                     <span className="min-w-0">
                                         <span className="block truncate text-sm font-medium">{project.name}</span>
                                         <span className="block break-all text-xs text-[var(--app-hint)]">{machineLabel} · {project.directory}</span>
                                     </span>
-                                    <span aria-hidden="true" className="text-lg text-[var(--app-link)]">{attempt?.state === 'creating' ? '…' : '+'}</span>
-                                </button>
+                                    <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--app-secondary-bg)] text-[var(--app-fg)] ring-1 ring-[var(--app-border)]">
+                                        {attempt?.state === 'creating' ? <Spinner size="sm" label={null} /> : <PlusIcon className="size-4" />}
+                                    </span>
+                                </ControlButton>
                                 {status ? (
                                     <p role={attempt?.state === 'failed' || attempt?.state === 'unconfirmed' ? 'alert' : 'status'}
                                         className="break-words px-3 pb-2 text-xs text-[var(--app-hint)]">{status}</p>

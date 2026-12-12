@@ -335,7 +335,7 @@ function RawJsonDevOnly(props: { value: unknown; surface?: ToolViewProps['surfac
 
     return (
         <details className="mt-3">
-            <summary className="cursor-pointer text-xs font-medium text-[var(--app-hint)]">
+            <summary className="glass-row cursor-pointer text-xs font-medium text-[var(--app-hint)]">
                 Raw JSON
             </summary>
             <div className="mt-2">

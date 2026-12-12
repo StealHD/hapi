@@ -37,6 +37,8 @@ const NOT_SETTINGS_KEYS = new Set([
     'hapi:message-window:v2:',
     // Transient UI state and filters
     'hapi.closed-projects.v1:',
+    'hapi.activity-folds.v1:',
+    'hapi-device-sections',
     'hapi.open-session-groups.v1:',
     'hapi.dissolve-unconfirmed.v1:',
     'hapi-dir-scroll-',
@@ -126,6 +128,19 @@ describe('settings export/import', () => {
         expect(() => importSettings('{"format":"hapi-web-settings","version":2,"settings":{}}')).toThrow()
         expect(() => importSettings('not json')).toThrow()
         expect(localStorage.getItem('hapi-appearance')).toBe('dark')
+    })
+
+    it('round-trips the permission and context layout while keeping project folds local', () => {
+        const key = 'hapi-composer-toolbar-layout'
+        const layout = JSON.stringify({ mode: 'split', left: ['model', 'effort'], right: ['permission'], hidden: ['settings', 'context'] })
+        localStorage.setItem(key, layout)
+        localStorage.setItem('hapi.activity-folds.v1:local', '[["project",false]]')
+        const file = exportSettings()
+        expect(file.settings).toEqual({ [key]: layout })
+
+        localStorage.clear()
+        expect(importSettings(JSON.stringify(file))).toBe(1)
+        expect(localStorage.getItem(key)).toBe(layout)
     })
 
     it('round-trips custom chat shortcuts', () => {

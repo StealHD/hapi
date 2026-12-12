@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useMemo, useState, type ReactNode } from 'react'
 import type { Machine } from '@/types/api'
 import { accountStorage } from '@/lib/accountStorage'
@@ -73,14 +74,15 @@ export function DeviceProjectList(props: {
             : !catalog ? (capable || legacy ? 'waiting' : 'upgrade') : null
         const health = machine ? presentMachineHealth(machine.health, getMachinePlatform(machine)) : null
         return <section key={id} data-device-id={id} className="min-w-0">
-            <button type="button" aria-expanded={open} onClick={() => toggle(id, open)}
+            <ControlButton type="button" aria-expanded={open} onClick={() => toggle(id, open)}
+                data-glass-flat
                 className="flex min-h-10 w-full flex-wrap items-center gap-x-2 rounded-lg px-2 text-left hover:bg-[var(--app-secondary-bg)]">
                 <span aria-hidden="true" className="text-[var(--app-hint)]">{open ? '▾' : '▸'}</span>
                 <span className="truncate font-semibold">{title}</span>
                 {sections.length === 1 && <span className="text-xs text-[var(--app-hint)]">({count})</span>}
                 <span className="text-xs text-[var(--app-hint)]">{t(machine?.active ? 'misc.online' : 'misc.offline')} · {t('devices.counts', { projects: catalog || projectCount ? projectCount : '—', sessions: count })}</span>
                 {health && <span className="truncate text-xs text-[var(--app-hint)]">{formatMachineHealthInline(health, t('machine.health.diskInline'))}</span>}
-            </button>
+            </ControlButton>
             {issue && <p role="status" className="px-4 pb-1 text-xs text-[var(--app-hint)]">{t(`devices.${issue}`)}</p>}
             {open && <div className="ml-3 border-l border-[var(--app-border)] pl-1">
                 {!machine?.active && status?.syncedAt && <p className="px-2 text-xs text-[var(--app-hint)]">{t('devices.lastSync', { time: new Date(status.syncedAt).toLocaleString() })}</p>}

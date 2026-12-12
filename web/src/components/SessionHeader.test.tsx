@@ -95,6 +95,38 @@ describe('resolveSessionHeaderMachineLabel', () => {
 })
 
 describe('SessionHeader', () => {
+    it('moves view options into More and keeps Files reachable on narrow screens', () => {
+        const original = window.matchMedia
+        const media = vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
+            ...original.call(window, query),
+            matches: query === '(max-width: 640px)',
+            addEventListener: vi.fn(), removeEventListener: vi.fn(),
+        }))
+        const onToggleOutline = vi.fn()
+        try {
+            render(
+                <QueryClientProvider client={new QueryClient()}>
+                    <ToastProvider>
+                        <I18nProvider>
+                            <SessionHeader session={baseSession()} onBack={vi.fn()} api={null}
+                                onToggleFiles={vi.fn()} onToggleConciseView={vi.fn()} conciseViewActive
+                                onToggleOutline={onToggleOutline} />
+                        </I18nProvider>
+                    </ToastProvider>
+                </QueryClientProvider>
+            )
+            expect(screen.getByRole('button', { name: 'Files' })).toBeVisible()
+            expect(screen.queryByRole('button', { name: 'Conversation outline' })).toBeNull()
+            fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+            expect(screen.getByRole('menuitemcheckbox', { name: 'Concise view' })).toHaveAttribute('aria-checked', 'true')
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Conversation outline' }))
+            expect(onToggleOutline).toHaveBeenCalledOnce()
+            expect(screen.queryByRole('menu')).toBeNull()
+        } finally {
+            media.mockRestore()
+        }
+    })
+
     it('does not offer manual Codex sync while the HAPI session is active', () => {
         const api = {
             getMachines: vi.fn().mockResolvedValue({ machines: [] }),

@@ -109,9 +109,6 @@ vi.mock('@/hooks/useColorTheme', () => ({
         { value: 'default', labelKey: 'settings.display.colorTheme.default' },
         { value: 'nord', labelKey: 'settings.display.colorTheme.nord' },
     ],
-    getColorThemePreview: (theme: string) => theme === 'nord'
-        ? { light: '#eceff4', dark: '#2e3440', accent: '#88c0d0' }
-        : { light: '#ffffff', dark: '#1c1c1e', accent: '#111827' },
 }))
 
 vi.mock('@tanstack/react-router', () => ({
@@ -124,6 +121,7 @@ vi.mock('@hapi/protocol', async (importOriginal) => ({
 }))
 
 vi.mock('@/hooks/useTheme', () => ({
+    useTheme: () => ({ colorScheme: 'light', isDark: false }),
     useAppearance: () => ({ appearance: 'system', setAppearance }),
     getAppearanceOptions: () => [
         { value: 'system', labelKey: 'settings.display.appearance.system' },
@@ -204,7 +202,7 @@ vi.mock('@/hooks/useSessionPreviewLimit', () => ({
 vi.mock('@/hooks/useThemeColors', () => ({
     useThemeColors: () => ({
         keys: [],
-        getPickerValue: vi.fn(),
+        getPickerValue: (id: string, theme: string) => theme === 'nord' && id === 'background' ? '#eceff4' : '#ffffff',
         isCustomized: vi.fn(() => false),
         hasAnyCustom: false,
         setColor: vi.fn(),
@@ -337,6 +335,12 @@ describe('responsive settings pages', () => {
 
     it('renders the mobile hub categories with current summaries', () => {
         renderPage(<SettingsHubPage />)
+        const categories = screen.getByRole('navigation').querySelectorAll('button')
+        expect(categories).toHaveLength(10)
+        for (const button of categories) {
+            expect(button.firstElementChild?.tagName).toBe('svg')
+            expect(button.firstElementChild).toHaveAttribute('aria-hidden', 'true')
+        }
         expect(screen.getByText('General')).toBeInTheDocument()
         expect(screen.getAllByText('Display').length).toBeGreaterThan(0)
         expect(screen.getByText('Voice, language, and behavior')).toBeInTheDocument()
@@ -469,9 +473,16 @@ describe('responsive settings pages', () => {
     it('renders compact display controls without dropdown popovers', () => {
         renderPage(<SettingsDisplayPage />)
         expect(screen.getByRole('radio', { name: 'OLED Black' })).toBeInTheDocument()
-        fireEvent.click(screen.getByRole('radio', { name: 'Nord' }))
+        const nord = screen.getByRole('radio', { name: 'Nord' })
+        expect(nord.closest('label')?.querySelector('svg')).toHaveStyle({ backgroundColor: '#eceff4' })
+        fireEvent.click(nord)
         expect(setColorTheme).toHaveBeenCalledWith('nord')
-        expect(screen.getByRole('radio', { name: '120%' })).toBeInTheDocument()
+        fireEvent.click(screen.getByRole('radio', { name: '120%' }))
+        expect(setFontScale).toHaveBeenCalledWith(1.2)
+        expect(screen.getByText('Your session is ready. What shall we work on?')).toBeInTheDocument()
+        expect(screen.getByText('git status')).toHaveStyle({ fontSize: '13px' })
+        fireEvent.click(screen.getByRole('radio', { name: '17px' }))
+        expect(setTerminalFontSize).toHaveBeenCalledWith(17)
         expect(screen.getByRole('spinbutton', { name: 'Sessions Before Folding' })).toHaveValue(8)
         const appBadgeToggle = screen.getByRole('checkbox', { name: 'Taskbar unread badge' })
         expect(appBadgeToggle).not.toBeChecked()

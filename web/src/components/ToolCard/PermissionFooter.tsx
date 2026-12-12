@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useMemo, useState } from 'react'
 import { apiErrorMessage, type ApiClient } from '@/api/client'
 import type { SessionMetadataSummary } from '@/types/api'
@@ -75,9 +76,9 @@ function PermissionRowButton(props: {
     onClick: () => void
 }) {
     return (
-        <button
+        <ControlButton
             type="button"
-            className={`flex w-full items-center justify-between gap-3 rounded-[20px] bg-[var(--app-tool-card-bg)] px-3 py-2 text-left transition-colors hover:bg-[var(--app-tool-card-hover-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)] disabled:pointer-events-none disabled:opacity-50 ${
+            className={`flex min-h-[44px] w-full items-center justify-between gap-3 rounded-lg bg-[var(--app-tool-card-bg)] px-3 py-2 text-left transition-colors hover:bg-[var(--app-tool-card-hover-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)] disabled:pointer-events-none disabled:opacity-50 ${
                 props.tone === 'allow'
                     ? 'text-[var(--app-badge-success-text)]'
                     : props.tone === 'deny'
@@ -98,7 +99,7 @@ function PermissionRowButton(props: {
                     <Spinner size="sm" label={null} className="text-current" />
                 </span>
             ) : null}
-        </button>
+        </ControlButton>
     )
 }
 
@@ -226,8 +227,11 @@ export function PermissionFooter(props: {
     }
 
     return (
-        <div className="rounded-2xl border border-[var(--app-border)] bg-[var(--app-bg)] p-3">
-            <div className="text-xs font-medium text-[var(--app-hint)]">{summary}</div>
+        <div className="glass-row rounded-2xl border border-[var(--app-border)] bg-[var(--app-bg)] p-3">
+            <div className="text-[0.8125rem] font-medium text-[var(--app-badge-warning-text)]">{summary}</div>
+            {permission.reason && (
+                <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[var(--app-fg)]">{permission.reason}</p>
+            )}
 
             <PermissionControlNotice {...control} />
 

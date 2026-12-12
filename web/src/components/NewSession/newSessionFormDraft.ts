@@ -15,6 +15,8 @@ import { resolvePermissionModeForFlavor } from '@hapi/protocol/peerSpawnDefaults
 const DRAFT_STORAGE_KEY = 'hapi:new-session-form-draft'
 
 export type NewSessionFormDraft = {
+    formEntryKey?: string
+    directory?: string
     agent: AgentType
     model: string
     cursorSelectedBase: string
@@ -58,6 +60,8 @@ export function loadNewSessionFormDraft(): NewSessionFormDraft | null {
             : 'claude'
         const agentPreserved = restoredAgent === parsed.agent
         return {
+            formEntryKey: typeof parsed.formEntryKey === 'string' ? parsed.formEntryKey : undefined,
+            directory: typeof parsed.directory === 'string' ? parsed.directory : undefined,
             agent: restoredAgent,
             model: agentPreserved ? parsed.model : 'auto',
             cursorSelectedBase: agentPreserved && typeof parsed.cursorSelectedBase === 'string'

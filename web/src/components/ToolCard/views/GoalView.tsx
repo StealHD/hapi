@@ -97,7 +97,7 @@ export function GoalView({ block, surface }: ToolViewProps) {
             <GoalSummary result={result} surface={surface} />
             {surface === 'dialog' ? (
                 <details className="min-w-0 text-xs text-[var(--app-hint)]">
-                    <summary className="cursor-pointer py-1">{t('tool.goal.raw')}</summary>
+                    <summary className="glass-row cursor-pointer py-1">{t('tool.goal.raw')}</summary>
                     <CodeBlock code={typeof block.tool.result === 'string' ? block.tool.result : safeStringify(block.tool.result)} language="json" />
                 </details>
             ) : null}

@@ -211,6 +211,23 @@ describe('FilesPage tab preference', () => {
         window.sessionStorage.clear()
     })
 
+    it('moves focus, selection and the associated panel together with the arrow keys', () => {
+        renderFilesPage()
+        const changes = screen.getByRole('tab', { name: 'Changes' })
+        const directories = screen.getByRole('tab', { name: 'Directories' })
+
+        fireEvent.keyDown(changes, { key: 'ArrowRight' })
+        expect(directories).toHaveFocus()
+        expect(directories).toHaveAttribute('tabindex', '0')
+        expect(changes).toHaveAttribute('tabindex', '-1')
+        expect(screen.getByRole('tabpanel', { name: 'Directories' }).id).toBe(directories.getAttribute('aria-controls'))
+        expect(window.localStorage.getItem('hapi-files-tab')).toBe('directories')
+
+        fireEvent.keyDown(directories, { key: 'ArrowLeft' })
+        expect(changes).toHaveFocus()
+        expect(screen.getByRole('tabpanel', { name: 'Changes' })).toBeInTheDocument()
+    })
+
     it('restores the globally remembered tab for a different session', () => {
         const firstRender = renderFilesPage()
 

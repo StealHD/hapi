@@ -4,11 +4,12 @@ import { resolve } from 'node:path'
 
 for (const theme of ['light', 'dark', 'oled']) {
     for (const width of [390, 1280]) {
-        test(`${theme} at ${width}px: activity, unread, and read transitions`, async ({ page }) => {
+        test(`projects ${theme} at ${width}px: activity, unread, and read transitions`, async ({ page }) => {
             await page.setViewportSize({ width, height: 900 })
             const errors: string[] = []
             page.on('pageerror', error => errors.push(error.message))
-            await page.goto(`/e2e-fixtures/session-activity-fixture.html?theme=${theme}`)
+            await page.goto(`/e2e-fixtures/session-activity-fixture.html?layout=projects&theme=${theme}`)
+            await expect(page.locator('.session-list')).toHaveAttribute('data-list-layout', 'projects')
             const row = (name: string) => page.getByRole('button', { name: new RegExp(`^${name}`) })
             const working = row('Working · all output read')
             const spinner = working.getByTestId('session-activity').locator('svg')
@@ -81,11 +82,60 @@ for (const theme of ['light', 'dark', 'oled']) {
             await expect(backgroundRead.getByTestId('session-unread')).toHaveCount(0)
             expect(errors).toEqual([])
         })
+
+        test(`recent ${theme} at ${width}px: the activity ring and unread dot change independently`, async ({ page }) => {
+            await page.setViewportSize({ width, height: 900 })
+            await page.goto(`/e2e-fixtures/session-activity-fixture.html?layout=recent&theme=${theme}`)
+            const list = page.locator('[data-list-layout="recent"] .session-list-recent')
+            const row = (id: string) => list.locator(`[data-session-row-id="${id}"]`)
+            const working = row('running-read')
+            const ring = working.getByTestId('session-activity')
+            const dot = working.getByTestId('session-unread')
+            const title = working.getByTitle('Working · all output read')
+            await expect(ring).toHaveAccessibleName('Running')
+            await expect(ring).toHaveAttribute('data-activity', 'foreground')
+            const spin = () => ring.locator('svg').evaluate(el => getComputedStyle(el).transform)
+            await expect.poll(spin).not.toBe(await spin())
+            await expect(dot).toHaveCount(0)
+            await expect(list.getByTestId('session-presence')).toHaveCount(0)
+            const readWeight = await title.evaluate(el => getComputedStyle(el).fontWeight)
+            await expect(row('running-unread').getByTestId('session-unread')).toBeVisible()
+            await expect(row('finished-unread').getByTestId('session-unread')).toBeVisible()
+            await expect(row('finished-read').getByText('just now')).toBeVisible()
+            await expect(row('permission').locator('[aria-label="pending"]')).toBeVisible()
+            await expect(row('permission').getByTestId('session-unread')).toHaveCount(0)
+
+            await page.evaluate(() => window.activityFixture.patch('running-read', { contentRevision: 3 }))
+            await expect(ring).toBeVisible()
+            await expect(dot).toBeVisible()
+            await expect(dot).toHaveCSS('background-color', await ring.evaluate(el => getComputedStyle(el).color))
+            expect(Number(await title.evaluate(el => getComputedStyle(el).fontWeight))).toBeGreaterThan(Number(readWeight))
+            await page.evaluate(() => window.activityFixture.read('running-read'))
+            await expect(dot).toHaveCount(0)
+            await expect(ring).toBeVisible()
+            await expect(title).toHaveCSS('font-weight', readWeight)
+            await page.evaluate(() => window.activityFixture.unread('running-read'))
+            await expect(dot).toBeVisible()
+            await page.evaluate(() => window.activityFixture.patch('running-read', { thinking: false }))
+            await expect(ring).toHaveCount(0)
+            await expect(dot).toBeVisible()
+            await page.evaluate(() => window.activityFixture.read('running-read'))
+            await expect(dot).toHaveCount(0)
+
+            const background = row('background')
+            await expect(background.getByTestId('session-activity')).toHaveAttribute('data-activity', 'background')
+            await expect(background.getByTestId('session-unread')).toBeVisible()
+            await page.evaluate(() => window.activityFixture.patch('background', { backgroundTaskCount: 0 }))
+            await expect(background.getByTestId('session-activity')).toHaveCount(0)
+            await expect(background.getByTestId('session-unread')).toBeVisible()
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+        })
     }
 }
 
 test('keeps the combined indicator in the pinned in-progress layout', async ({ page }) => {
-    await page.goto('/e2e-fixtures/session-activity-fixture.html?theme=dark&pinned')
+    await page.goto('/e2e-fixtures/session-activity-fixture.html?layout=projects&theme=dark&pinned')
+    await expect(page.getByTitle('In progress')).toBeVisible()
     const row = page.getByRole('button', { name: /^Working · unread output/ })
     await expect(row.getByTestId('session-activity')).toBeVisible()
     await expect(row.getByTestId('session-unread')).toHaveCount(0)

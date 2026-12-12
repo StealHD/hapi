@@ -10,12 +10,15 @@ import '../src/index.css'
 
 const params = new URLSearchParams(location.search)
 document.documentElement.dataset.theme = params.get('theme') ?? 'dark'
-localStorage.setItem('hapi-pin-in-progress-sessions', params.has('pinned') ? 'true' : 'false')
+localStorage.setItem('hapi-session-list-layout', params.get('layout') ?? 'recent')
+localStorage.setItem('hapi-pin-in-progress-sessions', params.has('pinned') ? 'all' : 'off')
+const now = Date.now()
 const makeSession = (id: string, name: string, patch: Partial<SessionSummary> = {}): SessionSummary => ({
-    id, active: true, thinking: false, activeAt: Date.now(), updatedAt: Date.now(),
+    id, active: true, thinking: false, activeAt: now, updatedAt: now, createdAt: now - 120_000,
     contentRevision: 0, readState: { readRevision: 0, version: 0, manualUnread: false },
     metadata: { path: '/workspace/hapi', name, flavor: 'codex' },
-    pinned: true, metadataVersion: 0, agentStateVersion: 0, todosUpdatedAt: 0,
+    // Individually pinned rows never float into the In progress section.
+    pinned: !params.has('pinned'), metadataVersion: 0, agentStateVersion: 0, todosUpdatedAt: 0,
     todoProgress: null, pendingRequestsCount: 0, pendingRequestKinds: [], pendingRequests: [],
     backgroundTaskCount: 0, futureScheduledMessageCount: 0, nextScheduledAt: null,
     attachedJob: null, attachedJobUpdatedAt: 0, model: null, effort: null, ...patch,
@@ -25,7 +28,8 @@ const initialSessions = [
     makeSession('running-read', 'Working · all output read', { thinking: true }),
     makeSession('running-unread', 'Working · unread output', { thinking: true, contentRevision: 2 }),
     makeSession('finished-unread', 'Finished · unread output', { contentRevision: 2 }),
-    makeSession('finished-read', 'Finished · all output read'),
+    // An older session summary can omit both creation and last-message times.
+    makeSession('finished-read', 'Finished · all output read', { createdAt: undefined }),
     makeSession('permission', 'Waiting for permission', {
         thinking: true, contentRevision: 2, pendingRequestsCount: 1, pendingRequestKinds: ['permission'],
         pendingRequests: [{ id: 'permission-request', kind: 'permission', tool: 'Bash', since: Date.now() }],

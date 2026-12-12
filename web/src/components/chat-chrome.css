@@ -1,0 +1,253 @@
+@layer components {
+    .chat-header {
+        box-shadow: inset 0 -1px 0 var(--app-divider);
+    }
+
+    .chat-header-action {
+        flex: none;
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+    }
+
+    .chat-header-action-active,
+    .chat-view-option[aria-checked="true"] {
+        background-color: color-mix(in srgb, var(--app-link) 10%, transparent);
+        color: var(--app-link);
+    }
+
+    .chat-composer-surface {
+        container: composer-card / inline-size;
+        --composer-rim: var(--glass-rim);
+        position: relative;
+        background: color-mix(in srgb, var(--app-dialog-bg) 65%, var(--app-secondary-bg));
+        box-shadow: var(--glass-shadow),
+            inset 0 0 0 1px var(--composer-rim), inset 0 1px 0 var(--glass-shine);
+    }
+
+    .chat-composer-surface:focus-within {
+        --composer-rim: color-mix(in srgb, var(--app-accent) 52%, var(--glass-rim));
+    }
+
+    .chat-feature-hint {
+        color: var(--app-link);
+        background: color-mix(in srgb, var(--app-link) 7%, var(--app-bg));
+        border-radius: 18px;
+        margin-bottom: 6px;
+        font-size: 0.8125rem;
+    }
+
+    .chat-tools-trigger {
+        color: var(--app-hint);
+    }
+
+    .chat-tools-trigger[data-state="open"],
+    .chat-tools-trigger[data-active],
+    .chat-tools-trigger:hover {
+        color: var(--app-link);
+        background: color-mix(in srgb, var(--app-link) 10%, transparent);
+    }
+
+    .chat-tools-panel {
+        display: grid;
+        gap: 2px;
+        width: min(15rem, calc(100vw - 24px));
+        max-height: var(--radix-popover-content-available-height);
+        overflow: auto;
+        padding: 6px;
+    }
+
+    .chat-composer-primary:enabled:hover {
+        filter: brightness(0.93);
+    }
+
+    .chat-composer-primary:enabled:active {
+        transform: scale(0.96);
+    }
+
+    .chat-secondary-action,
+    .chat-message-action {
+        border-radius: 999px;
+    }
+
+    .chat-pending-action {
+        min-height: 44px;
+        padding-inline: 0.5rem;
+        border-radius: 999px;
+        background: var(--app-badge-warning-bg);
+    }
+
+    .chat-pending-action:hover {
+        background: color-mix(in srgb, var(--app-badge-warning-bg) 82%, var(--app-badge-warning-text));
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .chat-composer-primary:enabled:active {
+            transform: none;
+        }
+    }
+}
+
+.chat-header-action[data-view-active] {
+    color: var(--app-accent);
+}
+
+:is(.composer-picker, .composer-context-details, .chat-tools-panel).glass-surface {
+    --material-alpha: 90%;
+}
+
+.chat-view-option,
+.chat-tools-panel > button {
+    display: flex;
+    min-height: 44px;
+    height: auto;
+    width: 100%;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+    font-size: 0.9375rem;
+    line-height: 1.35;
+    text-align: left;
+    padding: 8px 12px;
+    color: var(--app-fg);
+    border-radius: 16px;
+}
+
+.chat-tools-panel > button > svg,
+.chat-view-option > svg {
+    flex: none;
+    color: var(--app-hint);
+}
+
+.chat-tools-panel > button[aria-pressed="true"],
+.chat-view-option[aria-checked="true"] {
+    color: var(--app-link);
+}
+
+.chat-tools-panel > button > span.absolute {
+    position: static;
+    flex: none;
+    margin-inline-start: auto;
+}
+
+.chat-view-option:hover,
+.chat-tools-panel > button:enabled:hover {
+    background-color: var(--app-subtle-bg);
+}
+
+.chat-composer-surface [data-compact] button,
+.chat-composer-surface .chat-composer-primary[data-size="compact"] {
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 22px;
+}
+
+@media (max-width: 640px) {
+    .chat-composer-surface [data-compact]:not([data-has-pickers]) {
+        flex-wrap: wrap;
+        gap: 2px;
+    }
+
+    .chat-composer-surface [data-compact] button {
+        height: 44px;
+    }
+}
+
+/* Use the width left over after reserving send, stop and dictation. */
+.chat-composer-surface [data-has-pickers] {
+    container: composer-tools / inline-size;
+}
+
+.chat-composer-surface [data-compact][data-has-pickers] {
+    gap: 0;
+    flex-wrap: nowrap;
+}
+
+[data-composer-item="model"], [data-composer-item="effort"] {
+    min-width: 44px;
+    max-width: 13rem;
+    flex-shrink: 1;
+}
+
+/* A long model name can truncate, but it must not squeeze the level
+   into a single letter. */
+[data-composer-item="effort"] {
+    flex-shrink: 0;
+    max-width: min(8rem, 31cqi);
+}
+
+[data-composer-item="model"] .composer-selector,
+[data-composer-item="effort"] .composer-selector {
+    width: 100%;
+}
+
+[data-composer-item="model"] svg:last-child {
+    color: var(--app-hint);
+}
+
+[data-composer-item="attachment"] > button {
+    color: var(--app-fg);
+}
+
+[data-composer-item="effort"] .composer-selector:not([aria-expanded="true"]) {
+    color: var(--app-icon-fg);
+}
+
+/* Read-only sessions and customized layouts can lack the dedicated buttons. */
+.chat-composer-shell:has([data-composer-item="effort"]) [data-reasoning-status],
+.chat-composer-shell:has([data-composer-item="fast"], [data-composer-item="model"] [data-fast]) [data-fast-status] {
+    display: none;
+}
+
+/* Density follows the remaining space after reserving the primary action.
+   Keep the context ring and the effort label separately tappable. */
+@container composer-card (max-width: 360px) {
+    .composer-action-row {
+        padding-inline: 4px;
+    }
+}
+
+@container composer-tools (max-width: 340px) {
+    [data-composer-item] .composer-selector {
+        padding-inline: 3px;
+        gap: 3px;
+    }
+    [data-composer-item="model"] svg:last-child {
+        display: none;
+    }
+}
+
+@container composer-tools (max-width: 315px) {
+    .chat-composer-surface [data-compact] :is(button, [data-composer-item]) {
+        min-width: clamp(32px, calc((100cqi - 128px) / 4), 44px);
+    }
+    .chat-composer-surface [data-compact] :is(.chat-tools-trigger, [data-composer-item]:not([data-composer-item="model"], [data-composer-item="effort"]) button) {
+        width: clamp(32px, calc((100cqi - 128px) / 4), 44px);
+    }
+}
+
+@container composer-tools (max-width: 279px) {
+    [data-composer-item="model"] svg {
+        display: none;
+    }
+    [data-composer-item] .composer-selector {
+        padding-inline: 2px;
+        font-size: min(.875rem, 15px);
+    }
+}
+
+@container composer-card (max-width: 330px) {
+    .chat-composer-surface .composer-action-row:has([data-variant="toolbar"]) [data-compact][data-has-pickers] {
+        flex-wrap: wrap;
+    }
+}
+
+.chat-tools-panel > button.composer-selector[aria-pressed="true"],
+[data-composer-item="fast"] .composer-selector[aria-pressed="true"] {
+    background: var(--app-button);
+    color: var(--app-button-text);
+}
+
+.chat-tools-panel > button.composer-selector[aria-pressed="true"] > svg {
+    color: inherit;
+}

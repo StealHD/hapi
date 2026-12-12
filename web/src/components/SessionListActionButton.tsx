@@ -1,17 +1,20 @@
-import { createContext, forwardRef, useContext, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+
+import { ControlButton } from '@/components/ui/glass-controls'
+import './sessionDockGlass.css'
 
 type ActionButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
     dock?: boolean
     label: string
     icon: ReactNode
     active?: boolean
-    primary?: boolean
 }
 
 export const SessionListActionButton = forwardRef<HTMLButtonElement, ActionButtonProps>(
-    function SessionListActionButton({ dock, label, icon, active, primary, className, ...buttonProps }, ref) {
+    function SessionListActionButton({ dock, label, icon, active, className, ...buttonProps }, ref) {
+        const Action = dock ? 'button' : ControlButton
         return (
-            <button
+            <Action
                 ref={ref}
                 type="button"
                 title={label}
@@ -19,7 +22,6 @@ export const SessionListActionButton = forwardRef<HTMLButtonElement, ActionButto
                 {...buttonProps}
                 className={dock ? 'session-dock-action' : className}
                 data-active={dock && active || undefined}
-                data-primary={dock && primary || undefined}
             >
                 {dock ? (
                     <>
@@ -27,14 +29,7 @@ export const SessionListActionButton = forwardRef<HTMLButtonElement, ActionButto
                         <span className="session-dock-label">{label}</span>
                     </>
                 ) : icon}
-            </button>
+            </Action>
         )
     }
 )
-
-export const SessionListNavigationContext = createContext((navigate: () => void) => navigate())
-
-export function SessionListNavigationButton({ onNavigate, ...props }: Omit<ActionButtonProps, 'onClick'> & { onNavigate: () => void }) {
-    const leaveList = useContext(SessionListNavigationContext)
-    return <SessionListActionButton {...props} onClick={() => leaveList(onNavigate)} />
-}

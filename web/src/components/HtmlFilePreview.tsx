@@ -1,3 +1,4 @@
+import { ControlButton } from '@/components/ui/glass-controls'
 import { useEffect, useRef, useState } from 'react'
 import { useAppContext } from '@/lib/app-context'
 import { inlineHtmlAssets, withoutSymlinkedAssets } from '@/lib/file-html-preview'
@@ -74,21 +75,21 @@ export function HtmlFilePreview(props: { sessionId: string; filePath: string; ht
         <div className="flex flex-col gap-2">
             <div className="flex justify-end gap-1">
                 {canFullscreen ? (
-                    <button
+                    <ControlButton
                         type="button"
                         className={buttonClass}
                         onClick={() => void iframeRef.current?.requestFullscreen().catch(() => undefined)}
                     >
                         {t('file.page.htmlFullscreen')}
-                    </button>
+                    </ControlButton>
                 ) : null}
-                <button
+                <ControlButton
                     type="button"
                     className={buttonClass}
                     onClick={() => openHtmlPreviewWindow(srcDoc, fileName)}
                 >
                     {t('file.page.htmlOpenInNewWindow')}
-                </button>
+                </ControlButton>
             </div>
             <iframe
                 ref={iframeRef}
