@@ -3,7 +3,7 @@ import { GlassButton } from '@/components/liquid-glass/glass-button'
 import { GlassButtonGroup, GlassButtonGroupItem } from '@/components/liquid-glass/glass-button-group'
 import { ControlButton } from '@/components/ui/glass-controls'
 import { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { MessageIcon } from '@/components/icons'
+import { InkiteLogo } from '@/components/InkiteLogo'
 import { NativeAppPromoButton } from '@/components/NativeAppPromo'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -493,10 +493,8 @@ function SessionsPage({ pwa, phone, isSessionsIndex, dockPage }: { pwa: boolean;
 function SessionsIndexPage() {
     const { t } = useTranslation()
     return (
-        <div className="hidden h-full flex-col items-center justify-center gap-3 bg-[var(--app-bg)] px-6 text-center split:flex">
-            <span aria-hidden="true" className="flex size-14 items-center justify-center rounded-[18px] bg-[var(--app-subtle-bg)] text-[var(--app-hint)]">
-                <MessageIcon className="size-7" />
-            </span>
+        <div className="hidden h-full flex-col items-center justify-center gap-5 bg-[var(--app-bg)] px-6 text-center split:flex">
+            <InkiteLogo className="w-[108px] text-[var(--app-fg)]" />
             <p className="text-sm font-medium text-[var(--app-hint)]">{t('sessions.selectPrompt')}</p>
         </div>
     )

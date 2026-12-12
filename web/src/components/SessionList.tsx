@@ -3,6 +3,7 @@ import { accountStorage } from '@/lib/accountStorage'
 import { createPortal } from 'react-dom'
 import { useWorkspaceSearchPanel } from '@/components/WorkspaceDock'
 import { DeviceProjectList } from './DeviceProjectList'
+import { InkiteLogo } from './InkiteLogo'
 import { ActivityViewToggle, RecentSessionActivity } from './RecentSessionActivity'
 import { getQuickProjectKey, type QuickProjectAttempt, type QuickProjectTarget } from '@/hooks/useQuickProjectSession'
 import { isLiveLifecycleState } from '@hapi/protocol/sessionLifecycle'
@@ -3988,7 +3989,10 @@ export function SessionList(props: {
             {renderHeader && (
                 // Let the activity lens sample the scrolling rows below the frosted heading.
                 <div data-glass-skip className={cn('session-list-heading items-center gap-2', mobileDock || recentLayout ? 'flex' : 'hidden split:flex')}>
-                    <h1 className="workspace-page-title min-w-0 flex-1">{t(recentLayout ? 'sessions.view.layout.recent' : 'sessions.heading')}</h1>
+                    <h1 className="workspace-page-title flex min-w-0 flex-1 items-center gap-2">
+                        <InkiteLogo markOnly className="w-[27px] shrink-0" />
+                        <span className="truncate">{t(recentLayout ? 'sessions.view.layout.recent' : 'sessions.heading')}</span>
+                    </h1>
                     {recentLayout && <ActivityViewToggle value={requestedView.activityGrouping}
                         onChange={activityGrouping => setListView({ activityGrouping })} />}
                 </div>

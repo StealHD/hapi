@@ -92,7 +92,7 @@ export function completePasskeyCallback(): void {
         }, window.location.origin)
         window.close()
     }
-    document.body.textContent = 'Return to the HAPI window to finish signing in.'
+    document.body.textContent = 'Return to the Inkite window to finish signing in.'
 }
 
 /** Best-effort label for a new passkey, e.g. "Chrome on macOS". */

@@ -391,3 +391,22 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   ]
 }
 ```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-13",
+  "result": "Web 和 PWA 使用 Inkite 品牌。主屏幕、浏览器标签页和最近会话使用飞翼图形，登录页、桌面会话空白区和关于页显示完整字标。四种界面语言同步更新，保留 HAPI 上游项目和原生客户端标识。",
+  "status": "completed",
+  "task_id": "2026-12-13-inkite-web-brand",
+  "unresolved": [
+    "已安装的 iPhone 主屏幕图标更新效果待真机确认。"
+  ],
+  "validation": [
+    "Web 正式构建和类型检查通过。全量单测 5279 项通过，另有 1 项已有的预期失败。",
+    "Chrome 和 WebKit 的 24 项界面测试通过，已核对深浅色标志、会话标题、九个 PWA 图标声明及 Apple 触控图标。"
+  ]
+}
+```

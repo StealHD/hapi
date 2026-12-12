@@ -5,6 +5,7 @@ import { useTranslation } from '@/lib/use-translation'
 import { downloadBlob } from '@/lib/file-download'
 import { exportSettings, importSettings } from '@/lib/settingsTransfer'
 import { NativeAppStoreLinks } from '@/components/NativeAppPromo'
+import { InkiteLogo } from '@/components/InkiteLogo'
 import { SettingsPageContent, SettingsRow, SettingsSection } from '@/components/settings/SettingsPrimitives'
 
 const buttonClassName = 'cursor-pointer rounded-lg bg-[var(--app-button)] px-3 py-2 text-sm font-medium text-[var(--app-button-text)]'
@@ -34,7 +35,11 @@ export default function SettingsAboutPage() {
     }
 
     return (
-        <SettingsPageContent description={t('settings.about.description')}>
+        <SettingsPageContent>
+            <div className="space-y-3 text-center">
+                <InkiteLogo className="mx-auto w-20 text-[var(--app-fg)]" />
+                <p className="text-sm text-[var(--app-hint)]">{t('settings.about.description')}</p>
+            </div>
             <SettingsSection>
                 <SettingsRow label={t('settings.about.website')} trailing={
                     <a data-glass-control="link" href="https://hapi.run" target="_blank" rel="noopener noreferrer" className="text-[var(--app-link)] hover:underline">hapi.run</a>

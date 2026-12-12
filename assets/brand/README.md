@@ -1,7 +1,9 @@
 # HAPI brand assets
 
-Canonical HAPI icon source used by the web, documentation, website, Android,
-and iOS applications.
+The Inkite web client and PWA use the monochrome mark in
+`web/public/mask-icon.svg`. The export script uses that mark to build the
+favicon and launcher sizes. Documentation, the website and native applications
+use the HAPI artwork below.
 
 ## Design decisions
 

@@ -81,15 +81,8 @@ magick \
     "$OUT/web/favicon-48x48.png" \
     "$OUT/web/favicon.ico"
 
-# Web/PWA and Apple touch assets reuse the established small-size optical
-# master. Opaque RGB output avoids an extra alpha-compositing pass on install.
-for size in 64 180 192 512; do
-    render_rgb "$SVG/hapi-small.svg" "$size" "$OUT/web/hapi-pwa-${size}x${size}.png"
-done
-
-for size in 192 512; do
-    render_rgb "$SVG/hapi-maskable.svg" "$size" "$OUT/web/hapi-maskable-${size}x${size}.png"
-done
+# The marketing website retains the upstream Apple touch icon.
+render_rgb "$SVG/hapi-small.svg" 180 "$OUT/web/hapi-pwa-180x180.png"
 
 # Android legacy launcher assets. API 26+ adaptive and Android 13+ themed
 # vector layers remain native resources under android/app/src/main/res/.
@@ -110,16 +103,35 @@ EOF
 # the layered AppIcon.icon package copied below instead.
 render_rgb "$SVG/hapi-small.svg" 1024 "$OUT/native/ios/AppIcon.png"
 
-# Web application.
-copy_asset "$OUT/web/favicon.ico" "$REPO_ROOT/web/public/favicon.ico"
-copy_asset "$SVG/hapi-small.svg" "$REPO_ROOT/web/public/icon.svg"
-copy_asset "$SVG/hapi-monochrome.svg" "$REPO_ROOT/web/public/mask-icon.svg"
-copy_asset "$OUT/web/hapi-pwa-180x180.png" "$REPO_ROOT/web/public/apple-touch-icon-180x180.png"
-copy_asset "$OUT/web/hapi-pwa-64x64.png" "$REPO_ROOT/web/public/pwa-64x64.png"
-copy_asset "$OUT/web/hapi-pwa-192x192.png" "$REPO_ROOT/web/public/pwa-192x192.png"
-copy_asset "$OUT/web/hapi-pwa-512x512.png" "$REPO_ROOT/web/public/pwa-512x512.png"
-copy_asset "$OUT/web/hapi-maskable-192x192.png" "$REPO_ROOT/web/public/pwa-maskable-192x192.png"
-copy_asset "$OUT/web/hapi-maskable-512x512.png" "$REPO_ROOT/web/public/pwa-maskable-512x512.png"
+# Inkite Web/PWA. The monochrome path also supplies the inline UI mark.
+WEB="$REPO_ROOT/web/public"
+{
+    echo '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="218 -157 1128 1128" fill="white">'
+    echo '    <title>Inkite</title>'
+    echo '    <rect x="218" y="-157" width="1128" height="1128" rx="246" fill="#08090a"/>'
+    sed -n '/<path id="inkite"/,/\/>/p' "$WEB/mask-icon.svg"
+    echo '</svg>'
+} > "$OUT/web/inkite.svg"
+copy_asset "$OUT/web/inkite.svg" "$WEB/icon.svg"
+for size in 16 32 48; do
+    render "$WEB/icon.svg" "$size" "$OUT/web/inkite-$size.png"
+done
+magick "$OUT/web/inkite-16.png" "$OUT/web/inkite-32.png" "$OUT/web/inkite-48.png" "$WEB/favicon.ico"
+
+for size in 16 24 32 48 64 180 192 512; do
+    magick -background '#08090a' "$WEB/icon.svg" -resize "${size}x${size}" -alpha remove -depth 8 -strip "PNG24:$OUT/web/inkite-$size.png"
+    if [[ $size == 180 ]]; then
+        copy_asset "$OUT/web/inkite-$size.png" "$WEB/apple-touch-icon-180x180.png"
+    else
+        copy_asset "$OUT/web/inkite-$size.png" "$WEB/pwa-${size}x${size}.png"
+    fi
+done
+for size in 192 512; do
+    # Extra clearance at the wing tips for a circular launcher mask.
+    inset=$((size * 9 / 10))
+    magick "$WEB/pwa-${size}x${size}.png" -resize "${inset}x${inset}" -gravity center \
+        -background '#08090a' -extent "${size}x${size}" -strip "PNG24:$WEB/pwa-maskable-${size}x${size}.png"
+done
 
 # Documentation and marketing website.
 copy_asset "$OUT/web/favicon.ico" "$REPO_ROOT/docs/public/favicon.ico"

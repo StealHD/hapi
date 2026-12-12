@@ -6,6 +6,7 @@ import { surfaceOptics } from '@/components/ui/glass-optics'
 import { GlassCard } from '@/components/liquid-glass/glass-card'
 import { GlassInput } from '@/components/liquid-glass/glass-input'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
+import { InkiteLogo } from '@/components/InkiteLogo'
 import { Spinner } from '@/components/Spinner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
@@ -153,16 +154,20 @@ export function LoginPrompt(props: LoginPromptProps) {
     const submitLabel = isBindMode ? t('login.bind.submit') : t('login.submit')
 
     return (
-        <div className="relative h-full flex items-center justify-center bg-[var(--app-secondary-bg)] p-4">
+        <div className="relative flex h-full flex-col items-center overflow-y-auto bg-[var(--app-secondary-bg)] px-4 pt-16 pb-4">
             {/* Language switcher */}
             <div className="absolute top-4 right-4">
                 <LanguageSwitcher />
             </div>
 
-            <GlassCard material="tinted" optics={surfaceOptics} className="glass-panel relative isolate grid w-full max-w-sm gap-6 rounded-[20px] bg-[var(--app-dialog-bg)] p-6 sm:p-8">
+            <GlassCard material="tinted" optics={surfaceOptics} className="glass-panel relative isolate my-auto grid w-full max-w-sm shrink-0 gap-6 rounded-[20px] bg-[var(--app-dialog-bg)] p-6 sm:p-8">
                 {/* Header */}
                 <div className="text-center space-y-2">
-                    <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+                    <h1 className="text-2xl font-semibold tracking-tight" aria-label={title}>
+                        {isReconnecting || isBindMode ? title : (
+                            <InkiteLogo className="mx-auto mb-4 w-24 text-[var(--app-fg)]" />
+                        )}
+                    </h1>
                     <div className="text-sm text-[var(--app-hint)]">
                         {subtitle}
                     </div>
@@ -310,7 +315,7 @@ export function LoginPrompt(props: LoginPromptProps) {
             </GlassCard>
 
             {/* Footer */}
-            <div className="absolute bottom-4 left-0 right-0 text-center text-xs text-[var(--app-hint)] space-y-1">
+            <div className="mt-5 shrink-0 space-y-1 pb-[env(safe-area-inset-bottom)] text-center text-xs text-[var(--app-hint)]">
                 <div>{t('login.footer')} <span className="text-red-500">♥</span> {t('login.footer.for')}</div>
                 <div>{t('login.footer.copyright')} {new Date().getFullYear()} HAPI</div>
             </div>
