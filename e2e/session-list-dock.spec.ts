@@ -125,6 +125,41 @@ async function openList(page: Page, options: {
     if (options.layout !== 'default') await expect(page.locator('[data-device-id="mac"]')).toBeVisible()
 }
 
+test('standalone chat keeps the composer clear of the home indicator and keyboard', async ({ page, browserName }) => {
+    // Reproduce the iPhone standalone path even on the desktop Chrome test runner.
+    await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', {
+        value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'
+    }))
+    const inset = browserName === 'chromium' ? 34 : 0
+    if (inset) {
+        const cdp = await page.context().newCDPSession(page)
+        await cdp.send('Emulation.setSafeAreaInsetsOverride', {
+            insets: { top: 59, bottom: inset, left: 0, right: 0 },
+        })
+    }
+    await openList(page, { layout: 'default', width: 393 })
+    await page.locator('[data-session-row-id="chat-0"] .session-list-item').first().tap()
+    const card = page.getByTestId('composer-card')
+    const gap = () => card.evaluate(el => (window.visualViewport?.height ?? innerHeight) - el.getBoundingClientRect().bottom)
+    await expect(card).toBeVisible()
+    await expect.poll(gap).toBeCloseTo(Math.max(12, inset), 0)
+    const input = page.getByRole('textbox', { name: /输入消息/ })
+    await input.tap()
+    await page.evaluate(() => {
+        const viewport = window.visualViewport!
+        Object.defineProperty(viewport, 'height', { configurable: true, value: 400 })
+        viewport.dispatchEvent(new Event('resize'))
+    })
+    await expect.poll(gap).toBeCloseTo(12, 0)
+    await input.blur()
+    await page.evaluate(() => {
+        const viewport = window.visualViewport!
+        Reflect.deleteProperty(viewport, 'height')
+        viewport.dispatchEvent(new Event('resize'))
+    })
+    await expect.poll(gap).toBeCloseTo(Math.max(12, inset), 0)
+})
+
 test('the PWA list uses the visible bottom and preserves one safe-area inset', async ({ page, browserName }) => {
     const isChromium = browserName === 'chromium'
     if (isChromium) {

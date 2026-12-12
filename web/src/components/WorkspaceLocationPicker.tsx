@@ -22,6 +22,18 @@ export function groupPickerOptions(options: WorkspacePickerOption[]) {
     return [...groups]
 }
 
+// The SDK repositions the popover on rotation, but its scroll offset still
+// belongs to the old height. Keep a pending keyboard choice ahead of selection.
+function keepOptionVisible(menu: HTMLDivElement | null) {
+    if (!menu || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+        const option = menu.querySelector('[role="option"]:focus') ?? menu.querySelector('[aria-selected="true"]')
+        option?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    })
+    observer.observe(menu)
+    return () => observer.disconnect()
+}
+
 export function WorkspaceLocationPicker(props: {
     label: string
     icon?: ReactNode
@@ -38,7 +50,7 @@ export function WorkspaceLocationPicker(props: {
     const groups = groupPickerOptions(props.options)
     return (
         <Select<string> value={props.value} items={groups.flatMap(([, options]) => options)}
-            presentation="auto" disabled={props.disabled || !props.options.length}
+            presentation={props.inToolbar ? 'popover' : 'auto'} disabled={props.disabled || !props.options.length}
             onValueChange={value => { if (value !== null) props.onChange(value) }}>
             <SelectTrigger
                 className={props.inToolbar ? 'workspace-picker-trigger glass-capsule glass-tap' : 'workspace-picker-trigger'}
@@ -56,6 +68,7 @@ export function WorkspaceLocationPicker(props: {
             </SelectTrigger>
             {/* Keep the menu outside scrollable form fields and closed disclosure panels. */}
             <SelectContent className="workspace-picker-menu glass-surface" aria-label={props.label}
+                ref={props.inToolbar ? keepOptionVisible : undefined}
                 container={typeof document === 'undefined' ? undefined : document.body}
                 align="start" sideOffset={5} collisionPadding={10}>
                 <div className="workspace-picker-sheet-title" aria-hidden="true">{props.label}</div>

@@ -353,3 +353,22 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   ]
 }
 ```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-13",
+  "result": "PWA 浏览页从当前按钮展开主机和根目录菜单，空间不足时向上展开。会话发送框按底部安全区留白，键盘弹出后保留 12px。",
+  "status": "completed",
+  "task_id": "2026-12-13-pwa-workspace-picker-composer-inset",
+  "unresolved": [
+    "iPhone 主屏幕的实际触控和键盘手感待真机确认。"
+  ],
+  "validation": [
+    "Web 类型检查与生产构建通过，363 项定向单测通过。",
+    "Chrome 和 WebKit 共 36 项界面用例通过。验证 320px 大字号、旋转、菜单选择与关闭、创建表单选项，以及键盘弹出和收起时的发送框间距。"
+  ]
+}
+```

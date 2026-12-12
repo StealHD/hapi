@@ -1,10 +1,22 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { REQUIRED_MACHINE_CAPABILITIES } from '../shared/src/runnerCapabilities'
 
 test.use({ hasTouch: true, serviceWorkers: 'block' })
 
 const windowsProjects = 'D:\\Projects'
 const windowsArchive = 'E:\\Archive'
+
+async function expectAnchoredMenu(trigger: Locator, menu: Locator, side: 'bottom' | 'top' = 'bottom') {
+    await expect(menu).toHaveAttribute('data-presentation', 'popover')
+    await expect(menu).toHaveAttribute('data-side', side)
+    await expect(menu).toBeInViewport({ ratio: 1 })
+    await expect.poll(async () => {
+        const anchor = (await trigger.boundingBox())!
+        const popup = (await menu.boundingBox())!
+        const gap = side === 'bottom' ? popup.y - anchor.y - anchor.height : anchor.y - popup.y - popup.height
+        return Math.abs(gap - 5)
+    }).toBeLessThanOrEqual(1)
+}
 
 test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
@@ -79,6 +91,10 @@ for (const width of [393, 1280]) {
 test('choosing a directory preserves project mode and accessible toolbar targets', async ({ page }) => {
     await page.setViewportSize({ width: 393, height: 740 })
     await page.goto('/sessions/new?mode=project')
+    await page.locator('.project-basics').getByRole('combobox').first().tap()
+    await expect(page.getByRole('listbox')).toHaveAttribute('data-presentation', 'sheet')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('listbox')).toHaveCount(0)
     await page.getByRole('button', { name: 'Browse', exact: true }).first().tap()
     await expect(page).toHaveURL(/\/browse\?/)
     await page.getByRole('button', { name: 'Folder 03', exact: true }).tap()
@@ -158,7 +174,7 @@ test('switches machines and workspace roots in the narrow browser toolbar', asyn
     const machine = page.getByRole('combobox').first()
     const options = page.getByRole('listbox')
     await machine.tap()
-    await expect(options).toBeInViewport({ ratio: 1 })
+    await expectAnchoredMenu(machine, options)
     await expect(options.getByRole('option', { selected: true })).toContainText('Mac')
 
     await page.keyboard.press('ArrowDown')
@@ -180,6 +196,7 @@ test('switches machines and workspace roots in the narrow browser toolbar', asyn
 
     const root = page.getByRole('combobox').nth(1)
     await root.tap()
+    await expectAnchoredMenu(root, options)
     await expect(options.getByRole('option', { selected: true })).toContainText(windowsProjects)
     const secondListing = page.waitForRequest(req =>
         req.url().endsWith('/api/machines/windows/list-directory') && req.postDataJSON().path === windowsArchive
@@ -192,4 +209,32 @@ test('switches machines and workspace roots in the narrow browser toolbar', asyn
     const params = new URL(page.url()).searchParams
     expect(params.get('machineId')).toBe('windows')
     expect(params.get('directory')).toBe(windowsArchive)
+})
+
+test('a long directory menu keeps its selection visible when rotated with large text', async ({ page }) => {
+    const roots = Array.from({ length: 25 }, (_, index) => '/projects/' + index)
+    await page.route('**/api/machines', route => route.fulfill({ json: { machines: [{
+        id: 'mac', active: true,
+        metadata: { host: 'Mac', platform: 'darwin', capabilities: REQUIRED_MACHINE_CAPABILITIES, workspaceRoots: roots },
+    }] } }))
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/browse')
+    await page.addStyleTag({ content: 'html { --app-font-scale: 1.25 !important; }' })
+    const root = page.getByRole('combobox').nth(1)
+    const options = page.getByRole('listbox')
+    const selected = options.getByRole('option', { selected: true })
+    await root.tap()
+    await expectAnchoredMenu(root, options)
+    expect(await options.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true)
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await expect(root).toContainText('/projects/24')
+    await root.tap()
+    await expect(selected).toBeInViewport({ ratio: 0.99 })
+    await page.setViewportSize({ width: 640, height: 280 })
+    await expectAnchoredMenu(root, options, 'top')
+    await expect(selected).toBeInViewport({ ratio: 0.99 })
+    await page.touchscreen.tap(620, 100)
+    await expect(options).toHaveCount(0)
+    await expect(root).toContainText('/projects/24')
 })
