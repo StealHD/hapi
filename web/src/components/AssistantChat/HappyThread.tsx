@@ -1,5 +1,5 @@
 import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
-import { useSelectedSessionSeen } from '@/hooks/useSelectedSessionSeen'
+import { threadReadingArea, useSelectedSessionSeen } from '@/hooks/useSelectedSessionSeen'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ThreadPrimitive, unstable_useThreadMessageIds, useAuiState } from '@assistant-ui/react'
 import type { ComponentProps } from 'react'
@@ -273,7 +273,7 @@ export function anchorMessageIdFromAnchor(anchor: ScrollAnchor | null): string |
 }
 
 export function captureScrollAnchor(viewport: HTMLElement): ScrollAnchor | null {
-    const viewportRect = viewport.getBoundingClientRect()
+    const viewportRect = threadReadingArea(viewport).getBoundingClientRect()
     const messages = Array.from(viewport.querySelectorAll<HTMLElement>(MESSAGE_ANCHOR_SELECTOR))
     for (const message of messages) {
         const rect = message.getBoundingClientRect()
@@ -415,7 +415,7 @@ function scrollSearchTargetIntoView(target: HTMLElement, preferredViewport?: HTM
     }
 
     const targetRect = target.getBoundingClientRect()
-    const viewportRect = viewport.getBoundingClientRect()
+    const viewportRect = threadReadingArea(viewport).getBoundingClientRect()
     const targetCenter = (targetRect.top + targetRect.bottom) / 2
     const viewportCenter = (viewportRect.top + viewportRect.bottom) / 2
     const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight)
@@ -702,6 +702,7 @@ export function ConversationOutlinePanel(props: {
 }
 
 export function HappyThread(props: {
+    floatingComposer?: boolean
     api: ApiClient
     session: Session
     serviceTier?: string | null
@@ -2914,7 +2915,7 @@ export function HappyThread(props: {
             onNestedScrollFollowChange: handleNestedScrollFollowChange,
             loadOlderMessagesPreservingScroll: loadOlderFromConsumer
         }}>
-            <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col relative">
+            <ThreadPrimitive.Root data-thread-reading-area={props.floatingComposer || undefined} className="flex min-h-0 flex-1 flex-col relative">
                 {hasSearchTarget ? (
                     <div
                         data-testid="search-match-navigation"

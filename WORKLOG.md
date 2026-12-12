@@ -372,3 +372,22 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   ]
 }
 ```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-13",
+  "result": "PWA 的会话输入框悬浮在滚动消息上方，底部空白处可滑动消息。输入框随草稿、附件和安全区变化自动留出空间，已读判断和定位使用可阅读区域。",
+  "status": "completed",
+  "task_id": "2026-12-13-hapi-pwa-floating-composer",
+  "unresolved": [
+    "WebKit 上从设置页返回列表时偶发 20px 滚动偏差，在本次变更前也可复现。iPhone 真机手感待验收。"
+  ],
+  "validation": [
+    "Web 类型检查和 370 项相关单测通过。",
+    "Chrome 和 WebKit 在模拟移动设备上两轮验证发送框安全间距、消息从玻璃层后滚过、输入多行后末行可见及顶栏折射。"
+  ]
+}
+```

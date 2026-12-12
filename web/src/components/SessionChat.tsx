@@ -111,6 +111,7 @@ import { SessionStatusPanel } from '@/components/SessionStatusPanel'
 import { buildSessionStatusData } from '@/chat/sessionStatus'
 import { usePlatform } from '@/hooks/usePlatform'
 import { usePhoneLayout } from '@/hooks/useNarrowViewport'
+import { useStandaloneDisplayMode } from '@/hooks/useStandaloneDisplayMode'
 import { getToolCardDisplayPresentation, useToolCardDisplayMode } from '@/hooks/useToolCardDisplayMode'
 import { useConciseChatMode } from '@/hooks/useConciseChatMode'
 import { useSessionActions } from '@/hooks/mutations/useSessionActions'
@@ -780,8 +781,24 @@ export function SessionChat(props: SessionChatProps) {
     return <SessionChatInner key={props.session.id} {...props} />
 }
 
+// Keep the composer in normal flow. Extend just the transcript's scrolling
+// surface through its footprint, including drafts, attachments and safe area.
+function measureChatFooter(footer: HTMLDivElement | null) {
+    const pane = footer?.parentElement
+    if (!pane || !footer || typeof ResizeObserver === 'undefined') return
+    const measure = () => pane.style.setProperty('--chat-footer-height', `${footer.offsetHeight}px`)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(footer)
+    return () => {
+        observer.disconnect()
+        pane.style.removeProperty('--chat-footer-height')
+    }
+}
+
 function SessionChatInner(props: SessionChatProps) {
-    const { haptic } = usePlatform()
+    const { haptic, isTelegram } = usePlatform()
+    const standalone = useStandaloneDisplayMode()
     const phoneLayout = usePhoneLayout()
     const { t } = useTranslation()
     const { codexExplorationCollapsed } = useCodexExplorationCollapse()
@@ -867,6 +884,7 @@ function SessionChatInner(props: SessionChatProps) {
     })
     const [outlineOpen, setOutlineOpen] = useState(props.initialOutlineOpen ?? false)
     const [terminalVisible, setTerminalVisible] = useState(false)
+    const floatingComposer = standalone && !isTelegram && !outlineOpen && !(terminalVisible && canViewAgentTerminal)
     const pendingRequestSequenceRef = useRef(0)
     const [pendingRequestNavigation, setPendingRequestNavigation] = useState<PendingRequestNavigation | null>(() =>
         props.initialPendingRequestId
@@ -2488,7 +2506,7 @@ function SessionChatInner(props: SessionChatProps) {
                 ) : null}
                 <AbortRestoreConsumer messages={normalizedMessages} onAbortRestore={props.onAbortRestore ?? (() => {})} />
                 <DragDropZone disabled={(!props.session.active && !inactiveCanResume) || props.isSending || pendingSchedule != null || isScratchlistParking}>
-                    <div className="relative flex min-h-0 flex-1 flex-col">
+                    <div className="relative flex min-h-0 flex-1 flex-col" data-floating-composer={floatingComposer || undefined}>
                         {canViewAgentTerminal && (
                             // SessionChatInner is keyed by session.id, so switching sessions remounts this subtree.
                             <AgentTerminalView
@@ -2530,6 +2548,7 @@ function SessionChatInner(props: SessionChatProps) {
                         // React reconciliation issues when switching sessions rapidly.
                         // Without prefixes, React may reuse the wrong component's DOM/localStorage.
                         key={`thread-${props.session.id}`}
+                        floatingComposer={floatingComposer}
                         api={props.api}
                         session={props.session}
                         serviceTier={effectiveCodexServiceTier}
@@ -2584,7 +2603,12 @@ function SessionChatInner(props: SessionChatProps) {
                     />
                     </div>
 
-                    <div className={outlineOpen ? 'max-sm:hidden' : undefined}>
+                    <div
+                        ref={floatingComposer ? measureChatFooter : undefined}
+                        data-hapi-nested-scroll={floatingComposer || undefined}
+                        data-glass-skip={floatingComposer ? '' : undefined}
+                        className={outlineOpen ? 'max-sm:hidden' : 'chat-footer'}
+                    >
                         {/*
                          * tiann/hapi#893: one-time banner shown on first
                          * v2-load when localStorage entries got migrated to
@@ -2649,6 +2673,7 @@ function SessionChatInner(props: SessionChatProps) {
                         </div>
 
                         <HappyComposer
+                        floating={floatingComposer}
                         focusInputRef={focusComposerRef}
                         key={`composer-${props.session.id}`}
                         sessionId={props.session.id}

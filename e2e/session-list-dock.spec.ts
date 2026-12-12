@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 test.use({ hasTouch: true, isMobile: true, serviceWorkers: 'block' })
 
@@ -8,6 +8,18 @@ const findPanel = (page: Page) => page.getByRole('region', { name: '搜索与筛
 const findButton = (page: Page) => dock(page).getByTestId('session-list-view-button')
 const windowsRoot = 'D:\\Projects'
 const windowsProject = windowsRoot + '\\HAPI'
+
+async function expectRedBackdrop(control: Locator) {
+    await expect.poll(() => control.evaluate(host => {
+        const canvas = host.querySelector('canvas')!
+        const lens = host.getBoundingClientRect()
+        const bounds = canvas.getBoundingClientRect()
+        const x = (lens.left + lens.width / 2 - bounds.left) * canvas.width / bounds.width
+        const y = (lens.top + lens.height / 2 - bounds.top) * canvas.height / bounds.height
+        const [red, green] = canvas.getContext('2d')!.getImageData(x, y, 1, 1).data
+        return red - green
+    })).toBeGreaterThan(40)
+}
 
 async function openList(page: Page, options: {
     width?: number
@@ -158,6 +170,67 @@ test('standalone chat keeps the composer clear of the home indicator and keyboar
         viewport.dispatchEvent(new Event('resize'))
     })
     await expect.poll(gap).toBeCloseTo(Math.max(12, inset), 0)
+})
+
+test('messages scroll behind the floating composer and clear it at the end of the thread', async ({ page }) => {
+    await openList(page, { layout: 'default', width: 393 })
+    const now = Date.now()
+    const messages = Array.from({ length: 24 }, (_, index) => ({
+        id: 'float-' + index, seq: index + 1, createdAt: now + index, invokedAt: now + index,
+        content: { role: 'user', content: { type: 'text', text: '会话消息 ' + index } },
+    }))
+    await page.route('**/sessions/chat-0/messages*', route => route.fulfill({ json: {
+        messages, page: { direction: 'latest', limit: 50, epoch: 0, hasMore: false },
+    } }))
+    await page.locator('[data-session-row-id="chat-0"] .session-list-item').first().tap()
+    const viewport = page.locator('.chat-scroll-y')
+    const card = page.getByTestId('composer-card')
+    const last = page.getByText('会话消息 23', { exact: true })
+    await expect(last).toBeVisible()
+    const expectTail = async () => {
+        await expect.poll(async () => {
+            const tail = (await last.boundingBox())!
+            const shell = (await page.getByTestId('composer-shell').boundingBox())!
+            return tail.y >= 0 && tail.y + tail.height <= shell.y
+        }).toBe(true)
+    }
+    await expectTail()
+    const initial = (await card.boundingBox())!
+    const input = page.getByRole('textbox', { name: /输入消息/ })
+    await input.fill('一行\n两行\n三行')
+    await expect.poll(async () => (await card.boundingBox())!.height).toBeGreaterThan(initial.height)
+    await expectTail()
+    await input.fill('')
+    await input.blur()
+    await expect.poll(async () => (await card.boundingBox())!.height).toBeCloseTo(initial.height, 0)
+    await expect.poll(() => viewport.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2)
+    await viewport.evaluate(el => {
+        el.style.backgroundColor = 'red'
+        el.dispatchEvent(new WheelEvent('wheel', { deltaY: -240 }))
+        el.scrollTop -= 240
+    })
+    await expect.poll(() => viewport.evaluate(el => {
+        const composer = document.querySelector('[data-testid="composer-card"]')!
+        const bounds = composer.getBoundingClientRect()
+        const y = bounds.top + bounds.height / 2
+        return el.getBoundingClientRect().bottom >= bounds.bottom
+            && el.contains(document.elementFromPoint(4, y))
+            && composer.contains(document.elementFromPoint(bounds.left + 20, y))
+            && Array.from(el.querySelectorAll('.happy-thread-messages > *')).some(row => {
+                const rect = row.getBoundingClientRect()
+                return rect.bottom > bounds.top && rect.top < bounds.bottom
+            })
+    })).toBe(true)
+    // Verify the lens actually samples the overflowing scrollport, not the empty space beneath its parent.
+    if (await page.evaluate(() => Boolean(document.createElement('canvas').getContext('webgl2')))) {
+        await expect(card).toHaveAttribute('data-glass-ready', '')
+        await expectRedBackdrop(card)
+    }
+    await viewport.evaluate(el => {
+        el.style.removeProperty('background-color')
+        el.scrollTop = el.scrollHeight
+    })
+    await expectTail()
 })
 
 test('the PWA list uses the visible bottom and preserves one safe-area inset', async ({ page, browserName }) => {
@@ -1273,15 +1346,7 @@ test('glass heading keeps the first row clear and the activity control clickable
             node.style.backgroundColor = 'red'
             node.scrollTop = 1
         })
-        await expect.poll(() => activity.evaluate(button => {
-            const canvas = button.querySelector('canvas')!
-            const lens = button.getBoundingClientRect()
-            const bounds = canvas.getBoundingClientRect()
-            const x = (lens.x + lens.width / 2 - bounds.x) * canvas.width / bounds.width
-            const y = (lens.y + lens.height / 2 - bounds.y) * canvas.height / bounds.height
-            const [red, green] = canvas.getContext('2d')!.getImageData(x, y, 1, 1).data
-            return red - green
-        })).toBeGreaterThan(40)
+        await expectRedBackdrop(activity)
         await scroll.evaluate(node => node.style.removeProperty('background-color'))
     }
     await scroll.evaluate(node => { node.scrollTop = 36 })

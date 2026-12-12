@@ -13,6 +13,20 @@ export const headerLensOptics: GlassOptics = {
     dark: { tint: 0.42, borderAlpha: 0.12 },
 }
 
+/** Keep the bend near the edges so passing messages don't compete with the draft. */
+export const composerOptics: GlassOptics = {
+    bevel: 0.55,
+    bendDepth: 0.65,
+    frostEdge: 0.25,
+    dispersion: 0.035,
+    light: 0.65,
+    borderColor: '#fff',
+    borderAlpha: 0.4,
+    dark: { borderAlpha: 0.14 },
+    cursorLight: false,
+    shadow: 0,
+}
+
 /** A shallow edge leaves the host theme and text contrast intact. */
 export const surfaceOptics: GlassOptics = {
     bevel: 0.18,

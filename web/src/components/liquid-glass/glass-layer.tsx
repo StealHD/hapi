@@ -162,8 +162,8 @@ export type GlassLayerProps = {
   tint?: number
   /** Clear glass: frost the backdrop with a blur of this many px, like CSS `blur()` (default 0: sharp). */
   blur?: number
-  /** Clear glass: CSS selector of the ancestor whose content is refracted (default: the page). */
-  backdrop?: string
+  /** Clear glass: an ancestor selector or a resolver for an overlapping scrollport. */
+  backdrop?: string | ((host: HTMLElement) => Element | null)
   /** Clear glass: repaint the backdrop every frame (for animated content behind the glass). */
   live?: boolean
   /**
@@ -564,6 +564,10 @@ export function GlassLayer({
     if (!canvas || !host || !ctx || !engine) return
 
     const clear = material === 'clear'
+    const backdropRoot = () => {
+      if (typeof backdrop === 'function') return backdrop(host) ?? document.body
+      return (backdrop ? host.closest(backdrop) : null) ?? document.body
+    }
     let w = 0
     let h = 0
     let hasDroplet = false
@@ -1000,7 +1004,7 @@ export function GlassLayer({
             paint: (around, reach) => {
               const r = host.getBoundingClientRect()
               const box = { left: r.left + (r.width - w) / 2 - padX, top: r.top + (r.height - h) / 2 - padTop, width: w + 2 * padX + spare, height: h + padTop + padBottom }
-              drawAround(around, (backdrop ? host.closest(backdrop) : null) ?? document.body, box, reach, {
+              drawAround(around, backdropRoot(), box, reach, {
                 skip: (el) => el === host || el.hasAttribute('data-glass-skip') || (!!except && el.matches(except)),
                 onStale: dirty,
               })
@@ -1015,7 +1019,7 @@ export function GlassLayer({
                   page.fill = fill
                   back.fillStyle = fill
                   back.fillRect(-padX, -padTop, w + 2 * padX + spare, h + padTop + padBottom)
-                  const root = (backdrop ? host.closest(backdrop) : null) ?? document.body
+                  const root = backdropRoot()
                   const r = host.getBoundingClientRect()
                   const lx = r.left + (r.width - w) / 2
                   const ly = r.top + (r.height - h) / 2
@@ -1279,7 +1283,9 @@ export function GlassLayer({
     const onScroll = (e: Event) => {
       const box = e.target instanceof Element ? e.target : null
       if (!box) page.scrolled = true
-      else if (box.contains(host)) page.stale = true
+      // A sibling scrollport moves its content while the glass stays still.
+      // Even one short scroll needs a new sample inside the frame cache window.
+      else if (box.contains(host) || (typeof backdrop === 'function' && box === backdropRoot())) page.stale = true
       else {
         const a = box.getBoundingClientRect()
         const b = canvas.getBoundingClientRect()

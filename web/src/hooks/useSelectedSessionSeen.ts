@@ -2,12 +2,19 @@ import { useCallback, useEffect, useRef, type RefObject } from 'react'
 import { followSessionTail, markRenderedSessionSeen, pendingUnreadId } from '@/lib/sessionLastSeen'
 import { useDocumentVisibility } from './useDocumentVisibility'
 
+// The floating composer overlaps the scrollport, but not the thread root.
+export function threadReadingArea(viewport: HTMLElement): HTMLElement {
+    const parent = viewport.parentElement
+    return parent?.hasAttribute('data-thread-reading-area') ? parent : viewport
+}
+
 function tailIsVisible(viewport: HTMLElement, messages: HTMLElement): boolean {
-    if (document.visibilityState !== 'visible' || viewport.clientHeight <= 0) return false
+    const readingArea = threadReadingArea(viewport)
+    if (document.visibilityState !== 'visible' || readingArea.clientHeight <= 0) return false
     if (viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 2) return true
     // The transcript can be fully visible before the trailing layout padding is.
     const tail = messages.getBoundingClientRect()
-    const view = viewport.getBoundingClientRect()
+    const view = readingArea.getBoundingClientRect()
     return tail.height > 0 && tail.bottom > view.top && tail.bottom <= view.bottom
 }
 
@@ -70,6 +77,8 @@ export function useSelectedSessionSeen(
         schedule.current = update
         const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
         resize?.observe(viewport)
+        const readingArea = threadReadingArea(viewport)
+        if (readingArea !== viewport) resize?.observe(readingArea)
         resize?.observe(messages)
         const mutations = new MutationObserver(update)
         mutations.observe(messages, { subtree: true, childList: true, characterData: true })

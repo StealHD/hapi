@@ -45,6 +45,8 @@ import { useActiveSuggestions } from '@/hooks/useActiveSuggestions'
 import { applySuggestion } from '@/utils/applySuggestion'
 import { usePlatform } from '@/hooks/usePlatform'
 import { usePWAInstall } from '@/hooks/usePWAInstall'
+import { GlassLayer } from '@/components/liquid-glass/glass-layer'
+import { composerOptics } from '@/components/ui/glass-optics'
 import { supportsEffort, supportsModelChange, usesModelReasoningEffort, PI_THINKING_LEVEL_LABELS } from '@hapi/protocol'
 import type { PiThinkingLevel } from '@hapi/protocol'
 import { markSkillUsed } from '@/lib/recent-skills'
@@ -271,7 +273,14 @@ export function ModelEffortSettingsSection(props: {
     )
 }
 
+// Only the scrollport extends beneath the editor. Sampling from its shorter
+// parent would skip the overflowing messages at the bottom of the screen.
+function composerBackdrop(host: HTMLElement) {
+    return host.closest('[data-floating-composer]')?.querySelector('.chat-scroll-y') ?? null
+}
+
 export function HappyComposer(props: {
+    floating?: boolean
     sessionId?: string
     focusInputRef?: MutableRefObject<(() => void) | null>
     onUploadDraftSnapshot?: (text: string, attachments: AttachmentDraftInput[]) => void
@@ -2181,6 +2190,7 @@ export function HappyComposer(props: {
         t
     ])
 
+    const floating = props.floating && !isExpanded
     const shellClassName = isExpanded
         ? `z-[60] flex min-h-0 flex-col bg-[var(--app-bg)] px-3 ${bottomPaddingClass} max-sm:fixed max-sm:inset-x-0 max-sm:top-0 max-sm:h-[var(--tg-viewport-stable-height,var(--app-viewport-height,100dvh))] max-sm:pt-[calc(0.5rem+env(safe-area-inset-top))] sm:absolute sm:inset-0 sm:pt-2`
         : `bg-[var(--app-bg)] px-3 ${bottomPaddingClass} pt-2`
@@ -2297,7 +2307,12 @@ export function HappyComposer(props: {
                             sendError ? 'ring-1 ring-red-500' : ''
                         }`}
                         data-testid="composer-card"
+                        data-glass-host={floating ? '' : undefined}
                     >
+                        {floating && (
+                            <GlassLayer material="clear" backdrop={composerBackdrop} tint={0.6} blur={4}
+                                optics={composerOptics} swell={false} pull={false} />
+                        )}
                         <div className={`flex min-w-0 flex-1 flex-col ${
                             isExpanded ? 'min-h-0' : ''
                         }`}>

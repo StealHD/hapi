@@ -136,6 +136,32 @@ describe('rendered read receipt', () => {
         expect(getSessionLastSeenAt('s')).toBe(3)
     })
 
+    it('waits for the tail to clear the floating composer before marking it read', async () => {
+        let resize!: () => void
+        const observe = vi.fn()
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback: () => void) { resize = callback }
+            observe = observe
+            disconnect() {}
+        })
+        const view = viewport(false)
+        const area = viewport().current
+        area.setAttribute('data-thread-reading-area', '')
+        area.append(view.current)
+        const messages = viewport()
+        vi.spyOn(view.current, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 320, 200))
+        const bounds = vi.spyOn(area, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 320, 100))
+        vi.spyOn(messages.current, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 320, 150))
+        renderHook(() => useSelectedSessionSeen('s', 5, 0, view, messages))
+        await settle()
+        expect(observe).toHaveBeenCalledWith(area)
+        expect(getSessionLastSeenAt('s')).toBe(0)
+        bounds.mockReturnValue(new DOMRect(0, 0, 320, 160))
+        act(() => resize())
+        await settle()
+        expect(getSessionLastSeenAt('s')).toBe(5)
+    })
+
     it('does not borrow a newer manual-unread version during layout', async () => {
         const view = viewport()
         const { rerender } = renderHook(({ version }) => useSelectedSessionSeen('s', 3, version, view, content), {
