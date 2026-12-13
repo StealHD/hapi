@@ -308,6 +308,16 @@ export class ApiClient {
         return this.request('/api/security/disable', { method: 'POST', body: JSON.stringify({ code }) })
     }
 
+    beginEnrollment(enrollmentId: string) {
+        return this.postPublic<AuthenticatorSetup>('/api/auth/mfa/setup', { enrollmentId }, 'Enrollment failed')
+    }
+
+    enrollMember(accessToken: string) {
+        return this.request<AuthenticatorSetup>('/api/security/enroll', {
+            method: 'POST', body: JSON.stringify({ accessToken })
+        })
+    }
+
     startMfa(accessToken: string, activationCode: string) {
         return this.postPublic<AuthenticatorSetup>('/api/auth/mfa/setup', { accessToken, activationCode }, 'Setup failed')
     }

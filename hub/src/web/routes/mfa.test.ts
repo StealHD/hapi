@@ -177,6 +177,82 @@ describe('mobile second factor', () => {
         await call('security', undefined, 200, normal.token)
     })
 
+    it('lets a member finish mandatory enrollment without an administrator or a second key entry', async () => {
+        const owner = await enroll()
+        const user = await call('admin/users', { username: 'customer' }, 201, owner.token)
+        const member = { accessToken: user.key }
+        const login = await call('auth', member, 403)
+        expect(login.error).toBe('mfa_enrollment_required')
+        expect(login.enrollmentId).toBeTruthy()
+        expect(login.token).toBeUndefined()
+        await call('security', undefined, 401, login.enrollmentId)
+        const runner = await call('auth', { ...member, client: 'runner', machineId: 'mac' }, 403)
+        expect(runner.enrollmentId).toBeUndefined()
+        const request = { enrollmentId: login.enrollmentId }
+        await call('auth/mfa/setup', { ...request, accessToken: key }, 400)
+        const setup = await call('auth/mfa/setup', request)
+        await call('auth/mfa/setup', request, 401)
+        const confirmation = await call('auth/mfa/confirm', { setupId: setup.setupId, code: code(setup.secret) })
+        expect(confirmation.recoveryCodes).toHaveLength(10)
+        // Another tab can start, but neither tab has access and only one can commit.
+        const second = await call('auth', member, 403)
+        const another = await call('auth/mfa/setup', { enrollmentId: second.enrollmentId })
+        const pending = await call('auth/mfa/confirm', { setupId: another.setupId, code: code(another.secret) })
+        const stale = await call('auth', member, 403)
+        const session = await call('auth/mfa/enable', { confirmationId: confirmation.confirmationId, ...device })
+        await call('auth/mfa/enable', { confirmationId: pending.confirmationId, ...other }, 401)
+        await call('auth/mfa/setup', { enrollmentId: stale.enrollmentId }, 401)
+        await call('security/enroll', member, 403, session.token)
+        await call('admin/users', undefined, 403, session.token)
+        const again = await call('auth', member, 403)
+        expect(again.error).toBe('mfa_required')
+        expect(again.enrollmentId).toBeUndefined()
+        await call('auth/mfa/setup', { enrollmentId: again.challengeId }, 401)
+        await call('auth/mfa/verify', { challengeId: again.challengeId, ...other, code: next(setup.secret) })
+        const recovery = await call('auth/mfa/setup', { ...member, activationCode: confirmation.recoveryCodes[0] })
+        expect(recovery.setupId).toBeTruthy()
+    })
+
+    it('restricts opt-in to the active member with their own key, never the owner or a previous enrollment', async () => {
+        const user = store.accounts.create('opt-in')!
+        const otherMember = store.accounts.create('other')!
+        const login = await call('auth', { accessToken: user.key })
+        const owner = await call('auth', { accessToken: key })
+        expect((await call<{ canSelfEnroll: boolean }>('security', undefined, 200, login.token)).canSelfEnroll).toBe(true)
+        expect((await call<{ canSelfEnroll: boolean }>('security', undefined, 200, owner.token)).canSelfEnroll).toBe(false)
+        await call('auth/mfa/setup', { accessToken: key }, 400)
+        await call('security/enroll', { accessToken: key }, 403, owner.token)
+        await call('security/enroll', { accessToken: otherMember.key }, 403, login.token)
+        const proof = { accessToken: user.key }
+        await call('security/enroll', proof, 401)
+        const setup = await call('security/enroll', proof, 200, login.token)
+        const confirmed = await call('auth/mfa/confirm', { setupId: setup.setupId, code: code(setup.secret) })
+        const session = await call('auth/mfa/enable', { confirmationId: confirmed.confirmationId, ...device })
+        await call('security', undefined, 401, login.token)
+        await call('security/disable', { code: next(setup.secret) }, 200, session.token)
+        const newLogin = await call('auth', proof)
+        expect((await call<{ canSelfEnroll: boolean }>('security', undefined, 200, newLogin.token)).canSelfEnroll).toBe(false)
+        await call('security/enroll', proof, 403, newLogin.token)
+    })
+
+    it('invalidates unused enrollment tickets on timeout, key reset and account disable', async () => {
+        await enroll()
+        const user = store.accounts.create('expires')!
+        async function ticket(accessToken: string) {
+            const { enrollmentId } = await call('auth', { accessToken }, 403)
+            return { enrollmentId }
+        }
+        const expired = await ticket(user.key)
+        setSystemTime(now + 300_001)
+        await call('auth/mfa/setup', expired, 401)
+        const stale = await ticket(user.key)
+        const changed = store.accounts.change(user.id, 'reset-key')!
+        await call('auth/mfa/setup', stale, 401)
+        const last = await ticket(changed.key!)
+        store.accounts.change(user.id, 'disable')
+        await call('auth/mfa/setup', last, 401)
+    })
+
     it('retains opt-in for existing members and gates newly created accounts even before first setup', async () => {
         const prior = store.accounts.create('prior')!
         const owner = await enroll()

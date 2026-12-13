@@ -116,7 +116,11 @@ export function LoginPrompt(props: LoginPromptProps) {
             }
         } catch (e) {
             const challenge = getMfaPrompt(e)
-            if (challenge) { setNextStep(challenge); return }
+            if (challenge) {
+                if (challenge.error === 'mfa_enrollment_required' && challenge.enrollmentId) setAccessToken('')
+                setNextStep(challenge)
+                return
+            }
             const fallbackMessage = isBindMode ? t('login.error.bindFailed') : t('login.error.authFailed')
             setError(e instanceof Error ? e.message : fallbackMessage)
         } finally {

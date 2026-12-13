@@ -57,6 +57,7 @@ export default function SettingsSecurityPage() {
     if (setup) return <SettingsPageContent>
         <SettingsSection><div className="px-4 py-5">
             <MfaFlow baseUrl={baseUrl} rebind={data?.enabled} cancel={() => setSetup(false)}
+                memberApi={data?.canSelfEnroll ? api : undefined}
                 finish={() => window.location.reload()} />
         </div></SettingsSection>
     </SettingsPageContent>

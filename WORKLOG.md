@@ -8,32 +8,6 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
 ```json
 {
   "control_topics": [
-    "architecture",
-    "capabilities",
-    "decisions",
-    "interface",
-    "phase",
-    "verification"
-  ],
-  "recorded_on": "2026-12-09",
-  "result": "Windows 成员 Runner 自动使用已同步的 Codex 正式项目根目录和手动根目录，浏览、路径检查和启动共用同一授权。手机快捷创建页将浏览目录和创建项目放到标题栏，支持选择一个项目的多个目录。",
-  "status": "completed",
-  "task_id": "2026-12-09-hapi-windows-project-access",
-  "unresolved": [
-    "Windows 真机和手机真机尚待验收。",
-    "CLI 全量 4 项和 Web 全量 1 项失败在 d2dae931 基线复现。首轮 CLI macOS 进程用例超时及 Web Shiki 用例失败均在定向复跑中通过。"
-  ],
-  "validation": [
-    "在隔离的 macOS Hub 和 Runner 中模拟 Windows 项目清单，从 393 × 852 触屏 WebKit 在 StealGM 测试项目行启动真实 Codex 会话，并用操作系统进程信息核对实际工作目录。验证顶栏图标在列表滚动后可操作，浏览和完整创建表单均可打开。",
-    "同一个 Runner 验证了多个根、在线撤销、重叠根保留、读取失败退回手动范围、恢复以及关闭同步。验证浏览器自动更新，撤销范围后入口禁用。",
-    "Bun 1.4.4 全仓类型检查、Web 构建、Windows x64 成员客户端交叉构建、协议样本一致性通过。最终 CLI 定向 94 项、Web 定向 119 项通过。Hub 2508 项、Shared 648 项和 Relay 118 项通过。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
     "verification"
   ],
   "recorded_on": "2026-12-10",
@@ -385,6 +359,27 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   "validation": [
     "Bun 类型检查和 Web 构建通过。Hub 2524 项、Web 5293 项、Shared 648 项、Relay 118 项及 Runner 集成 16 项通过。CLI 6327 项通过，另有一项基线失败。",
     "Chrome 与 WebKit 验证新设备、签名刷新和撤销后自动退出。Mac 与 Linux x64 构建成功。Mac 隔离实测备份恢复、Runner 重连、只读 RPC 与撤销。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "interface",
+    "verification"
+  ],
+  "recorded_on": "2026-12-14",
+  "result": "成员首次绑定手机验证器可直接通过网页完成。强制绑定的成员在登录后使用五分钟的一次性绑定凭证，其他从未绑定的成员在账号安全中验证本人的个人 Key。主人、换绑与找回沿用原有验证要求。网页提前检查设备存储，分步提示扫码、保存恢复码和最终启用。",
+  "status": "completed",
+  "task_id": "2026-12-14-member-self-enrollment",
+  "unresolved": [
+    "macOS 上 CLI 有 6327 项通过，opencodeBackend 的 Linux ss 测试失败，在未改动的 adeec846 同样复现。",
+    "未发布客户端或部署本次自助绑定改动。"
+  ],
+  "validation": [
+    "Bun 1.4.4 类型检查、Web 构建、发布保护检查通过。Hub 2527 项、Web 5295 项、Shared 648 项、Relay 118 项、Runner 集成 16 项通过。",
+    "隔离 Hub 的 Chromium 和 WebKit 测试通过，覆盖新成员首登、老成员主动开启、换设备验证和撤销。接口测试覆盖一次性凭证过期、跨账号拒绝、密钥重置、并发绑定和旧会话撤销。"
   ]
 }
 ```

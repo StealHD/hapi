@@ -38,12 +38,12 @@ export type Login = Identity & { machineId?: string; telegramId?: string; previo
 export type Browser = { deviceName: string; publicKey: string }
 type Setup = Identity & { seed: string }
 type Confirmation = Setup & { step: number; hashes: string[] }
-type Challenges = { setup: Setup; confirm: Confirmation; login: Login; refresh: { id: string } }
+type Challenges = { enroll: Identity; setup: Setup; confirm: Confirmation; login: Login; refresh: { id: string } }
 type DeviceRow = {
     id: string; ns: string; uid: number; version: string; kind: 'web' | 'runner'
     name: string; created: number; seen: number; expiry: number | null; machine: string | null; spki: string | null
 }
-type Account = { required: number; seed: string | null; last_step: number; activation: string | null; activation_until: number | null }
+type Account = { required: number; seed: string | null; last_step: number; activation: string | null; activation_until: number | null; generation: number }
 
 export class MfaError extends Error {
     constructor(message: string, readonly status: 400 | 401 | 403 | 404 | 429 = 403) { super(message) }
@@ -71,6 +71,13 @@ export class MfaStore {
         return this.db.query<{ generation: number }, [string]>('SELECT generation FROM mfa_accounts WHERE ns=?').get(ns)?.generation ?? 0
     }
     enabled(ns: string) { return Boolean(this.account(ns)?.seed) }
+
+    // First enrollment only. Disabling verification does not erase its history.
+    canSelfEnroll(ns: string): boolean {
+        if (ns === 'default') return false
+        const row = this.account(ns)
+        return !row?.seed && !row?.generation && this.version(ns) !== null
+    }
 
     // A device cannot survive a change of the underlying key or account status.
     private version(ns: string): string | null {
@@ -137,7 +144,7 @@ export class MfaStore {
             this.db.run(`INSERT INTO mfa_accounts(ns,activation,activation_until) VALUES(?,?,?)
                 ON CONFLICT(ns) DO UPDATE SET activation=excluded.activation,activation_until=excluded.activation_until`,
                 [ns, digest(activationCode), expiresAt])
-            this.db.run("DELETE FROM mfa_challenges WHERE ns=? AND kind IN ('setup','confirm')", [ns])
+            this.db.run("DELETE FROM mfa_challenges WHERE ns=? AND kind IN ('enroll','setup','confirm')", [ns])
             this.audit(ns, ip, 'activation')
         })()
         return { activationCode, expiresAt }
@@ -209,6 +216,32 @@ export class MfaStore {
         this.attempt(ns, ip, 'step_up', () => this.useCode(ns, code))
     }
 
+    // The ticket is issued only after authenticating a mandatory-enrollment
+    // member. Optional enrollment gets its identity from the signed-in route.
+    firstSetup(source: string | Identity, ip: string) {
+        return this.db.transaction(() => {
+            const identity = typeof source === 'string' ? this.read(source, 'enroll') : source
+            const ns = identity.namespace
+            if (!this.canSelfEnroll(ns) || String(identity.authVersion) !== this.current(ns)) {
+                throw new MfaError('invalid_activation')
+            }
+            if (typeof source === 'string') this.consume(source)
+            // A second tab must not destroy a pending QR or confirmation. The
+            // first successful enable revokes all competing challenges atomically.
+            return this.createSetup(identity, ip, 'setup')
+        }).immediate()
+    }
+
+    private createSetup(identity: Identity, ip: string, action: 'setup' | 'recovery') {
+        const ns = identity.namespace
+        const seed = randomBytes(20)
+        const secret = base32(seed)
+        const setupId = this.put(ns, 'setup', { ...identity, seed: this.encryption.seal(ns, seed) }, 10)
+        this.audit(ns, ip, action)
+        const label = encodeURIComponent(identity.firstName || ns)
+        return { setupId, secret, uri: 'otpauth://totp/HAPI:' + label + '?secret=' + secret + '&issuer=HAPI&algorithm=SHA1&digits=6&period=30' }
+    }
+
     setup(identity: Identity, proof: string, ip: string) {
         const ns = identity.namespace
         return this.attempt(ns, ip, 'setup', () => {
@@ -217,13 +250,8 @@ export class MfaStore {
                 WHERE ns=? AND activation=? AND activation_until>?`, [ns, hash, Date.now()]).changes
             const recovered = !activated && this.db.run('DELETE FROM mfa_recovery WHERE ns=? AND hash=?', [ns, hash]).changes
             if (!activated && !recovered && !this.useCode(ns, proof)) return null
-            const seed = randomBytes(20)
-            const secret = base32(seed)
-            this.db.run("DELETE FROM mfa_challenges WHERE ns=? AND kind IN ('setup','confirm')", [ns])
-            const setupId = this.put(ns, 'setup', { ...identity, seed: this.encryption.seal(ns, seed) }, 10)
-            this.audit(ns, ip, recovered ? 'recovery' : 'setup')
-            const label = encodeURIComponent(identity.firstName || ns)
-            return { setupId, secret, uri: 'otpauth://totp/HAPI:' + label + '?secret=' + secret + '&issuer=HAPI&algorithm=SHA1&digits=6&period=30' }
+            this.db.run("DELETE FROM mfa_challenges WHERE ns=? AND kind IN ('enroll','setup','confirm')", [ns])
+            return this.createSetup(identity, ip, recovered ? 'recovery' : 'setup')
         }, 'invalid_activation')
     }
 
@@ -261,7 +289,10 @@ export class MfaStore {
             const ns = data.namespace
             this.consume(id)
             this.clearTrust(ns)
-            this.db.run('UPDATE mfa_accounts SET required=1,seed=?,last_step=?,generation=generation+1 WHERE ns=?', [data.seed, data.step, ns])
+            // Opt-in members may not have an MFA row until this commit.
+            this.db.run(`INSERT INTO mfa_accounts(ns,required,seed,last_step,generation) VALUES(?,1,?,?,1)
+                ON CONFLICT(ns) DO UPDATE SET required=1,seed=excluded.seed,last_step=excluded.last_step,
+                generation=mfa_accounts.generation+1`, [ns, data.seed, data.step])
             this.setCodes(ns, data.hashes)
             this.audit(ns, ip, 'enable')
             return this.web(data, browser, ip)
@@ -281,7 +312,14 @@ export class MfaStore {
     }
 
     login(data: Login) {
-        if (!this.enabled(data.namespace)) return { error: 'mfa_enrollment_required' }
+        if (!this.enabled(data.namespace)) {
+            const { namespace, userId, authVersion, firstName } = data
+            if (authVersion && !data.machineId && this.canSelfEnroll(namespace)) {
+                const enrollmentId = this.put(namespace, 'enroll', { namespace, userId, authVersion, firstName }, 5)
+                return { error: 'mfa_enrollment_required', enrollmentId }
+            }
+            return { error: 'mfa_enrollment_required' }
+        }
         return { error: 'mfa_required', challengeId: this.put(data.namespace, 'login', data, 5) }
     }
 
@@ -399,6 +437,6 @@ export class MfaStore {
         const events = this.db.query<SecurityOverview['events'][number], [string]>(
             'SELECT action,at,ip,result FROM mfa_events WHERE ns=? ORDER BY at DESC,rowid DESC LIMIT 30'
         ).all(ns)
-        return { enabled: this.enabled(ns), remainingCodes: row?.count ?? 0, devices, events }
+        return { enabled: this.enabled(ns), canSelfEnroll: this.canSelfEnroll(ns), remainingCodes: row?.count ?? 0, devices, events }
     }
 }

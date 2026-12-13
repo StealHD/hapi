@@ -144,6 +144,7 @@ export type ClearOpencodeSessionCallbackRequest = z.infer<typeof ClearOpencodeSe
 
 export type HubMember = {
     id: number
+    canSelfEnroll?: boolean
     username: string
     status: 'active' | 'disabled'
     onlineDevices: number
@@ -175,6 +176,7 @@ export type TrustedDevice = {
 }
 export type SecurityOverview = {
     enabled: boolean
+    canSelfEnroll?: boolean
     remainingCodes: number
     devices: TrustedDevice[]
     events: Array<{ action: string; at: number; ip: string; result: string }>

@@ -12,6 +12,11 @@ import type { WebAppEnv } from '../middleware/auth'
 
 type C = Context<WebAppEnv>
 const opaque = z.string().min(1).max(128)
+const key = z.string().trim().min(1).max(4096)
+const setupRequest = z.union([
+    z.object({ accessToken: key, activationCode: opaque }).strict(),
+    z.object({ enrollmentId: opaque }).strict()
+])
 const otp = z.string().regex(/^\d{6}$/)
 const browser = z.object({
     deviceName: z.string().trim().min(1).max(128),
@@ -63,9 +68,10 @@ export function createMfaRoutes(secret: Uint8Array, store: Store) {
     const mfa = store.mfa
     app.onError((error, c) => failure(c, error))
     app.post('/auth/mfa/setup', async c => {
-        const { accessToken, activationCode } = z.object({
-            accessToken: z.string().min(1).max(4096), activationCode: opaque
-        }).parse(await body(c))
+        c.header('Cache-Control', 'no-store')
+        const input = setupRequest.parse(await body(c))
+        if ('enrollmentId' in input) return c.json(mfa.firstSetup(input.enrollmentId, sourceIp(c)))
+        const { accessToken, activationCode } = input
         const user = resolveAccessToken(accessToken, getConfiguration().cliApiToken, store.accounts)
         if (!user) throw new MfaError('invalid_activation')
         return c.json(mfa.setup({
@@ -113,6 +119,18 @@ export function createSecurityRoutes(store: Store) {
     const mfa = store.mfa
     app.onError((error, c) => failure(c, error))
     app.get('/security', c => c.json(mfa.overview(c.get('namespace'), c.get('deviceId'))))
+    app.post('/security/enroll', async c => {
+        c.header('Cache-Control', 'no-store')
+        const { accessToken } = z.object({ accessToken: key }).strict().parse(await body(c))
+        const account = store.accounts.authenticate(accessToken)
+        if (!account || account.namespace !== c.get('namespace') || account.id !== c.get('userId')) {
+            throw new MfaError('invalid_member_key')
+        }
+        return c.json(mfa.firstSetup({
+            namespace: account.namespace, userId: account.id,
+            authVersion: account.authVersion, firstName: account.username
+        }, sourceIp(c)))
+    })
     app.post('/security/logout', c => {
         const id = c.get('deviceId')
         if (id) mfa.revoke(c.get('namespace'), id, sourceIp(c))

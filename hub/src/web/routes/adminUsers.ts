@@ -22,6 +22,7 @@ export function createAdminUserRoutes(accounts: AccountStore, getEngine: () => S
         const engine = getEngine()
         const users = accounts.list().map(({ id, username, namespace, status, createdAt, lastActiveAt }) => ({
             id, username, status, createdAt, lastActiveAt,
+            canSelfEnroll: mfa.canSelfEnroll(namespace),
             onlineDevices: status === 'active' ? engine?.getOnlineMachinesByNamespace(namespace).length ?? 0 : 0
         }))
         return c.json({ users })

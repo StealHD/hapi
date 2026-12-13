@@ -103,14 +103,25 @@ All paths in the next two tables are JSON POSTs relative to `/api`.
 Use HTTPS. Do not log or persist setup responses, QR secrets, codes or pending
 challenge IDs. An activation code expires after 30 minutes and is consumed at
 setup. The owner uses `hapi hub mfa activation` on the Hub host. A verified
-owner issues a member code with `POST /api/admin/users/:id/activation` and
+owner can issue a recovery code for assisted setup with `POST /api/admin/users/:id/activation` and
 `{code}`. New members created while the owner requires verification must enroll.
 
 | Path | Request | Success |
 |------|---------|---------|
+| `/auth/mfa/setup` | `{enrollmentId}` from first member sign-in | `{setupId,secret,uri}` |
+| `/security/enroll` | Signed-in member JWT plus `{accessToken}` for the same account | `{setupId,secret,uri}` |
 | `/auth/mfa/setup` | `{accessToken,activationCode}` | `{setupId,secret,uri}` for a local authenticator QR or manual entry |
 | `/auth/mfa/confirm` | `{setupId,code}` | `{confirmationId,recoveryCodes}` with ten single-use codes shown once |
 | `/auth/mfa/enable` | `{confirmationId,deviceName,publicKey}` | `{token,user,deviceId,expiresAt}` |
+
+A first-time member required to enroll receives a five-minute, single-use
+`enrollmentId` in the 403 `mfa_enrollment_required` response to web key
+sign-in. It cannot authorize API calls or Runner registration. The Runner
+receives the error without this ticket. Signed-in members who never enrolled
+can opt in when `GET /api/security` reports `canSelfEnroll`. Both paths exclude
+owners, disabled accounts and previously enrolled accounts. Account changes
+and successful enablement revoke outstanding tickets for that member.
+Treat the personal key as the sole proof of identity until first enrollment.
 
 Both setup and confirmation IDs last ten minutes each. Confirm that the user
 saved the recovery codes before enabling. For replacement, `activationCode`

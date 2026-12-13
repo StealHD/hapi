@@ -52,11 +52,7 @@ export function checkDeviceSupport(hub: string) {
     }
 }
 
-export async function registerDevice(
-    hub: string,
-    deviceName: string,
-    submit: (device: NewDevice) => Promise<MfaSession>
-): Promise<MfaSession> {
+export async function prepareDevice(hub: string) {
     checkDeviceSupport(hub)
     const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify'])
     const publicKey = passkeyBase64url(new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey)))
@@ -69,10 +65,20 @@ export async function registerDevice(
         await keyStore(hub, probe, pair.privateKey)
         await keyStore(hub, probe, 'delete')
     } catch { throw localFailure() }
+    return { publicKey, privateKey: pair.privateKey }
+}
+
+export async function registerDevice(
+    hub: string,
+    deviceName: string,
+    submit: (device: NewDevice) => Promise<MfaSession>,
+    prepared?: Awaited<ReturnType<typeof prepareDevice>>
+): Promise<MfaSession> {
+    const { publicKey, privateKey } = prepared ?? await prepareDevice(hub)
     const session = await submit({ deviceName, publicKey })
     try {
         if (!session.deviceId || !session.token) throw localFailure()
-        await keyStore(hub, session.deviceId, pair.privateKey)
+        await keyStore(hub, session.deviceId, privateKey)
         const previous = localStorage.getItem(deviceStorageKey(hub))
         localStorage.setItem(deviceStorageKey(hub), session.deviceId)
         localStorage.removeItem(`hapi_access_token::${hub}`)

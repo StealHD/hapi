@@ -136,7 +136,9 @@ bun run dev:hub
    account. Run `hapi auth login` and `hapi runner start` on each runner host.
    Verify that a new browser needs a phone code, a trusted browser can refresh
    and each runner reconnects. Existing members enroll separately. New members
-   created while owner verification is on must enroll before first use.
+   created while owner verification is on enroll at first web sign-in with
+   their personal key. No separate owner approval is needed. Deliver the key
+   privately, as possession permits the first enrollment.
 
 **Restore and rollback.** Back up the MFA key separately under independent
 access controls. Restore the matching key before opening a protected database.
@@ -158,7 +160,8 @@ for request/response shapes and error semantics, and `src/web/routes/` for all e
 - `POST /api/auth` - Exchange a personal key, Telegram initData or passkey session for a JWT or a verification challenge. A runner token yields a scoped helper JWT. The Hub assigns the namespace and rejects colon suffixes.
 - `POST /api/auth/mfa/{setup,confirm,enable,verify}` and `POST /api/auth/device/{challenge,refresh}` - Enroll, verify or renew trust. See the [device protocol](../docs/api/client-contract/auth.md#device-verification).
 - `GET /api/security` and `POST /api/security/{logout,revoke,recovery-codes,disable}` - Manage the caller's devices, recovery codes and recent security activity.
-- `POST /api/admin/users/:id/activation` - Issue a member activation code after owner verification.
+- `POST /api/security/enroll` - First-time member opt-in with an authenticated session and the matching member key.
+- `POST /api/admin/users/:id/activation` - Issue a recovery activation code after owner verification.
 - `POST /api/passkey/login/verify` - Unauthenticated native WebAuthn sign-in with an app-issued, short-lived, one-time challenge. Returns a TOTP challenge on protected accounts and a JWT plus a 30-day `passkeySession` otherwise.
 - `POST /api/passkey/register/options`, `POST /api/passkey/register/verify`, `GET /api/passkeys`, `DELETE /api/passkeys/:id` - Manage owner passkeys (JWT required). Web and App passkeys share RP ID `auth.hapi.run` and are scoped to this Hub/namespace and the current `CLI_API_TOKEN`; rotating the token revokes them. Browser ceremonies use `/api/passkey/browser/{login,register}/start`, `/complete`, and `/exchange`. Set `HAPI_PUBLIC_URL` to the canonical HTTPS Hub origin. See the [client contract](../docs/api/client-contract/auth.md#passkeys-web).
 - `POST /api/bind` - Bind a Telegram account using initData + the owner’s `CLI_API_TOKEN`.

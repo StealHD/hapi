@@ -131,7 +131,7 @@ export default function SettingsMembersPage() {
                                 })}</p>
                             </div>
                             <div className="flex flex-wrap gap-2">
-                                {trustedDevice && active && <ControlButton className={button} disabled={busy}
+                                {trustedDevice && active && !member.canSelfEnroll && <ControlButton className={button} disabled={busy}
                                     onClick={() => setStep({ member, action: 'activation' })}>{t('mfa.issue')}</ControlButton>}
                                 {actions.map(action => <ControlButton key={action} disabled={busy} className={button}
                                     onClick={() => void run(member.username, { member, action })}>{t('members.' + action)}</ControlButton>)}

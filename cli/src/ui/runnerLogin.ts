@@ -10,7 +10,7 @@ import { configuration } from '@/configuration'
 import { readSettings, updateSettings, type Settings } from '@/persistence'
 
 const loginHint = 'Run hapi auth login in an interactive terminal to authorize this Runner.'
-const enrollmentHint = 'Set up your authenticator in HAPI security settings first, then run hapi auth login.'
+const enrollmentHint = 'Set up your authenticator by signing in to HAPI on the web with your personal key first. Then run hapi auth login with a fresh phone code.'
 
 // readline's terminal mode puts stdin into raw mode. Discard its echo for
 // both the long-lived access key and the short-lived authenticator code.

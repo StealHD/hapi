@@ -26,23 +26,29 @@ Use the Web/PWA served by this Hub over HTTPS. The current iOS and Android apps
 cannot complete the code prompt. Finish or pause important work first. Enabling
 verification signs out other clients and disconnects this account's runners.
 
-1. **Owner** — run `hapi hub mfa activation` privately on the Hub machine with
-   the running service's data directory and environment. The command issues a
-   one-time activation code valid for 30 minutes. **Member** — ask the enrolled
-   owner to choose **Settings → User management → Issue activation code** and
-   confirm with a fresh phone code. Share the key and activation code separately.
-2. In **Settings → Account security**, choose **Set up an authenticator**.
-   You can also choose **Set up or recover an authenticator** at sign-in. Enter
-   your original access key and activation code.
-3. Scan the QR with a TOTP app such as 2FAS, or enter the secret manually on
-   the same phone. Enter the app's six digits. Each code works once. Wait for
-   the next 30-second interval if you just used one.
-4. Save the ten single-use recovery codes offline, separately from your key.
-   Name this browser and choose **Enable and trust this device**. Protection
-   starts when this step succeeds. Reauthorize each [runner](#cli-and-runner).
+**Member** — sign in with your personal key. If the Hub requires verification,
+choose **Show QR code** within five minutes. You do not need a second key,
+a terminal or an activation code from the owner. If you are already signed
+in and have never enrolled, open **Settings → Account security → Set up an
+authenticator** and confirm your own personal key.
 
-Existing members enroll separately. Members created while the owner has
-two-step verification enabled must enroll before their first login.
+**Owner** — run `hapi hub mfa activation` privately on the Hub machine with
+the running service's data directory and environment. In **Settings →
+Account security → Set up an authenticator**, enter your access key and
+the single-use code within 30 minutes. A new code cancels pending setup.
+
+1. Scan the QR with a TOTP app such as 2FAS. On the same phone, add the
+   displayed secret manually. Enter the app's six digits within ten minutes.
+   Each code works once. Wait for the next 30-second interval if needed.
+2. Save the ten single-use recovery codes offline, separately from your key.
+   Name this browser and choose **Enable and trust this device** within ten
+   minutes. Verification starts only after this final confirmation.
+   Reauthorize each [runner](#cli-and-runner) using a fresh code.
+
+**Protect the first sign-in.** Deliver the member key privately. Whoever
+holds it before first enrollment can register a phone. If it may have been
+exposed, have the owner reset the key and check enrollment before proceeding.
+Signing in with the key alone cannot replace an enrolled authenticator.
 
 ### Trusted devices and recovery
 
@@ -55,7 +61,11 @@ two-step verification enabled must enroll before their first login.
   and stops new pushes. Recheck notification subscriptions after signing back in.
 - To change phones, choose **Replace authenticator** or use the recovery option
   at sign-in. Supply the original key and either a current code or one recovery
-  code. If both are unavailable, request a fresh activation code as above.
+  code. If both are unavailable, use **Use an activation code or recover access**
+  at sign-in. A verified owner can issue a member recovery activation in
+  **Settings → User management** with a fresh phone code. Deliver it privately
+  and separately from the key. Owners use the Hub command above. This assisted
+  route also applies when re-enabling verification after disabling it.
   Completing setup replaces the old authenticator and recovery codes and signs
   out all other devices, including runners.
 - Turning verification off requires a fresh code and signs out trusted devices.

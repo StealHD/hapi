@@ -63,9 +63,23 @@ async function exercise(browserType, options) {
             assert.equal(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('hapi_access_token::'))), false)
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
         }
+        const createMember = async (token, username) => {
+            const created = await fetch(url + '/api/admin/users', {
+                method: 'POST',
+                headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+                body: JSON.stringify({ username })
+            })
+            assert.equal(created.status, 201)
+            return created.json()
+        }
+        stage = 'existing member'
+        const initial = await fetch(url + '/api/auth', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ accessToken: key })
+        })
+        const existing = await createMember((await initial.json()).token, 'existing')
         stage = 'setup'
         const first = await open()
-        await click(first, '绑定或恢复手机验证器')
+        await click(first, '使用激活码或找回验证器')
         await first.locator('input[type=password]').nth(0).fill(key)
         await first.locator('input[type=password]').nth(1).fill(activation.activationCode)
         await click(first, '继续')
@@ -80,7 +94,7 @@ async function exercise(browserType, options) {
         await first.locator('input[maxlength="64"]').fill('我的手机')
         const enabled = first.waitForResponse(r => r.url().endsWith('/mfa/enable') && r.ok())
         await click(first, '启用并信任此设备')
-        await enabled
+        const owner = await (await enabled).json()
         await first.waitForFunction(() => Object.keys(localStorage).some(k => k.startsWith('hapi_device::')))
         stage = 'signed refresh'
         await security(first)
@@ -111,8 +125,57 @@ async function exercise(browserType, options) {
         await second.reload()
         await second.locator('input[type=password]').first().waitFor()
         await security(first)
+        stage = 'member first login'
+        const member = await createMember(owner.token, 'customer')
+        const customer = await open()
+        await customer.locator('input[type=password]').fill(member.key)
+        await click(customer, '登录')
+        await customer.getByText('第 1 步，共 3 步').waitFor()
+        assert.equal(await customer.locator('input[type=password]').count(), 0)
+        await click(customer, '显示二维码')
+        await customer.locator('form img').waitFor()
+        const memberSeed = (await customer.locator('form code').textContent()).trim()
+        await customer.locator('input[autocomplete=one-time-code]').fill(otp(memberSeed, -1))
+        await click(customer, '验证')
+        await customer.locator('form pre').waitFor()
+        const finish = customer.getByRole('button', { name: '启用并信任此设备' })
+        assert.equal(await finish.isDisabled(), true)
+        await customer.getByRole('checkbox').check()
+        await finish.click()
+        await customer.waitForFunction(() => Object.keys(localStorage).some(k => k.startsWith('hapi_device::')))
+        await security(customer)
+        const fresh = await open()
+        await fresh.locator('input[type=password]').fill(member.key)
+        await click(fresh, '登录')
+        await fresh.locator('input[autocomplete=one-time-code]').waitFor()
+        assert.equal(await fresh.locator('form img').count(), 0)
+        await fresh.locator('input[autocomplete=one-time-code]').fill(otp(memberSeed, 0))
+        await click(fresh, '验证并登录')
+        await fresh.waitForFunction(() => Object.keys(localStorage).some(k => k.startsWith('hapi_device::')))
+        await security(fresh)
+        stage = 'signed-in member opt-in'
+        const prior = await open()
+        await prior.locator('input[type=password]').fill(existing.key)
+        // Wait for the signed-in page before navigating away from it. The
+        // storage write happens before the initial visibility request.
+        const signedIn = prior.waitForResponse(r => r.url() === url + '/api/visibility' && r.ok())
+        await click(prior, '登录')
+        await signedIn
+        await prior.goto(url + '/settings/security')
+        await click(prior, '绑定手机验证器')
+        assert.equal(await prior.locator('input[type=password]').count(), 1)
+        await prior.locator('input[type=password]').fill(existing.key)
+        await click(prior, '显示二维码')
+        await prior.locator('form img').waitFor()
+        const optionalSeed = (await prior.locator('form code').textContent()).trim()
+        await prior.locator('input[autocomplete=one-time-code]').fill(otp(optionalSeed, 0))
+        await click(prior, '验证')
+        await prior.getByRole('checkbox').check()
+        await click(prior, '启用并信任此设备')
+        await prior.getByText('已开启', { exact: true }).first().waitFor()
+        await security(prior)
         assert.deepEqual(pageErrors, [])
-        console.log(name, 'PASS: enrollment, no persistent key, 2 browser contexts, signed reload and revocation')
+        console.log(name, 'PASS: owner, member first login, opt-in, new-device OTP, signed reload and revocation')
     } catch (e) {
         // Do not log browser traces, filled values, QR codes or recovery codes.
         console.error(name, stage, e.name, pageErrors)
