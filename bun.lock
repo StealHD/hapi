@@ -110,6 +110,7 @@
       "name": "hapi-web",
       "version": "0.1.0",
       "dependencies": {
+        "@ant-design/icons-svg": "4.4.2",
         "@assistant-ui/react": "^0.15.21",
         "@assistant-ui/react-markdown": "^0.14.16",
         "@assistant-ui/tap": "^0.9.18",

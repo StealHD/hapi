@@ -148,6 +148,29 @@ describe('SessionList machine filter', () => {
         expect(container).not.toHaveTextContent(/online|offline/i)
     })
 
+    it('keeps the Runner platform on offline hosts and never infers it from a label or session', () => {
+        localStorage.setItem('hapi-session-list-layout', 'recent')
+        localStorage.setItem('hapi-session-list-activity-grouping', 'machine')
+        const { container } = renderSessionList(['win', 'linux', 'other', 'missing'].map(id => makeSession({
+            id, active: true, metadata: { path: '/work/app', machineId: id, name: 'Mac' },
+        })), {
+            win: makeMachine({ id: 'win', metadata: { host: 'Mac', platform: 'win32', happyCliVersion: 'test' } }),
+            linux: makeMachine({ id: 'linux', active: false, metadata: { host: 'linux', platform: 'linux', happyCliVersion: 'test' } }),
+            other: makeMachine({ id: 'other', metadata: { host: 'Linux', platform: 'freebsd', happyCliVersion: 'test' } }),
+        })
+        const icon = (id: string) => container.querySelector<HTMLElement>(
+            `[data-activity-machine-id="${id}"] .activity-host-toggle [data-machine-platform]`
+        )!
+        expect(within(icon('win')).getByRole('img', { name: 'Windows' })).toBeInTheDocument()
+        expect(within(icon('win')).getByRole('img', { name: 'Host online' })).toBeInTheDocument()
+        expect(within(icon('linux')).getByRole('img', { name: 'Linux' })).toBeInTheDocument()
+        expect(within(icon('linux')).getByRole('img', { name: 'Host offline' })).toBeInTheDocument()
+        expect(icon('other')).toHaveAttribute('data-machine-platform', 'generic')
+        expect(icon('other').querySelector('[data-machine-presence]')).toHaveAttribute('data-machine-presence', 'online')
+        expect(icon('missing')).toHaveAttribute('data-machine-platform', 'generic')
+        expect(icon('missing').querySelector('[data-machine-presence]')).toBeNull()
+    })
+
     it('quick-starts from the activity project root and omits the action outside allowed or online hosts', () => {
         localStorage.setItem('hapi-session-list-layout', 'recent')
         localStorage.setItem('hapi-session-list-activity-grouping', 'machine')
@@ -178,7 +201,9 @@ describe('SessionList machine filter', () => {
         for (const id of ['mac', 'offline']) {
             const host = container.querySelector<HTMLElement>(`[data-activity-machine-id="${id}"]`)!
             expect(host.querySelectorAll('[data-machine-presence]')).toHaveLength(1)
-            const dot = host.querySelector('.activity-host-toggle [data-machine-presence]')
+            const badge = host.querySelector('.activity-host-toggle [data-machine-platform]')!
+            expect(badge).toHaveAttribute('data-machine-platform', id === 'mac' ? 'darwin' : 'generic')
+            const dot = badge.querySelector('[data-machine-presence]')
             expect(dot).toHaveAttribute('data-machine-presence', id === 'mac' ? 'online' : 'offline')
             expect(dot).toBeEmptyDOMElement()
         }
@@ -210,7 +235,10 @@ describe('SessionList machine filter', () => {
         for (const id of ['first', 'second']) {
             const section = within(container.querySelector<HTMLElement>('[data-device-id="' + id + '"]')!)
             const button = section.getByRole('button', { expanded: false })
-            expect(button.querySelector('[data-machine-presence]')).toHaveAttribute('data-machine-presence', id === 'first' ? 'online' : 'offline')
+            const badge = button.querySelector('[data-machine-platform]')!
+            expect(badge).toHaveAttribute('data-machine-platform', id === 'first' ? 'darwin' : 'win32')
+            expect(badge.querySelector('[data-machine-presence]')).toHaveAttribute('data-machine-presence', id === 'first' ? 'online' : 'offline')
+            expect(button.querySelectorAll('[data-machine-presence]')).toHaveLength(1)
             expect(button).not.toHaveTextContent(/online|offline/i)
             fireEvent.click(button)
             expect(section.getByRole('button', { expanded: true })).toBeTruthy()

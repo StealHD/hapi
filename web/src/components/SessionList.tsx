@@ -4355,7 +4355,7 @@ export function SessionList(props: {
                 {recentLayout ? (
                     <RecentSessionActivity key={identity ?? 'local'} sessions={recentSessions}
                         matches={activityMatches} getMachineLabel={resolveMachineLabel}
-                        getMachineActive={getMachineActive}
+                        machinesById={machinesById}
                         leaderIdByMember={sessionGroupLayout.leaderIdByMember}
                         selectedId={folderSelectedId} searching={normalizedQuery.length > 0}
                         storageScope={identity} isUnread={isSessionUnread} now={api?.hubClock?.now()}

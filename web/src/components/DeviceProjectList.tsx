@@ -6,7 +6,7 @@ import { useTranslation } from '@/lib/use-translation'
 import { formatMachineHealthInline, getMachinePlatform, presentMachineHealth } from '@/lib/machineHealth'
 import { MACHINE_CAPABILITIES, isCodexWorktreePath, projectPathKey } from '@hapi/protocol'
 import type { SessionGroup } from './SessionList'
-import { MachinePresence } from './MachinePresence'
+import { MachineHostIcon } from './MachineHostIcon'
 
 const storageKey = 'hapi-device-sections'
 const unknown = '__unknown__'
@@ -80,8 +80,8 @@ export function DeviceProjectList(props: {
                 className="flex min-h-10 w-full flex-wrap items-center gap-x-2 rounded-lg px-2 text-left hover:bg-[var(--app-secondary-bg)]">
                 <span aria-hidden="true" className="text-[var(--app-hint)]">{open ? '▾' : '▸'}</span>
                 <span className="flex min-w-0 items-center gap-1.5">
+                    <MachineHostIcon machine={machine} />
                     <span className="truncate font-semibold">{title}</span>
-                    <MachinePresence active={machine?.active} />
                     {sections.length === 1 && <span className="shrink-0 text-xs text-[var(--app-hint)]">({count})</span>}
                 </span>
                 <span className="text-xs text-[var(--app-hint)]">{t('devices.counts', { projects: catalog || projectCount ? projectCount : '—', sessions: count })}</span>
