@@ -1,3 +1,5 @@
+import type { AuthenticatorSetup, NewDevice, RecoveryConfirmation } from './security'
+import type { MfaSession, SecurityOverview } from '@hapi/protocol/apiTypes'
 import type { HubMember, MemberAction } from '@hapi/protocol/apiTypes'
 import { HubClock } from '@/lib/hubClock'
 import type { AttachedJob } from '@hapi/protocol'
@@ -272,8 +274,62 @@ export class ApiClient {
         })
     }
 
-    async updateMember(id: number, action: MemberAction) {
-        return this.request<{ ok: true; key?: string }>('/api/admin/users/' + id + '/' + action, { method: 'POST' })
+    async updateMember(id: number, action: MemberAction, code?: string) {
+        return this.request<{ ok: true; key?: string }>('/api/admin/users/' + id + '/' + action, {
+            method: 'POST', headers: code ? { 'X-Hapi-TOTP': code } : undefined
+        })
+    }
+
+    issueActivation(id: number, code: string) {
+        return this.request<{ activationCode: string; expiresAt: number }>(`/api/admin/users/${id}/activation`, {
+            method: 'POST', body: JSON.stringify({ code })
+        })
+    }
+
+    getSecurity() {
+        return this.request<SecurityOverview>('/api/security', { cache: 'no-store' })
+    }
+
+    revokeDevice(target: { id: string } | { others: true }, code: string) {
+        return this.request('/api/security/revoke', { method: 'POST', body: JSON.stringify({ ...target, code }) })
+    }
+
+    logoutDevice() {
+        return this.request('/api/security/logout', { method: 'POST', body: '{}', keepalive: true }, 1)
+    }
+
+    generateRecoveryCodes(code: string) {
+        return this.request<{ recoveryCodes: string[] }>('/api/security/recovery-codes', {
+            method: 'POST', body: JSON.stringify({ code })
+        })
+    }
+
+    disableMfa(code: string) {
+        return this.request('/api/security/disable', { method: 'POST', body: JSON.stringify({ code }) })
+    }
+
+    startMfa(accessToken: string, activationCode: string) {
+        return this.postPublic<AuthenticatorSetup>('/api/auth/mfa/setup', { accessToken, activationCode }, 'Setup failed')
+    }
+
+    confirmMfa(setupId: string, code: string) {
+        return this.postPublic<RecoveryConfirmation>('/api/auth/mfa/confirm', { setupId, code }, 'Confirmation failed')
+    }
+
+    enableMfa(confirmationId: string, device: NewDevice) {
+        return this.postPublic<MfaSession>('/api/auth/mfa/enable', { confirmationId, ...device }, 'Activation failed')
+    }
+
+    verifyMfa(challengeId: string, code: string, device: NewDevice) {
+        return this.postPublic<MfaSession>('/api/auth/mfa/verify', { challengeId, code, ...device }, 'Verification failed')
+    }
+
+    getDeviceChallenge(deviceId: string, signal: AbortSignal) {
+        return this.postPublic<{ challengeId: string }>('/api/auth/device/challenge', { deviceId }, 'Challenge failed', signal)
+    }
+
+    refreshDevice(challengeId: string, signature: string, signal: AbortSignal) {
+        return this.postPublic<MfaSession>('/api/auth/device/refresh', { challengeId, signature }, 'Refresh failed', signal)
     }
 
     readonly hubClock = new HubClock()
@@ -321,9 +377,11 @@ export class ApiClient {
             headers.set('content-type', 'application/json')
         }
 
+        const sensitive = headers.has('X-Hapi-TOTP') || path.startsWith('/api/security') || path.endsWith('/activation')
         const res = await fetchThroughAuthProxy(this.buildUrl(path), {
             ...init,
-            headers
+            headers,
+            ...(sensitive ? { redirect: 'error' as const } : {})
         })
 
         if (res.status === 401) {
@@ -381,12 +439,14 @@ export class ApiClient {
         return await res.json() as AuthResponse
     }
 
-    /** Unauthenticated JSON POST used by the passkey login ceremony. */
-    private async postPublic<T>(path: string, body: unknown, label: string): Promise<T> {
+    /** Unauthenticated JSON POST used by the sign-in ceremonies. */
+    private async postPublic<T>(path: string, body: unknown, label: string, signal?: AbortSignal): Promise<T> {
         const res = await fetchThroughAuthProxy(this.buildUrl(path), {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(body)
+            body: JSON.stringify(body),
+            redirect: 'error',
+            ...(signal ? { signal } : {})
         })
         if (!res.ok) {
             const text = await res.text().catch(() => '')
@@ -397,10 +457,10 @@ export class ApiClient {
         return await res.json() as T
     }
 
-    async startPasskeyBrowser(operation: 'login' | 'register', body: PasskeyBrowserStartRequest): Promise<PasskeyBrowserStartResponse> {
+    async startPasskeyBrowser(operation: 'login' | 'register', body: PasskeyBrowserStartRequest, code?: string): Promise<PasskeyBrowserStartResponse> {
         const path = `/api/passkey/browser/${operation}/start`
         return operation === 'register'
-            ? await this.request(path, { method: 'POST', body: JSON.stringify(body) })
+            ? await this.request(path, { method: 'POST', body: JSON.stringify(body), headers: code ? { 'X-Hapi-TOTP': code } : undefined })
             : await this.postPublic(path, body, 'Passkey sign-in failed')
     }
 
@@ -412,8 +472,8 @@ export class ApiClient {
         return await this.request<PasskeyListResponse>('/api/passkeys')
     }
 
-    async deletePasskey(id: string): Promise<void> {
-        await this.request(`/api/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    async deletePasskey(id: string, code?: string): Promise<void> {
+        await this.request(`/api/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE', headers: code ? { 'X-Hapi-TOTP': code } : undefined })
     }
 
     async bind(auth: { initData: string; accessToken: string }): Promise<AuthResponse> {
@@ -652,6 +712,8 @@ export class ApiClient {
 
     async setVisibility(payload: VisibilityPayload): Promise<void> {
         await this.request('/api/visibility', {
+            // WebKit cancels the outgoing page's final report during sign-in and logout.
+            keepalive: payload.visibility === 'hidden',
             method: 'POST',
             body: JSON.stringify(payload)
         })

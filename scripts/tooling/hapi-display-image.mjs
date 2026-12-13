@@ -18,12 +18,12 @@
  * Prefer the MCP tools when available; this script is the shell fallback.
  */
 
-import { closeSync, openSync, readSync, readFileSync, lstatSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { closeSync, existsSync, openSync, readSync, readFileSync, lstatSync } from 'node:fs'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 
-const HAPI_HOST = process.env.HAPI_HOST ?? 'http://localhost:3006'
-const SETTINGS = process.env.HAPI_SETTINGS ?? `${process.env.HOME}/.hapi/settings.json`
+const SETTINGS = process.env.HAPI_SETTINGS ?? `${process.env.HAPI_HOME ?? `${process.env.HOME}/.hapi`}/settings.json`
 
 const SELF_TOKENS = new Set(['self', '@self', '@me', 'current', '-'])
 
@@ -122,15 +122,26 @@ if (!isFile(imagePath)) {
     process.exit(2)
 }
 
-const token = process.env.CLI_API_TOKEN ?? JSON.parse(readFileSync(SETTINGS, 'utf8')).cliApiToken
+const settings = existsSync(SETTINGS) ? JSON.parse(readFileSync(SETTINGS, 'utf8')) : {}
+const HAPI_HOST = (process.env.HAPI_HOST ?? process.env.HAPI_API_URL ?? settings.apiUrl
+    ?? settings.serverUrl ?? 'http://localhost:3006').trim().replace(/\/+$/, '')
+const token = process.env.CLI_API_TOKEN ?? settings.cliApiToken
 if (!token) {
     console.error('missing CLI_API_TOKEN env and no cliApiToken in settings')
     process.exit(2)
 }
+const device = settings.runnerAuth
+const useRunner = device && device.keyHash === createHash('sha256').update(token.trim()).digest('hex')
+if (useRunner && (!settings.machineId || device.machineId !== settings.machineId || device.hub !== HAPI_HOST ||
+    typeof device.runnerToken !== 'string' || !device.runnerToken.startsWith('hr_'))) {
+    console.error('Runner authorization does not match this Hub and machine. Run hapi auth login.')
+    process.exit(3)
+}
 const authRes = await fetch(`${HAPI_HOST}/api/auth`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ accessToken: token }),
+    redirect: 'error',
+    body: JSON.stringify(useRunner ? { runnerToken: device.runnerToken } : { accessToken: token }),
 })
 if (!authRes.ok) {
     console.error('auth failed', authRes.status)

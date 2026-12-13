@@ -15,6 +15,8 @@ import { decodeVoiceSystemPromptParam } from '../voiceSystemPromptParam'
 import type { SyncEngine } from '../sync/syncEngine'
 import { createAuthMiddleware, verifyWebJwt, type WebAppEnv } from './middleware/auth'
 import { createAuthRoutes } from './routes/auth'
+import { createMfaRoutes, createSecurityRoutes } from './routes/mfa'
+import { watchDeviceExpiry } from '../socket/deviceAuth'
 import { createBindRoutes } from './routes/bind'
 import {
     createPasskeyLoginRoutes,
@@ -336,7 +338,7 @@ export function createWebApp(options: {
         allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
         // last-event-id: browsers attach it to EventSource reconnects for
         // SSE replay; allow it in case a browser preflights the request.
-        allowHeaders: ['authorization', 'content-type', 'last-event-id', FOLLOW_SESSION_REDIRECTS_HEADER]
+        allowHeaders: ['authorization', 'content-type', 'last-event-id', 'X-Hapi-TOTP', FOLLOW_SESSION_REDIRECTS_HEADER]
     })
     app.use('/health', corsMiddleware)
     app.use('/api/*', corsMiddleware)
@@ -386,8 +388,9 @@ export function createWebApp(options: {
         }
     }))
 
-    app.route('/cli', createCliRoutes(options.getSyncEngine, getConfiguration, options.store.accounts))
+    app.route('/cli', createCliRoutes(options.getSyncEngine, getConfiguration, options.store.accounts, options.store.mfa))
 
+    app.route('/api', createMfaRoutes(options.jwtSecret, options.store))
     app.route('/api', createAuthRoutes(options.jwtSecret, options.store))
     app.route('/api', createBindRoutes(options.jwtSecret, options.store))
     const passkeyDeps = {
@@ -400,8 +403,9 @@ export function createWebApp(options: {
     }
     app.route('/api', createPasskeyLoginRoutes(passkeyDeps))
 
-    app.use('/api/*', createAuthMiddleware(options.jwtSecret, options.store.accounts))
-    app.route('/api/admin/users', createAdminUserRoutes(options.store.accounts, options.getSyncEngine))
+    app.use('/api/*', createAuthMiddleware(options.jwtSecret, options.store.accounts, options.store.mfa))
+    app.route('/api', createSecurityRoutes(options.store))
+    app.route('/api/admin/users', createAdminUserRoutes(options.store.accounts, options.getSyncEngine, options.store.mfa))
     for (const path of ['passkey', 'passkeys', 'voice', 'devices', 'push']) {
         app.use('/api/' + path + '/*', async (c, next) => {
             if (c.get('namespace') !== 'default') return c.json({ error: 'Owner only' }, 403)
@@ -410,7 +414,7 @@ export function createWebApp(options: {
     }
     app.route('/api', createFeaturesRoutes())
     app.route('/api', createPasskeyManagementRoutes(passkeyDeps))
-    app.route('/api', createEventsRoutes(options.getSseManager, options.getSyncEngine, options.getVisibilityTracker))
+    app.route('/api', createEventsRoutes(options.getSseManager, options.getSyncEngine, options.getVisibilityTracker, options.store.mfa))
     app.route('/api', createSessionsRoutes(options.getSyncEngine))
     app.route('/api', createSessionReceiptRoutes(options.getSyncEngine))
     app.route('/api', createMessagesRoutes(options.getSyncEngine))
@@ -626,6 +630,14 @@ export async function startWebServer(options: {
     const originalWsHandler = socketHandler.websocket
     const geminiProxyHandler = createGeminiProxyWebSocketHandler()
     const qwenProxyHandler = createQwenProxyWebSocketHandler()
+    type VoiceSocket = ServerWebSocket<{ _qwenProxy?: boolean; _geminiProxy?: boolean; deviceId?: string }>
+    const voiceConnections = new Map<VoiceSocket, () => void>()
+    options.store.mfa?.onRevoke((namespace, deviceId) => {
+        if (namespace !== 'default') return
+        for (const ws of voiceConnections.keys()) {
+            if (!deviceId || ws.data.deviceId === deviceId) ws.close(1008, 'Device revoked')
+        }
+    })
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const server = (Bun.serve as any)({
@@ -642,7 +654,16 @@ export async function startWebServer(options: {
             perMessageDeflate: true,
             open(ws: unknown) {
                 applyDefaultWsCompression(ws as ServerWebSocket<unknown>)
-                const wsAny = ws as ServerWebSocket<{ _qwenProxy?: boolean; _geminiProxy?: boolean }>
+                const wsAny = ws as VoiceSocket
+                if (wsAny.data?._geminiProxy || wsAny.data?._qwenProxy) {
+                    const id = wsAny.data.deviceId
+                    const mfa = options.store.mfa
+                    if (id ? !mfa?.validDevice('default', id) : mfa?.required('default')) {
+                        wsAny.close(1008, 'Device expired')
+                        return
+                    }
+                    voiceConnections.set(wsAny, watchDeviceExpiry(mfa, id, () => wsAny.close(1008, 'Device expired')))
+                }
                 if (wsAny.data?._geminiProxy) {
                     geminiProxyHandler.open(wsAny)
                 } else if (wsAny.data?._qwenProxy) {
@@ -652,7 +673,7 @@ export async function startWebServer(options: {
                 }
             },
             message(ws: unknown, message: unknown) {
-                const wsAny = ws as ServerWebSocket<{ _qwenProxy?: boolean; _geminiProxy?: boolean }>
+                const wsAny = ws as VoiceSocket
                 if (wsAny.data?._geminiProxy) {
                     geminiProxyHandler.message(wsAny, message as string)
                 } else if (wsAny.data?._qwenProxy) {
@@ -662,7 +683,9 @@ export async function startWebServer(options: {
                 }
             },
             close(ws: unknown, code: number, reason: string) {
-                const wsAny = ws as ServerWebSocket<{ _qwenProxy?: boolean; _geminiProxy?: boolean }>
+                const wsAny = ws as VoiceSocket
+                voiceConnections.get(wsAny)?.()
+                voiceConnections.delete(wsAny)
                 if (wsAny.data?._geminiProxy) {
                     geminiProxyHandler.close(wsAny, code, reason)
                 } else if (wsAny.data?._qwenProxy) {
@@ -672,12 +695,13 @@ export async function startWebServer(options: {
                 }
             }
         },
-        fetch: async (req: Request, server: { upgrade: (req: Request, opts?: unknown) => boolean }) => {
+        fetch: async (req: Request, server: { upgrade: (req: Request, opts?: unknown) => boolean; requestIP?: (req: Request) => { address: string } | null }) => {
             const url = new URL(req.url)
             if (url.pathname.startsWith('/socket.io/')) {
                 return socketHandler.fetch(req, server as never)
             }
 
+            let deviceId: string | undefined
             // Voice WebSocket proxies — require JWT auth via query param
             // (browser WebSocket API cannot set custom headers)
             if (url.pathname === '/api/voice/gemini-ws' || url.pathname === '/api/voice/qwen-ws') {
@@ -686,7 +710,9 @@ export async function startWebServer(options: {
                     return new Response('Missing authorization token', { status: 401 })
                 }
                 try {
-                    const claims = await verifyWebJwt(token, options.jwtSecret, options.store.accounts)
+                    const claims = await verifyWebJwt(token, options.jwtSecret, options.store.accounts, options.store.mfa)
+                    if (claims.runner) return new Response('Access denied', { status: 403 })
+                    deviceId = claims.did
                     if (claims.ns !== 'default') return new Response('Owner only', { status: 403 })
                 } catch {
                     return new Response('Invalid token', { status: 401 })
@@ -705,7 +731,7 @@ export async function startWebServer(options: {
                 const systemInstruction = decodeVoiceSystemPromptParam(url.searchParams.get('systemPrompt'))
                 const affectiveDialog = url.searchParams.get('affectiveDialog') === '1'
                 const upgraded = (server as unknown as { upgrade: (req: Request, opts: unknown) => boolean }).upgrade(req, {
-                    data: { _geminiProxy: true, apiKey, language, voiceName: voiceParam, systemInstruction, affectiveDialog }
+                    data: { _geminiProxy: true, deviceId, apiKey, language, voiceName: voiceParam, systemInstruction, affectiveDialog }
                 })
                 if (!upgraded) {
                     return new Response('WebSocket upgrade failed', { status: 500 })
@@ -724,7 +750,7 @@ export async function startWebServer(options: {
                     return new Response('DashScope API key not configured', { status: 400 })
                 }
                 const upgraded = (server as unknown as { upgrade: (req: Request, opts: unknown) => boolean }).upgrade(req, {
-                    data: { _qwenProxy: true, apiKey, model, language, voiceName: voiceParam, systemInstruction }
+                    data: { _qwenProxy: true, deviceId, apiKey, model, language, voiceName: voiceParam, systemInstruction }
                 })
                 if (!upgraded) {
                     return new Response('WebSocket upgrade failed', { status: 500 })
@@ -732,7 +758,7 @@ export async function startWebServer(options: {
                 return undefined as unknown as Response
             }
 
-            return app.fetch(req)
+            return app.fetch(req, { remoteIp: server.requestIP?.(req)?.address })
         }
     })
 

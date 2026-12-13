@@ -35,7 +35,7 @@ export function createPushRoutes(store: Store, vapidPublicKey: string): Hono<Web
             endpoint,
             p256dh: keys.p256dh,
             auth: keys.auth
-        })
+        }, c.get('deviceId'))
 
         return c.json({ ok: true })
     })

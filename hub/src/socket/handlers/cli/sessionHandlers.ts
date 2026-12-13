@@ -348,6 +348,11 @@ export function registerSessionHandlers(socket: CliSocketWithData, deps: Session
             return
         }
 
+        if (socket.data?.runnerMachineId && metadata && typeof metadata === 'object' && 'machineId' in metadata
+            && metadata.machineId !== socket.data.runnerMachineId) {
+            reply({ result: 'error', reason: 'access-denied' })
+            return
+        }
         if (metadata && typeof metadata === 'object' && 'machineId' in metadata &&
             typeof metadata.machineId === 'string' && !store.machines.getMachineByNamespace(metadata.machineId, sessionAccess.value.namespace)) {
             reply({ result: 'error' })

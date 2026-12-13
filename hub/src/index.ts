@@ -1,6 +1,11 @@
-import { startHub } from './startHub'
+import { issueOwnerActivation, startHub } from './startHub'
 
 async function main() {
+    if (process.argv[2] === 'mfa') {
+        if (process.argv[3] !== 'activation') throw new Error('Usage: hub mfa activation')
+        console.log(JSON.stringify(issueOwnerActivation()))
+        return
+    }
     const hub = await startHub()
 
     const shutdown = async () => {

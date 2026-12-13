@@ -3,7 +3,7 @@ import { Server, type DefaultEventsMap } from 'socket.io'
 import { verifyWebJwt } from '../web/middleware/auth'
 import type { Store } from '../store'
 import { getConfiguration } from '../configuration'
-import { resolveAccessToken } from '../utils/accessToken'
+import { authenticateCli, matchesRunner, watchDeviceExpiry } from './deviceAuth'
 import { registerCliHandlers } from './handlers/cli'
 import { registerTerminalHandlers } from './handlers/terminal'
 import { RpcRegistry } from './rpcRegistry'
@@ -107,32 +107,50 @@ export function createSocketServer(deps: SocketServerDeps): {
     })
 
     // Disconnect just the affected account, including attached terminal clients.
-    deps.store.accounts.onRevoke(namespace => {
+    const disconnect = (namespace: string, deviceId?: string) => {
         for (const group of [terminalNs, cliNs]) {
             for (const socket of group.sockets.values()) {
-                if (socket.data.namespace === namespace) socket.disconnect()
+                if (socket.data.namespace === namespace && (!deviceId || socket.data.deviceId === deviceId)) {
+                    socket.disconnect()
+                }
             }
         }
-    })
+    }
+    deps.store.accounts.onRevoke(disconnect)
+    deps.store.mfa?.onRevoke(disconnect)
+    for (const ns of [cliNs, terminalNs]) {
+        ns.on('connection', socket => {
+            const id = socket.data.deviceId
+            if (!id) return
+            const disconnected = deps.store.mfa.trackConnection(id)
+            socket.once('disconnect', disconnected)
+            const stop = watchDeviceExpiry(deps.store.mfa, id, () => socket.disconnect())
+            socket.once('disconnect', stop)
+        })
+    }
 
     cliNs.use((socket, next) => {
         const auth = socket.handshake.auth as Record<string, unknown> | undefined
         const token = typeof auth?.token === 'string' ? auth.token : null
-        const parsedToken = token ? resolveAccessToken(token, configuration.cliApiToken, deps.store.accounts) : null
-        if (!parsedToken) {
-            return next(new Error('Invalid token'))
+        if (!token) return next(new Error('Invalid token'))
+        const parsed = authenticateCli(token, configuration.cliApiToken, deps.store.accounts, deps.store.mfa)
+        if ('error' in parsed) return next(new Error(parsed.error))
+        const { namespace: ns, userId, authVersion, runner } = parsed
+        if (auth?.sessionId !== undefined) {
+            const session = typeof auth.sessionId === 'string' && deps.store.sessions.getSessionByNamespace(auth.sessionId, ns)
+            if (!session || !matchesRunner(session.metadata, runner?.machineId)) return next(new Error('Access denied'))
         }
-        const ns = parsedToken.namespace
-        if ((auth?.sessionId !== undefined && (typeof auth.sessionId !== 'string' || !deps.store.sessions.getSessionByNamespace(auth.sessionId, ns)))
-            || (auth?.machineId !== undefined && (typeof auth.machineId !== 'string' || !deps.store.machines.getMachineByNamespace(auth.machineId, ns)))) {
+        if (auth?.machineId !== undefined && (typeof auth.machineId !== 'string'
+            || (runner && auth.machineId !== runner.machineId) || !deps.store.machines.getMachineByNamespace(auth.machineId, ns))) {
             return next(new Error('Access denied'))
         }
         socket.data.namespace = ns
-        const account = parsedToken.account
-        if (account) {
-            socket.data.userId = account.id
+        socket.data.userId = userId
+        socket.data.deviceId = runner?.deviceId
+        socket.data.runnerMachineId = runner?.machineId
+        if (userId !== undefined && authVersion !== undefined) {
             socket.use((_packet, done) => {
-                if (deps.store.accounts.isCurrent(ns, account.id, account.authVersion)) return done()
+                if (deps.store.accounts.isCurrent(ns, userId, authVersion)) return done()
                 socket.disconnect()
             })
         }
@@ -164,7 +182,9 @@ export function createSocketServer(deps: SocketServerDeps): {
         }
 
         try {
-            const claims = await verifyWebJwt(token, deps.jwtSecret, deps.store.accounts)
+            const claims = await verifyWebJwt(token, deps.jwtSecret, deps.store.accounts, deps.store.mfa)
+            if (claims.runner) return next(new Error('Access denied'))
+            socket.data.deviceId = claims.did
             socket.data.userId = claims.uid
             socket.data.namespace = claims.ns
             next()

@@ -13,6 +13,8 @@ const NOT_SETTINGS_KEYS = new Set([
     // Credentials, hub, device-bound state
     'hapi_access_token::',
     'hapi_passkey_session::',
+    'hapi_device::',
+    'hapi-device-keys',
     'hapi_hub_url',
     'hapi.push.disabled',
     'hapi.push.vapidKey',
@@ -103,6 +105,7 @@ describe('settings export/import', () => {
         localStorage.setItem('hapi-machine-labels', '{"m1":"Laptop"}')
         localStorage.setItem('hapi_access_token::https://hub', 'secret')
         localStorage.setItem('hapi_passkey_session::https://hub', 'secret')
+        localStorage.setItem('hapi_device::https://hub', 'local-only')
         const file = exportSettings()
         expect(file.settings).toEqual({ 'hapi-appearance': 'dark', 'hapi-machine-labels': '{"m1":"Laptop"}' })
 
@@ -111,13 +114,14 @@ describe('settings export/import', () => {
         localStorage.setItem('hapi-tool-grouping-mode', 'classified') // legacy fallback must not survive import
         expect(importSettings(JSON.stringify({
             ...file,
-            settings: { ...file.settings, 'hapi_hub_url': 'https://evil', 'hapi-lang': 42 },
+            settings: { ...file.settings, 'hapi_hub_url': 'https://evil', 'hapi-lang': 42, 'hapi_device::https://hub': 'foreign' },
         }))).toBe(2)
         expect(localStorage.getItem('hapi-appearance')).toBe('dark')
         expect(localStorage.getItem('hapi-machine-labels')).toBe('{"m1":"Laptop"}')
         expect(localStorage.getItem('hapi-font-scale')).toBeNull()
         expect(localStorage.getItem('hapi-tool-grouping-mode')).toBeNull()
         expect(localStorage.getItem('hapi_hub_url')).toBeNull()
+        expect(localStorage.getItem('hapi_device::https://hub')).toBeNull()
         expect(localStorage.getItem('hapi-lang')).toBeNull()
     })
 

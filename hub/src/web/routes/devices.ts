@@ -79,9 +79,9 @@ export function createDevicesRoutes(store: Store, hubId?: string): Hono<WebAppEn
                 deviceId,
                 pushKey: decoded.toString('base64'),
                 preferences
-            })
+            }, c.get('deviceId'))
         } else {
-            store.fcm.upsertDevice(namespace, { token, platform, deviceId, preferences })
+            store.fcm.upsertDevice(namespace, { token, platform, deviceId, preferences }, c.get('deviceId'))
         }
         return c.json(hubId ? { ok: true, hubId } : { ok: true })
     })

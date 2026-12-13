@@ -25,6 +25,14 @@ export const hubCommand: CommandDefinition = {
     requiresRuntimeAssets: true,
     run: async (context: CommandContext) => {
         try {
+            if (context.commandArgs[0] === 'mfa') {
+                if (context.commandArgs.length !== 2 || context.commandArgs[1] !== 'activation') {
+                    throw new Error('Usage: hapi hub mfa activation')
+                }
+                const { issueOwnerActivation } = await import('hapi-hub/startHub')
+                console.log(JSON.stringify(issueOwnerActivation()))
+                return
+            }
             const { host, port } = parseHubArgs(context.commandArgs)
 
             if (host) {

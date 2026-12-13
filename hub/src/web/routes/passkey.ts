@@ -16,6 +16,7 @@ import {
     PASSKEY_MAX_REQUEST_LENGTH, PASSKEY_NATIVE_LOGIN_MAX_AGE_MS, PASSKEY_NATIVE_LOGIN_MAX_SKEW_MS,
     PASSKEY_ORIGIN, PASSKEY_RP_ID, type PasskeyChannel, type PasskeyOperation
 } from '@hapi/protocol/passkey'
+import { stepUp } from './mfa'
 import { getConfiguration } from '../../configuration'
 import { getOrCreateOwnerId } from '../../config/ownerId'
 import { constantTimeEquals } from '../../utils/crypto'
@@ -45,6 +46,8 @@ type ChallengeEntry = {
     fingerprint: string
     expiresAt: number
     browser?: BrowserBinding
+    registrationDevice?: string
+    generation?: number
 }
 
 /** What an assertion must match; Hub-issued entries and native self-issued
@@ -146,11 +149,11 @@ function hubOrigin(deps: PasskeyRouteDeps): string {
 
 async function optionsFor(
     deps: PasskeyRouteDeps, kind: PasskeyOperation, channel: PasskeyChannel,
-    namespace?: string, browser?: BrowserBinding
+    namespace?: string, browser?: BrowserBinding, registrationDevice?: string
 ) {
     const hub = hubOrigin(deps)
     const entry: ChallengeEntry = {
-        kind, channel, hub, namespace, browser, fingerprint: fingerprint(deps), rpId: PASSKEY_RP_ID,
+        kind, channel, hub, namespace, browser, registrationDevice, generation: deps.store.mfa.generation(namespace ?? 'default'), fingerprint: fingerprint(deps), rpId: PASSKEY_RP_ID,
         origins: channel === 'browser' ? [PASSKEY_ORIGIN] : deps.native.origins,
         expiresAt: Date.now() + CHALLENGE_TTL_MS
     }
@@ -225,6 +228,9 @@ async function register(deps: PasskeyRouteDeps, entry: ChallengeEntry, challenge
     })
     if (!result.verified) throw new Error('Passkey verification failed')
     assertCurrent(deps, entry)
+    const mfa = deps.store.mfa
+    if (mfa.generation(entry.namespace!) !== entry.generation || (mfa.required(entry.namespace!) &&
+        (!entry.registrationDevice || !mfa.validDevice(entry.namespace!, entry.registrationDevice)))) throw new Error('passkey_revoked')
     const credential = result.registrationInfo.credential
     if (deps.store.passkeys.get(credential.id)) throw new Error('Passkey already registered')
     deps.store.passkeys.add({
@@ -238,7 +244,7 @@ async function register(deps: PasskeyRouteDeps, entry: ChallengeEntry, challenge
 async function session(deps: PasskeyRouteDeps, id: string, namespace: string) {
     const userId = await getOrCreateOwnerId()
     return {
-        token: await signWebJwt(deps.jwtSecret, userId, namespace),
+        token: await signWebJwt(deps.jwtSecret, userId, namespace, undefined, { generation: deps.store.mfa.generation(namespace) }),
         passkeySession: await signPasskeySession(deps.jwtSecret, id, namespace),
         user: { id: userId, firstName: 'Web User' }
     }
@@ -295,7 +301,7 @@ async function browserStart(c: Context<WebAppEnv>, deps: PasskeyRouteDeps, opera
             || (origin !== hubOrigin(deps) && !deps.corsOrigins().some((o) => o !== '*' && o === origin))) {
             return c.json({ error: 'Passkey callback origin is not allowed' }, 400)
         }
-        const options = await optionsFor(deps, operation, 'browser', operation === 'register' ? c.get('namespace') : undefined, b)
+        const options = await optionsFor(deps, operation, 'browser', operation === 'register' ? c.get('namespace') : undefined, b, c.get('deviceId'))
         const request = JSON.stringify({ hub: hubOrigin(deps), operation, options })
         if (request.length > PASSKEY_MAX_REQUEST_LENGTH) return c.json({ error: 'Too many passkeys for browser sign-in' }, 400)
         return c.json({ url: `${PASSKEY_ORIGIN}/#${encodeURIComponent(request)}` })
@@ -322,6 +328,9 @@ export function createPasskeyLoginRoutes(deps: PasskeyRouteDeps): Hono<WebAppEnv
             const replayUntil = now + PASSKEY_NATIVE_LOGIN_MAX_AGE_MS + PASSKEY_NATIVE_LOGIN_MAX_SKEW_MS
             const result = await authenticate(deps, expectation, challenge, response,
                 () => deps.challenges.nativeLogins.claim(sha256(challenge), replayUntil))
+            if (deps.store.mfa.required(result.namespace)) {
+                return c.json(deps.store.mfa.login({ namespace: result.namespace, passkeyId: result.credentialId, userId: await getOrCreateOwnerId() }), 403)
+            }
             return c.json(await session(deps, result.credentialId, result.namespace))
         } catch (error) { return c.json({ error: message(error) }, 401) }
     })
@@ -374,6 +383,9 @@ export function createPasskeyLoginRoutes(deps: PasskeyRouteDeps): Hono<WebAppEnv
         if (!credential || credential.namespace !== 'default' || credential.namespace !== entry.namespace || !constantTimeEquals(credential.tokenFingerprint, fingerprint(deps))
             || !constantTimeEquals(entry.fingerprint, fingerprint(deps))) return c.json({ error: 'passkey_revoked' }, 401)
         if (entry.operation === 'register') return c.json({ operation: 'register' as const })
+        if (deps.store.mfa.required(entry.namespace)) {
+            return c.json(deps.store.mfa.login({ namespace: entry.namespace, passkeyId: entry.credentialId, userId: await getOrCreateOwnerId() }), 403)
+        }
         return c.json({ operation: 'login' as const, ...await session(deps, entry.credentialId, entry.namespace) })
     })
     return app
@@ -381,10 +393,12 @@ export function createPasskeyLoginRoutes(deps: PasskeyRouteDeps): Hono<WebAppEnv
 
 export function createPasskeyManagementRoutes(deps: PasskeyRouteDeps): Hono<WebAppEnv> {
     const app = secureRoutes()
-    app.post('/passkey/browser/register/start', (c) => browserStart(c, deps, 'register'))
+    app.post('/passkey/browser/register/start', c => stepUp(c, deps.store.mfa) ?? browserStart(c, deps, 'register'))
     app.post('/passkey/register/options', async (c) => {
         if (!PasskeyOptionsRequestSchema.safeParse(await c.req.json().catch(() => null)).success) return c.json({ error: 'Native client required' }, 400)
-        try { return c.json(await optionsFor(deps, 'register', 'native', c.get('namespace'))) }
+        const denied = stepUp(c, deps.store.mfa)
+        if (denied) return denied
+        try { return c.json(await optionsFor(deps, 'register', 'native', c.get('namespace'), undefined, c.get('deviceId'))) }
         catch (error) { return c.json({ error: message(error) }, 400) }
     })
     app.post('/passkey/register/verify', async (c) => {
@@ -408,6 +422,8 @@ export function createPasskeyManagementRoutes(deps: PasskeyRouteDeps): Hono<WebA
         return c.json(body)
     })
     app.delete('/passkeys/:id', (c) => {
+        const denied = stepUp(c, deps.store.mfa)
+        if (denied) return denied
         if (!deps.store.passkeys.remove(c.req.param('id'), c.get('namespace'))) return c.json({ error: 'Passkey not found' }, 404)
         return c.json({ ok: true })
     })

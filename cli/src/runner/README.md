@@ -13,7 +13,7 @@ Source paths below are relative to `cli/` unless prefixed with another package.
 Command: `hapi runner start`
 
 Control Flow:
-1. `src/commands/runner.ts` handles `runner start`, stopping any existing runner first so new flags/environment take effect
+1. `src/commands/runner.ts` checks the saved authorization with the Hub before replacing a Runner
 2. Spawns detached `runner start-sync`, forwarding configured workspace roots
 3. New process calls `startRunner()` from `src/runner/run.ts`
 4. `startRunner()` performs startup:
@@ -273,7 +273,10 @@ Graceful runner shutdown.
   - `stop-session` - stop session by ID
   - `stop-runner` - request shutdown
 
-Application payloads are plain JSON authenticated with `CLI_API_TOKEN`.
+Application payloads are plain JSON. With MFA, `hapi auth login` exchanges
+the account key and phone code for a revocable Runner credential bound to the
+machine ID. Child sessions read it from the same profile. Accounts without
+MFA continue to use the account key.
 Transport protection depends on the hub URL: use HTTPS for remote access;
 the built-in network relay protects traffic with WireGuard + TLS.
 
@@ -317,7 +320,7 @@ the built-in network relay protects traffic with WireGuard + TLS.
 # Machine Sync Architecture - Separated Metadata & Runner State
 
 > Direct-connect note: the "hub" is `hapi-hub`, payloads are plain JSON (no base64/encryption),
-> and authentication uses `CLI_API_TOKEN` (REST `Authorization: Bearer ...` + Socket.IO `handshake.auth.token`).
+> and REST `Authorization: Bearer ...` and Socket.IO `handshake.auth.token` use the same CLI credential.
 
 ## Data Structure (Similar to Session's metadata + agentState)
 
@@ -397,7 +400,7 @@ the runner supplies live runner state, heartbeats, and machine-scoped RPCs.
 ```javascript
 io(`${botUrl}/cli`, {
   auth: {
-    token: "CLI_API_TOKEN",
+    token: "<CLI credential>",
     clientType: "machine-scoped",
     machineId: "machine-uuid-123"
   },
@@ -519,7 +522,7 @@ socket.emit('update', {
 
 ### Request: `GET /cli/machines/machine-uuid-123`
 ```http
-Authorization: Bearer <CLI_API_TOKEN>
+Authorization: Bearer <CLI credential>
 ```
 
 ### Response:
@@ -550,7 +553,7 @@ Authorization: Bearer <CLI_API_TOKEN>
    - `runnerStateVersion`: For runner state updates
    - Allows concurrent updates without conflicts
 
-3. **Security**: Plain JSON at the application layer; remote transport uses HTTPS or the encrypted network relay. CLI auth is `CLI_API_TOKEN`
+3. **Security**: Plain JSON at the application layer; remote transport uses HTTPS or the encrypted network relay. CLI auth uses the saved Runner credential for MFA accounts.
 
 4. **Update Events**: Server broadcasts use same pattern as sessions:
    - `t: 'update-machine'` with optional metadata and/or runnerState fields

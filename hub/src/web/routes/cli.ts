@@ -19,7 +19,8 @@ import { cliMetadataWaitingValid } from '../../sync/waitingMetadataPolicy'
 import { mapExternalRefRouteError } from '../../sync/externalRefErrors'
 import { requestNamespace } from '../../utils/requestNamespace'
 import type { AccountStore } from '../../store/accountStore'
-import { resolveAccessToken } from '../../utils/accessToken'
+import { authenticateCli, matchesRunner } from '../../socket/deviceAuth'
+import type { MfaStore } from '../../store/mfaStore'
 import { acceptsGzip } from '../sseCompression'
 import type { Machine, Session, SyncEngine } from '../../sync/syncEngine'
 import { SessionIdentityConflictError, SessionNotAdoptableError } from '../../store/sessions'
@@ -34,6 +35,7 @@ const getMessagesQuerySchema = z.object({
 type CliEnv = {
     Variables: {
         namespace: string
+        runnerMachineId?: string
     }
 }
 
@@ -77,7 +79,7 @@ function clearErrorStatus(code: string): 403 | 404 | 409 | 500 {
 }
 
 type CliRouteConfiguration = {
-    cliApiToken: string
+    cliApiToken: ReturnType<typeof getConfiguration>['cliApiToken']
     dataDir: string
     githubPrAwareness: boolean
     sources: { githubPrAwareness: ConfigSource }
@@ -86,7 +88,8 @@ type CliRouteConfiguration = {
 export function createCliRoutes(
     getSyncEngine: () => SyncEngine | null,
     readConfiguration: () => CliRouteConfiguration = getConfiguration,
-    accounts?: AccountStore
+    accounts?: AccountStore,
+    mfa?: MfaStore
 ): Hono<CliEnv> {
     const app = new Hono<CliEnv>()
 
@@ -105,11 +108,12 @@ export function createCliRoutes(
 
         const token = parsed.data.replace(/^Bearer\s+/i, '')
         const configuration = readConfiguration()
-        const parsedToken = resolveAccessToken(token, configuration.cliApiToken, accounts)
-        if (!parsedToken) {
-            return c.json({ error: 'Invalid token' }, 401)
+        const parsedToken = authenticateCli(token, configuration.cliApiToken, accounts, mfa)
+        if ('error' in parsedToken) {
+            return c.json({ error: parsedToken.error }, parsedToken.error === 'mfa_required' ? 403 : 401)
         }
 
+        c.set('runnerMachineId', parsedToken.runner?.machineId)
         c.set('namespace', parsedToken.namespace)
         return await requestNamespace.run(parsedToken.namespace, next)
     })
@@ -142,6 +146,17 @@ export function createCliRoutes(
 
         const namespace = c.get('namespace')
         const machineInput = parsed.data.machine
+        const bound = c.get('runnerMachineId')
+        if (bound) {
+            if ((machineInput && machineInput.id !== bound) || !matchesRunner(parsed.data.metadata, bound)) {
+                return c.json({ error: 'Machine access denied' }, 403)
+            }
+            // Adoption rewrites a preallocated stub. Check the stored owner before any mutation.
+            if (parsed.data.adopt && parsed.data.id) {
+                const stub = engine.getSessionByNamespace(parsed.data.id, namespace)
+                if (!matchesRunner(stub?.metadata, bound)) return c.json({ error: 'Session access denied' }, 403)
+            }
+        }
         if (machineInput) {
             const existingMachine = engine.getMachine(machineInput.id)
             if (existingMachine && existingMachine.namespace !== namespace) {
@@ -196,6 +211,8 @@ export function createCliRoutes(
                     parsed.data.modelReasoningEffort,
                     parsed.data.id
                 )
+            // getOrCreate may have returned an existing session selected by tag.
+            if (!matchesRunner(session.metadata, bound)) return c.json({ error: 'Session access denied' }, 403)
             const dataDir = readConfiguration().dataDir
             const sessionSummaryContract = await readSessionSummaryContractEnabled(dataDir)
             // Owner-only hub setting — never enable auto-bridge for tenant namespaces.
@@ -222,7 +239,10 @@ export function createCliRoutes(
         }
 
         const namespace = c.get('namespace')
-        const machineId = c.req.query('machineId') || undefined
+        const bound = c.get('runnerMachineId')
+        const requested = c.req.query('machineId') || undefined
+        if (bound && requested && bound !== requested) return c.json({ error: 'Machine access denied' }, 403)
+        const machineId = bound ?? requested
         const sessions = engine.listLocalResumableSessions(namespace, { machineId })
         return c.json({ sessions })
     })
@@ -241,12 +261,31 @@ export function createCliRoutes(
         }
 
         const namespace = c.get('namespace')
-        const machineId = c.req.query('machineId') || undefined
+        const bound = c.get('runnerMachineId')
+        const requested = c.req.query('machineId') || undefined
+        if (bound && requested && bound !== requested) return c.json({ error: 'Machine access denied' }, 403)
+        const machineId = bound ?? requested
         const result = engine.resolveLocalResumeTargetByAgentSessionId(agentSessionId, namespace, { machineId })
         if (result.type === 'error') {
             return c.json({ error: result.message, code: result.code }, 409)
         }
+        if (bound && result.target && result.target.machineId !== bound) {
+            return c.json({ target: null, historical: false })
+        }
         return c.json({ target: result.target, historical: result.historical })
+    })
+
+    // Apply the same check to all per-session routes, including POST callbacks and redirects.
+    app.use('/sessions/:id/*', async (c, next) => {
+        const bound = c.get('runnerMachineId')
+        if (bound) {
+            const engine = getSyncEngine()
+            if (!engine) return c.json({ error: 'Not ready' }, 503)
+            const access = resolveSessionForNamespace(engine, c.req.param('id'), c.get('namespace'))
+            if (!access.ok) return c.json({ error: access.error }, access.status)
+            if (!matchesRunner(access.session.metadata, bound)) return c.json({ error: 'Session access denied' }, 403)
+        }
+        return next()
     })
 
     app.get('/sessions/:id/resume-target', (c) => {
@@ -267,7 +306,7 @@ export function createCliRoutes(
         return c.json({ target: result.target })
     })
 
-app.post('/sessions/:id/prepare-local-resume', async (c) => {
+    app.post('/sessions/:id/prepare-local-resume', async (c) => {
         const engine = getSyncEngine()
         if (!engine) {
             return c.json({ error: 'Not ready' }, 503)
@@ -638,6 +677,8 @@ app.post('/sessions/:id/prepare-local-resume', async (c) => {
         }
 
         const namespace = c.get('namespace')
+        const bound = c.get('runnerMachineId')
+        if (bound && parsed.data.id !== bound) return c.json({ error: 'Machine access denied' }, 403)
         const existing = engine.getMachine(parsed.data.id)
         if (existing && existing.namespace !== namespace) {
             return c.json({ error: 'Machine access denied' }, 403)
@@ -653,6 +694,8 @@ app.post('/sessions/:id/prepare-local-resume', async (c) => {
         }
         const machineId = c.req.param('id')
         const namespace = c.get('namespace')
+        const bound = c.get('runnerMachineId')
+        if (bound && machineId !== bound) return c.json({ error: 'Machine access denied' }, 403)
         const resolved = resolveMachineForNamespace(engine, machineId, namespace)
         if (!resolved.ok) {
             return c.json({ error: resolved.error }, resolved.status)

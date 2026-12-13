@@ -1,3 +1,5 @@
+import { getMfaPrompt, type MfaPrompt } from '@/api/security'
+import { forgetDevice, refreshDevice } from '@/lib/trustedDevice'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { activateAccount } from '@/lib/accountStorage'
 import { AuthProxyRedirectError } from '@/api/authProxy'
@@ -8,6 +10,7 @@ import { isAuthRejectionStatus, TELEGRAM_AUTH_DISABLED_MESSAGE, type AuthConnect
 const AUTH_REQUEST_TIMEOUT_MS = 15_000
 
 export type AuthSource =
+    | { type: 'device'; deviceId: string; initial?: AuthResponse }
     | { type: 'telegram'; initData: string }
     | { type: 'accessToken'; token: string }
     | { type: 'passkey'; session: string }
@@ -33,7 +36,7 @@ function decodeJwtExpMs(token: string): number | null {
 }
 
 function getAuthPayload(
-    source: AuthSource
+    source: Exclude<AuthSource, { type: 'device' }>
 ): { initData: string } | { accessToken: string } | { passkeySession: string } {
     if (source.type === 'telegram') {
         return { initData: source.initData }
@@ -73,6 +76,9 @@ const ACCESS_TOKEN_PREFIX = 'hapi_access_token::'
 
 function rememberAccessToken(baseUrl: string, accessToken: string): void {
     try {
+        if (localStorage.getItem(`${ACCESS_TOKEN_PREFIX}${baseUrl}`) === accessToken) return
+        forgetDevice(baseUrl)
+        localStorage.removeItem(`hapi_passkey_session::${baseUrl}`)
         localStorage.setItem(`${ACCESS_TOKEN_PREFIX}${baseUrl}`, accessToken)
     } catch {
         // Ignore storage errors (private mode, full quota, etc.)
@@ -86,6 +92,7 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
     isLoading: boolean
     error: string | null
     needsBinding: boolean
+    mfaPrompt: MfaPrompt | null
     connectionError: AuthConnectionFailure | null
     retryConnection: () => void
     cancelRecovery: () => void
@@ -102,6 +109,7 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
     const connectionError = connectionFailure?.source === authSource && connectionFailure.baseUrl === baseUrl ? connectionFailure.failure : null
     const [isLoading, setIsLoading] = useState<boolean>(false)
     const [error, setError] = useState<string | null>(null)
+    const [mfaPrompt, setMfaPrompt] = useState<MfaPrompt | null>(null)
     const [needsBinding, setNeedsBinding] = useState<boolean>(false)
     const [transientRetryTick, setTransientRetryTick] = useState<number>(0)
     const refreshPromiseRef = useRef<Promise<string | null> | null>(null)
@@ -157,6 +165,8 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
             return await refreshPromiseRef.current
         }
 
+        if (lastErrorKindRef.current === 'rejected') return null
+
         const run = async () => {
             lastRefreshAttemptRef.current = now
             const controller = new AbortController()
@@ -165,7 +175,9 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
             const timeout = setTimeout(() => { timedOut = true; controller.abort() }, AUTH_REQUEST_TIMEOUT_MS)
             try {
                 const client = new ApiClient('', { baseUrl })
-                const auth = await client.authenticate(getAuthPayload(currentSource), { signal: controller.signal })
+                const auth = currentSource.type === 'device'
+                    ? await refreshDevice(client, baseUrl, currentSource.deviceId, controller.signal)
+                    : await client.authenticate(getAuthPayload(currentSource), { signal: controller.signal })
                 if (controller.signal.aborted) throw controller.signal.reason
                 if (authEpochRef.current !== epoch) {
                     return null
@@ -173,6 +185,7 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
                 transientFailureCountRef.current = 0
                 nextTransientRetryAtRef.current = 0
                 lastErrorKindRef.current = null
+                if (!hadToken && currentSource.type === 'accessToken') rememberAccessToken(baseUrl, currentSource.token)
                 if (!activateAccount(auth.token, baseUrl)) return null
                 tokenRef.current = auth.token
                 setSession({ token: auth.token, user: auth.user, authSource: currentSource, baseUrl })
@@ -207,7 +220,14 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
                     tokenRef.current = null
                     setSession(null)
                     setNeedsBinding(false)
-                    if (hadToken) {
+                    if (currentSource.type === 'device' && error instanceof ApiError && error.code === 'device_revoked') {
+                        forgetDevice(baseUrl, currentSource.deviceId)
+                    }
+                    const prompt = getMfaPrompt(error)
+                    if (prompt) {
+                        setMfaPrompt(prompt)
+                        setError(null)
+                    } else if (hadToken) {
                         const msg = currentSource.type === 'telegram'
                             ? 'Session expired. Reopen the Mini App from Telegram.'
                             : 'Session expired. Please login again.'
@@ -295,7 +315,7 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
             // already does this for browser/CLI logins via useAuthSource.
             rememberAccessToken(baseUrl, accessToken)
         } catch (error) {
-            if (authEpochRef.current === epoch) {
+            if (authEpochRef.current === epoch && !getMfaPrompt(error)) {
                 setError(error instanceof Error ? error.message : 'Binding failed')
             }
             throw error
@@ -341,8 +361,15 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
         setError(null)
         setConnectionFailure(null)
         setNeedsBinding(false)
+        setMfaPrompt(null)
 
-        if (!authSource) {
+        if (authSource?.type === 'device' && authSource.initial) {
+            const auth = authSource.initial
+            if (!activateAccount(auth.token, baseUrl)) return
+            tokenRef.current = auth.token
+            setSession({ token: auth.token, user: auth.user, authSource, baseUrl })
+        }
+        if (!authSource || authSource.type === 'device' && authSource.initial) {
             setIsLoading(false)
             return () => {
                 authEpochRef.current += 1
@@ -390,7 +417,13 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
             if (!expMs) {
                 return
             }
-            delayMs = Math.max(0, expMs - 60_000 - Date.now())
+            const remaining = expMs - Date.now()
+            // A device JWT can be capped by its 30-day trust deadline. In
+            // the final minute a refresh cannot extend it. Wait for expiry
+            // instead of requesting the same token in a zero-delay loop.
+            delayMs = authSource.type === 'device' && remaining <= 60_000
+                ? Math.max(1_000, remaining + 1_000)
+                : Math.max(0, remaining - 60_000)
         }
 
         const timeout = setTimeout(() => {
@@ -467,7 +500,9 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
             void refreshAuth({ force: true })
             return
         }
-        if (now - lastRefreshAttemptRef.current >= 15_000) {
+        // A rejected EventSource reconnect can be a remote revocation even if
+        // this browser obtained a fresh JWT only a few seconds ago.
+        if (authSourceRef.current.type === 'device' || now - lastRefreshAttemptRef.current >= 15_000) {
             void refreshAuth({ force: true })
         }
     }, [refreshAuth])
@@ -487,5 +522,5 @@ export function useAuth(authSource: AuthSource | null, baseUrl: string): {
         authAbortRef.current = null
         refreshPromiseRef.current = null
     }, [])
-    return { token, user, api, isLoading, error, needsBinding, connectionError, retryConnection, cancelRecovery, bind, handleSseClosed }
+    return { token, user, api, isLoading, error, needsBinding, mfaPrompt, connectionError, retryConnection, cancelRecovery, bind, handleSseClosed }
 }

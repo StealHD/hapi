@@ -72,7 +72,7 @@ describe('initializeToken extra headers', () => {
         })
     })
 
-    it('keeps environment extra headers instead of loading settings', async () => {
+    it('keeps environment extra headers when loading device settings', async () => {
         process.env.HAPI_EXTRA_HEADERS_JSON = '{"X-Source":"environment"}'
         configuration._setExtraHeaders({ 'X-Source': 'environment' })
         readSettingsMock.mockResolvedValue({
@@ -82,7 +82,7 @@ describe('initializeToken extra headers', () => {
         await initializeToken()
 
         expect(configuration.extraHeaders).toEqual({ 'X-Source': 'environment' })
-        expect(readSettingsMock).not.toHaveBeenCalled()
+        expect(readSettingsMock).toHaveBeenCalledOnce() // Runner credentials still come from this profile.
     })
 
     it.each(['{}', '{not-json'])(
@@ -97,7 +97,7 @@ describe('initializeToken extra headers', () => {
             await initializeToken()
 
             expect(configuration.extraHeaders).toEqual({})
-            expect(readSettingsMock).not.toHaveBeenCalled()
+            expect(readSettingsMock).toHaveBeenCalledOnce() // Runner credentials still come from this profile.
         }
     )
 

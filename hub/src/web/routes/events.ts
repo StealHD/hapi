@@ -1,4 +1,6 @@
 import { Hono } from 'hono'
+import type { MfaStore } from '../../store/mfaStore'
+import { watchDeviceExpiry } from '../../socket/deviceAuth'
 import { streamSSE } from 'hono/streaming'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -36,7 +38,8 @@ const visibilitySchema = z.object({
 export function createEventsRoutes(
     getSseManager: () => SSEManager | null,
     getSyncEngine: () => SyncEngine | null,
-    getVisibilityTracker: () => VisibilityTracker | null
+    getVisibilityTracker: () => VisibilityTracker | null,
+    mfa?: MfaStore
 ): Hono<WebAppEnv> {
     const app = new Hono<WebAppEnv>()
 
@@ -88,7 +91,9 @@ export function createEventsRoutes(
             // Reconnects supply the last SSE id they saw; when the manager
             // still has everything after it, the missed events are replayed
             // here and the client skips its REST resync (`resume: 'ok'`).
+            const deviceId = c.get('deviceId')
             const { resume, replay } = manager.subscribe({
+                deviceId,
                 id: subscriptionId,
                 namespace,
                 all,
@@ -111,7 +116,10 @@ export function createEventsRoutes(
                 }
             })
 
+            const disconnected = deviceId ? mfa?.trackConnection(deviceId) : undefined
+            const stopExpiry = watchDeviceExpiry(mfa, deviceId, () => stream.abort())
             try {
+                if (stream.aborted) return
                 // Verdict first, replay second, live traffic third: the client
                 // decides whether to resync from the verdict, so it must never
                 // see replayed or live events before it.
@@ -138,6 +146,8 @@ export function createEventsRoutes(
                     stream.onAbort(done)
                 })
             } finally {
+                disconnected?.()
+                stopExpiry()
                 manager.unsubscribe(subscriptionId)
             }
         })

@@ -163,6 +163,25 @@ export type AuthResponse = {
     }
 }
 
+export type TrustedDevice = {
+    id: string
+    name: string
+    kind: 'web' | 'runner'
+    createdAt: number
+    lastSeenAt: number
+    online?: boolean
+    expiresAt: number | null
+    current: boolean
+}
+export type SecurityOverview = {
+    enabled: boolean
+    remainingCodes: number
+    devices: TrustedDevice[]
+    events: Array<{ action: string; at: number; ip: string; result: string }>
+}
+export type MfaSession = AuthResponse & { deviceId: string; expiresAt: number }
+export type MfaChallenge = { error: 'mfa_required'; challengeId: string }
+
 export type SessionsResponse = {
     sessions: SessionSummary[]
     serverTime?: number
@@ -1109,7 +1128,8 @@ export type UsageQuotasResponse = z.infer<typeof UsageQuotasResponseSchema>
 
 export const AuthRequestSchema = z.union([
     z.object({ initData: z.string() }),
-    z.object({ accessToken: z.string() }),
+    z.object({ accessToken: z.string(), client: z.literal('runner').optional(), machineId: z.string().min(1).max(256).optional() }),
+    z.object({ runnerToken: z.string().min(1).max(128) }),
     // Refresh credential returned by POST /api/passkey/login/verify.
     z.object({ passkeySession: z.string() })
 ])

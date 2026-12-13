@@ -35,6 +35,7 @@ import {
 } from '@hapi/protocol/peerParentStamp'
 import { configuration } from '@/configuration'
 import { isPeerToolsDisabled } from '@/modules/common/peerTools'
+import { helperAuthBody } from '@/api/runnerCredentials'
 import { getAuthToken } from '@/api/auth'
 import { buildHubRequestHeaders } from '@/api/hubExtraHeaders'
 import { readSettings } from '@/persistence'
@@ -203,8 +204,9 @@ async function exchangeJwt(
     try {
         const response = await http.post(
             `${apiUrl}/api/auth`,
-            { accessToken },
+            helperAuthBody(apiUrl, accessToken),
             {
+                maxRedirects: 0,
                 headers: buildHubRequestHeaders({ 'Content-Type': 'application/json' }),
                 timeout: 10_000,
                 validateStatus: () => true

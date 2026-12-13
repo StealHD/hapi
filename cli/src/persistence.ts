@@ -11,7 +11,8 @@ import { withSettingsFileLock } from '@hapi/protocol/settingsFileLock'
 import { configuration } from '@/configuration'
 import { isProcessAlive } from '@/utils/process';
 
-interface Settings {
+export interface Settings {
+  runnerAuth?: import('@/api/runnerCredentials').RunnerAuth
   // This ID is used as the actual database ID on the server
   // All machine operations use this ID
   machineId?: string

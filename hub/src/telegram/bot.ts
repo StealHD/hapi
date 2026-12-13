@@ -148,6 +148,12 @@ export class HappyBot implements NotificationChannel {
                 return
             }
 
+            // Telegram authenticates the account, not the particular device pressing the button.
+            // This also covers previously delivered keyboards after a user turns on 2FA.
+            if (this.store.mfa?.required(namespace)) {
+                await ctx.answerCallbackQuery('Open HAPI to review this request after device verification.')
+                return
+            }
             const data = ctx.callbackQuery.data
 
             const callbackContext: CallbackContext = {
@@ -220,7 +226,9 @@ export class HappyBot implements NotificationChannel {
             return
         }
 
-        const text = formatReadyNotification(session, this.getSessionMachine(session))
+        const text = this.store.mfa?.required(session.namespace)
+            ? 'Open HAPI to view a ready session.'
+            : formatReadyNotification(session, this.getSessionMachine(session))
         const url = buildMiniAppDeepLink(this.publicUrl, `session_${session.id}`)
         const keyboard = new InlineKeyboard()
             .webApp('Open Session', url)
@@ -251,8 +259,13 @@ export class HappyBot implements NotificationChannel {
             return
         }
 
-        const text = formatSessionNotification(session, this.getSessionMachine(session))
-        const keyboard = createNotificationKeyboard(session, this.publicUrl)
+        const protectedAccount = this.store.mfa?.required(session.namespace)
+        const text = protectedAccount
+            ? 'Open HAPI to review a permission request.'
+            : formatSessionNotification(session, this.getSessionMachine(session))
+        const keyboard = protectedAccount
+            ? new InlineKeyboard().webApp('Open Session', buildMiniAppDeepLink(this.publicUrl, `session_${session.id}`))
+            : createNotificationKeyboard(session, this.publicUrl)
 
         const chatIds = this.getBoundChatIds(session.namespace)
         if (chatIds.length === 0) {
@@ -284,7 +297,9 @@ export class HappyBot implements NotificationChannel {
         const body = formatModelErrorBody(notification, { agentName, sessionName })
         // Plain text (no parse_mode): sessionName can contain
         // Markdown metacharacters; Telegram drops the whole message on parse errors.
-        const text = `\u{1F6A8} Model error - ${title}\n\n${body}`
+        const text = this.store.mfa?.required(session.namespace)
+            ? 'Open HAPI to view a model error.'
+            : `\u{1F6A8} Model error - ${title}\n\n${body}`
         const url = buildMiniAppDeepLink(this.publicUrl, `session_${session.id}`)
         const keyboard = new InlineKeyboard().webApp('Open Session', url)
 

@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { configuration } from '@/configuration'
 import { buildHubRequestHeaders } from '@/api/hubExtraHeaders'
+import { savedRunnerAuth } from '@/api/runnerCredentials'
 import { readSettings } from '@/persistence'
 import { isBunCompiled, projectPath } from '@/projectPath'
 import { cursorHapiMcpServerId } from '@/cursor/utils/cursorMcpOverlay'
@@ -72,10 +73,12 @@ async function hubJwt(): Promise<string | null> {
     if (!token) {
         return null
     }
+    const device = savedRunnerAuth(settings, token, configuration.apiUrl)
     const res = await fetch(`${configuration.apiUrl}/api/auth`, {
         method: 'POST',
         headers: buildHubRequestHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ accessToken: token }),
+        redirect: 'error',
+        body: JSON.stringify(device ? { runnerToken: device.runnerToken } : { accessToken: token }),
     })
     if (!res.ok) {
         return null

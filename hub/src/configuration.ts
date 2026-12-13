@@ -31,6 +31,7 @@
  * - DB_PATH: SQLite database path (default: {HAPI_HOME}/hapi.db)
  */
 
+import type { OwnerToken } from './utils/accessToken'
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -84,7 +85,7 @@ class Configuration {
     public readonly serverChanBackgroundOnly: boolean
 
     /** CLI auth token (shared secret) */
-    public cliApiToken: string
+    public cliApiToken: OwnerToken
 
     /** Source of CLI API token */
     public cliApiTokenSource: 'env' | 'file' | 'generated' | ''
@@ -227,7 +228,7 @@ class Configuration {
     }
 
     /** Set CLI API token (called during async initialization) */
-    _setCliApiToken(token: string, source: 'env' | 'file' | 'generated', isNew: boolean): void {
+    _setCliApiToken(token: OwnerToken, source: 'env' | 'file' | 'generated', isNew: boolean): void {
         this.cliApiToken = token
         this.cliApiTokenSource = source
         this.cliApiTokenIsNew = isNew

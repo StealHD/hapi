@@ -20,12 +20,21 @@ export function createAuthRoutes(jwtSecret: Uint8Array, store: Store): Hono<WebA
             return c.json({ error: 'Invalid body' }, 400)
         }
 
+        c.header('Cache-Control', 'no-store')
+        if ('runnerToken' in parsed.data) {
+            const device = store.mfa.runner(parsed.data.runnerToken)
+            if (!device) return c.json({ error: 'device_revoked' }, 401)
+            const token = await signWebJwt(jwtSecret, device.userId, device.namespace, device.authVersion,
+                { deviceId: device.deviceId, runner: true })
+            return c.json({ token, user: { id: device.userId } })
+        }
         let userId: number
         let username: string | undefined
         let firstName: string | undefined
         let lastName: string | undefined
         let namespace: string
         let authVersion: number | undefined
+        let passkeyId: string | undefined
 
         // Access Token authentication (CLI_API_TOKEN)
         if ('accessToken' in parsed.data) {
@@ -57,6 +66,7 @@ export function createAuthRoutes(jwtSecret: Uint8Array, store: Store): Hono<WebA
             userId = await getOrCreateOwnerId()
             firstName = 'Web User'
             namespace = credential.namespace
+            passkeyId = credential.id
         } else {
             const configuration = getConfiguration()
             if (!configuration.telegramEnabled || !configuration.telegramBotToken) {
@@ -82,7 +92,13 @@ export function createAuthRoutes(jwtSecret: Uint8Array, store: Store): Hono<WebA
             namespace = storedUser.namespace
         }
 
-        const token = await signWebJwt(jwtSecret, userId, namespace, authVersion)
+        if (store.mfa.required(namespace)) {
+            const runner = 'accessToken' in parsed.data && parsed.data.client === 'runner'
+            const machineId = runner && 'machineId' in parsed.data ? parsed.data.machineId : undefined
+            if (runner && !machineId) return c.json({ error: 'machineId required' }, 400)
+            return c.json(store.mfa.login({ namespace, userId, authVersion, firstName, machineId, passkeyId }), 403)
+        }
+        const token = await signWebJwt(jwtSecret, userId, namespace, authVersion, { generation: store.mfa.generation(namespace) })
 
         c.header('Cache-Control', 'no-store')
         return c.json({

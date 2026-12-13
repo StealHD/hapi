@@ -1,5 +1,6 @@
 export const settingsCategories = [
     { id: 'general', path: '/settings/general', titleKey: 'settings.general.title' },
+    { id: 'security', path: '/settings/security', titleKey: 'mfa.title' },
     { id: 'display', path: '/settings/display', titleKey: 'settings.display.title' },
     { id: 'chat', path: '/settings/chat', titleKey: 'settings.chat.title' },
     { id: 'shortcuts', path: '/settings/shortcuts', titleKey: 'settings.shortcuts.title' },

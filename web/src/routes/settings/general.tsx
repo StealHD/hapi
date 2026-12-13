@@ -30,7 +30,7 @@ const locales: ReadonlyArray<{ value: Locale; label: string }> = [
 
 export default function SettingsGeneralPage() {
     const { t, locale, setLocale } = useTranslation()
-    const { api, baseUrl, token, signOut } = useAppContext()
+    const { api, baseUrl, token, signOut, trustedDevice } = useAppContext()
     const queryClient = useQueryClient()
     const isOwner = getNamespaceFromToken(token) === 'default'
     const { features, isLoading: featuresLoading } = useFeatures(api)
@@ -221,7 +221,9 @@ export default function SettingsGeneralPage() {
                     </SettingsSection>
                     <SettingsSection title={t('settings.companion.title')}>
                         <div className="px-3 py-3">
-                            <CompanionPairing baseUrl={baseUrl} />
+                            {trustedDevice
+                                ? <p className="text-sm text-[var(--app-hint)]">{t('mfa.native')}</p>
+                                : <CompanionPairing baseUrl={baseUrl} />}
                         </div>
                     </SettingsSection>
                 </>

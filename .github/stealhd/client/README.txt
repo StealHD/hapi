@@ -1,6 +1,10 @@
 HAPI Senmora 客户端
 支持 Apple Silicon Mac、Linux x86-64 和 Windows x64。需要本机 Codex 和管理员单独提供的 HTTPS Hub 地址及个人 Key。请勿把 Key 发进聊天或填写在命令中。请勿关闭操作系统的安全保护。
 
+手机验证
+已开启两步验证的账号请使用 Hub 网页或主屏幕 PWA。新成员收到一次性激活码后，先在登录页点「绑定或恢复手机验证器」，输入个人 Key 和激活码，再用手机验证器扫码或手动添加，保存好恢复码。现有账号请先升级所有电脑客户端，再开启两步验证。
+每台电脑首次执行 auth login 时按提示输入手机上新的六位验证码。已用的验证码不能重复提交，请等下一组。重启、断网重连无需再次输码。网页信任 30 天，电脑 Runner 长期授权，可在「设置 → 账号安全」单独撤销。换绑验证器后，所有电脑都要重新授权。请不要通过聊天发送验证码、激活码、绑定二维码、恢复码或本机配置文件。
+
 首次安装
 从 https://github.com/StealHD/hapi/releases/latest 下载对应 ZIP 和 SHA256SUMS。核对 ZIP 的 SHA-256，完整解压，在解压目录中打开终端。可把 PROMPT.txt 发给本机 Codex 协助操作。将下面的 https://hub.example.org 替换为管理员给出的地址（保留端口），项目路径换成自己允许使用的目录。
 
@@ -28,7 +32,7 @@ Windows 命令提示符（CMD）
   "%HAPI_CMD%" runner start
   "%HAPI_CMD%" runner status
 
-只在自己的交互终端按提示输入 Key。关闭录屏和屏幕共享。每步确认成功再继续。手机打开同一 Hub，用自己的 Key 登录，确认电脑在线且可选择指定项目。多个目录可重复指定 --workspace-root。重启电脑后重新执行启动命令。停止时使用同一启动器执行 runner stop。
+只在自己的交互终端按提示输入 Key。关闭录屏和屏幕共享。每步确认成功再继续。手机打开同一 Hub，按页面提示完成登录，确认电脑在线且可选择指定项目。多个目录可重复指定 --workspace-root。重启电脑后重新执行启动命令。停止时使用同一启动器执行 runner stop。
 
 同步这台设备的正式 Codex 项目
 在本机交互终端执行 projects enable，核对显示的 Hub 和 Codex 数据目录后输入 y。程序探测 CODEX_HOME、CC Switch 配置及系统默认目录，也可用 projects enable --home "绝对路径" 选择。WSL 内的 Codex 请在对应发行版安装 Linux 客户端。

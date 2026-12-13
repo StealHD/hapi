@@ -94,6 +94,11 @@ export async function pauseRunner(home: string, tag: string, hub: string) {
         cliApiTokenHash: hashRunnerCliApiToken(settings.cliApiToken)
     })) throw new Error('Runner identity changed. Check runner status before updating.')
     if (await control(state, tag, false) !== 'connected') throw new Error('Runner is offline. Retry when connected.')
+    // Do not interrupt the live Runner if the persisted login was revoked.
+    const { initializeToken } = await import('@/ui/tokenInit')
+    const { preflightRunner } = await import('@/ui/runnerLogin')
+    await initializeToken()
+    await preflightRunner()
     await stopIdle(state, tag)
     return { argv, codexBin: state.startedWithCodexBin }
 }

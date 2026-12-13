@@ -10,6 +10,7 @@ const {
     getLatestRunnerLogMock,
     runDoctorCommandMock,
     initializeTokenMock,
+    preflightRunnerMock,
     existsSyncMock,
     statSyncMock
 } = vi.hoisted(() => ({
@@ -22,6 +23,7 @@ const {
     getLatestRunnerLogMock: vi.fn(async () => null),
     runDoctorCommandMock: vi.fn(async () => {}),
     initializeTokenMock: vi.fn(async () => {}),
+    preflightRunnerMock: vi.fn(async () => {}),
     existsSyncMock: vi.fn(() => true),
     statSyncMock: vi.fn(() => ({ isDirectory: () => true }))
 }))
@@ -58,6 +60,8 @@ vi.mock('@/ui/doctor', () => ({
     runDoctorCommand: runDoctorCommandMock
 }))
 
+vi.mock('@/ui/runnerLogin', () => ({ preflightRunner: preflightRunnerMock }))
+
 vi.mock('@/ui/tokenInit', () => ({
     initializeToken: initializeTokenMock
 }))
@@ -76,6 +80,15 @@ describe('runnerCommand start', () => {
         vi.clearAllMocks()
         existsSyncMock.mockReturnValue(true)
         statSyncMock.mockReturnValue({ isDirectory: () => true })
+    })
+
+    it.each(['start', 'start-sync'])('refuses %s before replacing a Runner if trust is missing', async command => {
+        preflightRunnerMock.mockRejectedValueOnce(new Error('Run hapi auth login'))
+        await expect(runnerCommand.run(createContext([command]))).rejects.toThrow('hapi auth login')
+        expect(initializeTokenMock).toHaveBeenCalledOnce()
+        expect(stopRunnerMock).not.toHaveBeenCalled()
+        expect(startRunnerMock).not.toHaveBeenCalled()
+        expect(spawnHappyCLIMock).not.toHaveBeenCalled()
     })
 
     it('stops an existing runner before starting a new detached runner', async () => {

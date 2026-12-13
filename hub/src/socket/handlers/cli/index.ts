@@ -1,3 +1,4 @@
+import { matchesRunner } from '../../deviceAuth'
 import type { BackgroundTask, CodexCollaborationMode, PermissionMode } from '@hapi/protocol/types'
 import type { Store, StoredMachine, StoredSession } from '../../../store'
 import type { RpcRegistry } from '../../rpcRegistry'
@@ -110,6 +111,9 @@ export function registerCliHandlers(socket: CliSocketWithData, deps: CliHandlers
         }
         const session = store.sessions.getSessionByNamespace(sessionId, namespace)
         let access: AccessResult<StoredSession>
+        if (session && !matchesRunner(session.metadata, socket.data.runnerMachineId)) {
+            return { ok: false, reason: 'access-denied' }
+        }
         if (session) {
             access = { ok: true, value: session }
             sessionAccessCache.set(sessionId, { access, expiresAt: now + SESSION_ACCESS_CACHE_TTL_MS, epoch: sessionDeletionEpoch() })
@@ -139,6 +143,9 @@ export function registerCliHandlers(socket: CliSocketWithData, deps: CliHandlers
     const resolveMachineAccess = (machineId: string): AccessResult<StoredMachine> => {
         if (!namespace) {
             return { ok: false, reason: 'namespace-missing' }
+        }
+        if (socket.data.runnerMachineId && machineId !== socket.data.runnerMachineId) {
+            return { ok: false, reason: 'access-denied' }
         }
         const machine = store.machines.getMachineByNamespace(machineId, namespace)
         if (machine) {

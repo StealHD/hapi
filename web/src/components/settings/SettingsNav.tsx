@@ -10,7 +10,7 @@ import { settingsCategories, type SettingsCategory } from '@/routes/settings/cat
 import { ChevronRightIcon } from './SettingsPrimitives'
 
 const MOBILE_GROUPS: ReadonlyArray<ReadonlyArray<SettingsCategory['id']>> = [
-    ['general', 'display', 'chat', 'shortcuts', 'voice'],
+    ['general', 'security', 'display', 'chat', 'shortcuts', 'voice'],
     ['machines', 'members', 'storage', 'usage'],
     ['about']
 ]
@@ -19,6 +19,7 @@ const OWNER_ONLY_CATEGORIES = new Set(['storage', 'usage', 'members', 'voice'])
 
 const CATEGORY_PATHS = {
     general: 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0m6 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0m-6 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+    security: 'M12 2 4 5v6c0 5 3 8.5 8 11 5-2.5 8-6 8-11V5L12 2ZM8.5 11.5 11 14l5-5',
     display: 'M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5',
     chat: 'M21 11a9 8 0 0 1-12 7.55L4 21l1.25-4.7A9 8 0 1 1 21 11ZM8 10h8m-8 4h5',
     shortcuts: 'M8 8H5.5A2.5 2.5 0 1 1 8 5.5v13A2.5 2.5 0 1 1 5.5 16h13a2.5 2.5 0 1 1-2.5 2.5v-13A2.5 2.5 0 1 1 18.5 8H8Z',

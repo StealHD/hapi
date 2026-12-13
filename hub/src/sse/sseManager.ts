@@ -12,6 +12,7 @@ export type SSESubscription = {
 }
 
 type SSEConnection = SSESubscription & {
+    deviceId?: string
     send: (event: SyncEvent, eventId?: string, serializedEvent?: string) => void | Promise<void>
     sendHeartbeat: () => void | Promise<void>
     close?: () => void
@@ -67,6 +68,7 @@ export class SSEManager {
     }
 
     subscribe(options: {
+        deviceId?: string
         id: string
         namespace: string
         all?: boolean
@@ -81,6 +83,7 @@ export class SSEManager {
     }): SSESubscription & SSEResumeResult {
         const subscription: SSEConnection = {
             id: options.id,
+            deviceId: options.deviceId,
             namespace: options.namespace,
             all: Boolean(options.all),
             sessionId: options.sessionId ?? null,
@@ -216,9 +219,9 @@ export class SSEManager {
         return seq
     }
 
-    disconnectNamespace(namespace: string): void {
+    disconnectNamespace(namespace: string, deviceId?: string): void {
         for (const connection of this.connections.values()) {
-            if (connection.namespace !== namespace) continue
+            if (connection.namespace !== namespace || (deviceId && deviceId !== connection.deviceId)) continue
             this.unsubscribe(connection.id)
             connection.close?.()
         }

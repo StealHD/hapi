@@ -188,6 +188,22 @@ describe('ApiMachineClient hub entry failover', () => {
         else process.env.HAPI_API_FAILOVER_AFTER = originalFailoverAfterEnv
     })
 
+    it.each(['mfa_required', 'Invalid token', 'Access denied'])('does not retry %s on fallback hosts', reason => {
+        process.env.HAPI_API_FALLBACK_URLS = 'https://fallback.example'
+        process.env.HAPI_API_FAILOVER_AFTER = '1'
+        vi.spyOn(logger, 'warn').mockImplementation(() => {})
+        const created = trackSockets()
+        const client = new ApiMachineClient('hr_device', makeMachine('unauthorized'))
+        try {
+            client.connect()
+            fireConnectError(created[0], reason)
+            expect(created).toHaveLength(1)
+            expect(created[0].socket.close).toHaveBeenCalledOnce()
+        } finally {
+            client.shutdown()
+        }
+    })
+
     it('never rotates when no fallback entries are configured', () => {
         const created = trackSockets()
         const machine = makeMachine('failover-none')

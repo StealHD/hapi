@@ -5,6 +5,7 @@ type AppContextValue = {
     api: ApiClient
     token: string
     baseUrl: string
+    trustedDevice?: boolean
     titleSuggestionAvailable?: boolean
     signOut?: () => void
 }

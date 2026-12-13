@@ -18,6 +18,7 @@ See `src/configuration.ts` for all options.
 ### Required
 
 - `CLI_API_TOKEN` - Owner secret. Create independent member keys in Settings → User management. Auto-generated on first run if not set.
+- `HAPI_OWNER_KEY_HASH_ONLY=1` — For a dedicated Hub with separate client data directories. On startup the Hub replaces the existing owner key in `settings.json` with its SHA-256 digest and the existing passkey fingerprint. Existing clients continue to use the same key. New installations in this mode require a one-time `CLI_API_TOKEN` supplied by the operator. Keep the raw key on the client and remove any bootstrap environment override. The Hub cannot reprint pairing links containing the key. Clean up older configuration backups separately; restoring an older binary and plaintext configuration would restore the old storage behavior.
 
 ### Optional (Telegram)
 
@@ -76,6 +77,7 @@ provider. See the
 - `CORS_ORIGINS` - Comma-separated origins, or `*`.
 - `HAPI_HOME` - Data directory (default: ~/.hapi).
 - `DB_PATH` - SQLite database path (default: HAPI_HOME/hapi.db).
+- `HAPI_MFA_KEY_FILE` - Private 32-byte AES-GCM key file for TOTP seeds. Defaults to `<dbPath>.mfa-key`. Use a dedicated path outside database backups. The Hub creates the file on first setup. Its directory must already exist and be writable by the service. Limit access to the service account (0600 on Unix).
 - `TELEGRAM_NOTIFICATION` - Enable/disable Telegram notifications (default: true).
 - `HAPI_RELAY_API` - Relay API domain (default: relay.hapi.run).
 - `HAPI_RELAY_AUTH` - Explicit relay auth key. By default the hub obtains and persists an individually revocable key from the relay. A persisted key rejected with HTTP 403 is discarded and reissued once; an explicitly configured environment key must be updated manually.
@@ -116,15 +118,48 @@ bun install
 bun run dev:hub
 ```
 
+## Two-step verification and upgrades
+
+1. Back up the current binary, Hub settings, identity and signing files, and a
+   consistent SQLite snapshot before upgrading. Use SQLite's backup facility
+   or stop the service before copying the database and its WAL.
+2. Upgrade the Hub, its Web/PWA and each CLI/runner. The Hub migrates SQLite
+   from v40 to v41. Check health and existing access before enrollment. The
+   current native clients cannot answer TOTP challenges. Use the matching
+   Web/PWA over HTTPS.
+3. In a private terminal on the Hub host, use the service's `HAPI_HOME`,
+   `DB_PATH` and `HAPI_MFA_KEY_FILE` settings and run `hapi hub mfa activation`.
+   This issues a 30-minute, single-use owner activation code against the
+   existing database. Keep it out of logs. Complete [web enrollment](../docs/guide/authentication.md#two-step-verification)
+   and save the recovery codes offline. Activation alone leaves login unchanged.
+4. Enabling or replacing the authenticator disconnects prior devices for this
+   account. Run `hapi auth login` and `hapi runner start` on each runner host.
+   Verify that a new browser needs a phone code, a trusted browser can refresh
+   and each runner reconnects. Existing members enroll separately. New members
+   created while owner verification is on must enroll before first use.
+
+**Restore and rollback.** Back up the MFA key separately under independent
+access controls. Restore the matching key before opening a protected database.
+Startup fails if enrolled seeds cannot be decrypted. Recovery codes cannot
+replace a lost encryption key. Prefer a v41-compatible fix. An older binary
+requires its matching pre-upgrade database and configuration, including
+hash-only support where enabled. Stop the service and preserve the current
+state before switching. A snapshot rollback loses later writes and can undo
+enrollments or revocations. Restrict access until authentication and device
+state have been checked.
+
 ## HTTP API
 
 The following is an overview. See the [client contract](../docs/api/client-contract/index.md)
 for request/response shapes and error semantics, and `src/web/routes/` for all endpoints.
 
-### Authentication (`src/web/routes/auth.ts`, `src/web/routes/bind.ts`)
+### Authentication (`src/web/routes/auth.ts`, `src/web/routes/bind.ts`, `src/web/routes/mfa.ts`)
 
-- `POST /api/auth` - Get JWT token (Telegram initData, `CLI_API_TOKEN[:namespace]`, or a `passkeySession`).
-- `POST /api/passkey/login/verify` - Unauthenticated native WebAuthn sign-in with an app-issued, short-lived, one-time challenge; returns a JWT plus a 30-day `passkeySession`.
+- `POST /api/auth` - Exchange a personal key, Telegram initData or passkey session for a JWT or a verification challenge. A runner token yields a scoped helper JWT. The Hub assigns the namespace and rejects colon suffixes.
+- `POST /api/auth/mfa/{setup,confirm,enable,verify}` and `POST /api/auth/device/{challenge,refresh}` - Enroll, verify or renew trust. See the [device protocol](../docs/api/client-contract/auth.md#device-verification).
+- `GET /api/security` and `POST /api/security/{logout,revoke,recovery-codes,disable}` - Manage the caller's devices, recovery codes and recent security activity.
+- `POST /api/admin/users/:id/activation` - Issue a member activation code after owner verification.
+- `POST /api/passkey/login/verify` - Unauthenticated native WebAuthn sign-in with an app-issued, short-lived, one-time challenge. Returns a TOTP challenge on protected accounts and a JWT plus a 30-day `passkeySession` otherwise.
 - `POST /api/passkey/register/options`, `POST /api/passkey/register/verify`, `GET /api/passkeys`, `DELETE /api/passkeys/:id` - Manage owner passkeys (JWT required). Web and App passkeys share RP ID `auth.hapi.run` and are scoped to this Hub/namespace and the current `CLI_API_TOKEN`; rotating the token revokes them. Browser ceremonies use `/api/passkey/browser/{login,register}/start`, `/complete`, and `/exchange`. Set `HAPI_PUBLIC_URL` to the canonical HTTPS Hub origin. See the [client contract](../docs/api/client-contract/auth.md#passkeys-web).
 - `POST /api/bind` - Bind a Telegram account using initData + the owner’s `CLI_API_TOKEN`.
 
@@ -244,7 +279,9 @@ Native Android/iOS registration uses `POST`/`DELETE /api/devices/register`
 
 See `src/socket/handlers/cli/index.ts` and `src/socket/handlers/terminal.ts` for event handlers.
 
-Namespaces: `/cli` (raw CLI access token) and `/terminal` (client JWT).
+The `/cli` namespace and REST routes require the machine's runner token on
+protected accounts. Other accounts can use the original CLI access token.
+The `/terminal` namespace accepts a client JWT and rejects runner JWTs.
 Ordinary web/native session updates use SSE, not the CLI Socket.IO namespace.
 
 ### Client events (CLI to hub)
@@ -327,6 +364,7 @@ See `src/store/index.ts` for SQLite persistence:
 - Machines with runner state.
 - Todo extraction from messages.
 - Users table for Telegram bindings (includes namespace).
+- Encrypted TOTP seeds, trusted device public keys, hashed runner and recovery credentials, one-time challenges, verification limits and security events.
 - Scratchlist entries/attachments, usage, work graph, and push registrations.
 
 Message content is stored via `src/store/contentCodec.ts`: oversized strings
@@ -357,11 +395,12 @@ Maintenance scripts (run with the hub stopped before swapping files):
 
 ## Security model
 
-Access is controlled by:
-- Telegram initData verification plus bound Telegram users (bound via the owner’s `CLI_API_TOKEN`).
-- Owner token or a member key for CLI and browser access. The hub assigns the namespace.
-
-Transport security depends on HTTPS in front of the hub.
+The Hub scopes credentials by account. After enrollment, new device sign-ins
+require a phone code even with a valid key, Telegram binding or synced passkey.
+Browser trust expires after 30 days. Runner credentials remain valid until
+revoked or invalidated. Protect them as bearer secrets. Their peer helpers can
+send instructions and spawn sessions within the account. An issued web JWT can
+also be used until expiry or revocation. Use HTTPS in front of the Hub.
 
 ## Build for deployment
 

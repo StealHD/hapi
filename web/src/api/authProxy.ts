@@ -17,6 +17,10 @@ export async function fetchThroughAuthProxy(input: string, init?: RequestInit): 
         return first
     }
 
+    // Never replay OTPs or enrollment secrets through a redirect.
+    if (init?.redirect === 'error') {
+        throw new AuthProxyRedirectError(new URL(input, window.location.href).origin)
+    }
     // The hub never redirects, so the 3xx came from something in front of it. A gateway that
     // redirects before forwarding has not passed the request on, so one retry with the caller's
     // init is safe and lets ordinary redirects (http -> https) succeed. Only a failing retry

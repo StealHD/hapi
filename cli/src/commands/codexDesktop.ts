@@ -215,6 +215,7 @@ export async function configureDesktop(action: 'setup' | 'remove', restart: bool
 function settingsIdentity(settings: Awaited<ReturnType<typeof readSettings>>) {
     return {
         token: settings.cliApiToken ?? '',
+        runnerDevice: settings.runnerAuth?.deviceId,
         hub: settings.apiUrl || settings.serverUrl || 'http://localhost:3006',
         headers: JSON.stringify(Object.entries(normalizeExtraHeaders(settings.extraHeaders ?? {}, 'saved HAPI settings', () => {})).sort())
     }
@@ -246,7 +247,7 @@ async function runDesktopSync(home: string): Promise<void> {
         await authAndSetupMachineIfNeeded()
         await syncCodexDesktop(process.env.CODEX_HOME || join(home, '.codex'), abort.signal, async () => {
             const current = settingsIdentity(await readSettings())
-            if (current.token !== initial.token || current.hub !== initial.hub || current.headers !== initial.headers) {
+            if (current.token !== initial.token || current.runnerDevice !== initial.runnerDevice || current.hub !== initial.hub || current.headers !== initial.headers) {
                 throw new Error('Saved HAPI connection changed; restarting desktop sync')
             }
         })

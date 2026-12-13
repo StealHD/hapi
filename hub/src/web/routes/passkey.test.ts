@@ -12,6 +12,7 @@ import { SoftAuthenticator } from '../testHelpers/passkeyAuthenticator'
 import { createConfiguration, getConfiguration, resetConfigurationForTests } from '../../configuration'
 import { createAuthMiddleware, type WebAppEnv } from '../middleware/auth'
 import { Store } from '../../store'
+import { totp } from '../../store/mfaCrypto'
 import { signWebJwt } from '../authTokens'
 import { createAuthRoutes } from './auth'
 import {
@@ -236,6 +237,30 @@ describe('unified passkeys', () => {
         expect((await post(app, '/api/passkey/login/verify', { response: assertion })).status).toBe(401)
         expect((await app.request('/api/passkeys', { headers: { authorization: `Bearer ${body.passkeySession}` } })).status).toBe(401)
     })
+    it('requires phone verification for native assertions, browser exchange and existing passkey refresh', async () => {
+        const store = newStore()
+        const { app } = createApp(store)
+        const authenticator = new SoftAuthenticator(PASSKEY_RP_ID, PASSKEY_ORIGIN)
+        await registerNative(app, authenticator)
+        const previous = await (await nativeLogin(app, authenticator)).res.json() as Session
+        const identity = { userId: 1, namespace: 'default' }
+        const setup = store.mfa.setup(identity, store.mfa.activation('default').activationCode, 'local')
+        const bits = [...setup.secret].map(c => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('')
+        const seed = Buffer.from(bits.match(/.{8}/g)!.map(byte => parseInt(byte, 2)))
+        const confirm = store.mfa.confirm(setup.setupId, totp(seed, Math.floor(Date.now() / 30000)), 'local')
+        store.mfa.enable(confirm.confirmationId, { deviceName: 'Web', publicKey: 'test-only' }, 'local')
+        const { request } = await browserStart(app, 'login')
+        const redirect = await complete(app, request.options.challenge, authenticator.get(request.options))
+        for (const result of [
+            await exchange(app, redirect),
+            (await nativeLogin(app, authenticator)).res,
+            await post(app, '/api/auth', { passkeySession: previous.passkeySession })
+        ]) {
+            expect(result.status).toBe(403)
+            expect(await result.json()).toEqual({ error: 'mfa_required', challengeId: expect.any(String) })
+        }
+    })
+
     it('enforces PKCE without consuming a code on an incorrect verifier', async () => {
         const store = newStore()
         const { app } = createApp(store)

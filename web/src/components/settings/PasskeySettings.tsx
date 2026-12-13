@@ -1,3 +1,4 @@
+import { StepUpDialog } from '@/components/MfaFlow'
 import { ApiError } from '@/api/client'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -45,7 +46,8 @@ function PasskeyRow(props: { passkey: PasskeySummary; onDelete: () => void; dele
 
 export function PasskeySettings() {
     const { t } = useTranslation()
-    const { api } = useAppContext()
+    const { api, trustedDevice } = useAppContext()
+    const [action, setAction] = useState<{ id?: string }>()
     const queryClient = useQueryClient()
     const [error, setError] = useState<string | null>(null)
     const supported = isPasskeySupported()
@@ -90,7 +92,8 @@ export function PasskeySettings() {
                             deleting={remove.isPending && remove.variables === passkey.id}
                             onDelete={() => {
                                 if (window.confirm(t('settings.passkeys.removeConfirm'))) {
-                                    remove.mutate(passkey.id)
+                                    if (trustedDevice) setAction({ id: passkey.id })
+                                    else remove.mutate(passkey.id)
                                 }
                             }}
                         />
@@ -99,11 +102,19 @@ export function PasskeySettings() {
             ) : null}
             {error && <div className="text-sm text-red-500">{error}</div>}
             {supported && (
-                <Button type="button" disabled={add.isPending} onClick={() => add.mutate()}>
+                <Button type="button" disabled={add.isPending} onClick={() => trustedDevice ? setAction({}) : add.mutate()}>
                     {add.isPending && <Spinner size="sm" label={null} className="text-[var(--app-button-text)]" />}
                     {t('settings.passkeys.add')}
                 </Button>
             )}
+            {action && <StepUpDialog title={t(action.id ? 'settings.passkeys.remove' : 'settings.passkeys.add')}
+                close={() => setAction(undefined)}
+                verify={async code => {
+                    setError(null)
+                    if (action.id) await api.deletePasskey(action.id, code)
+                    else await registerPasskey(api, defaultPasskeyName(), code)
+                    await queryClient.invalidateQueries({ queryKey: queryKeys.passkeys })
+                }} />}
         </div>
     )
 }

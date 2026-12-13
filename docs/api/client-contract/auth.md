@@ -1,10 +1,15 @@
 ---
-description: "How a native client obtains and refreshes credentials for a HAPI hub, including pairing, JWTs and passkeys."
+description: "How a native client obtains and refreshes credentials for a HAPI hub, including pairing, TOTP, device trust, JWTs and passkeys."
 ---
 
 # Auth & pairing
 
 How a native client obtains and maintains credentials for one hub. A client may be paired with multiple hubs; everything below is **per hub URL**.
+
+The repository's iOS and Android clients currently implement the flow for
+accounts **without** two-step verification. For protected accounts, use the
+matching Web/PWA. A client that receives an MFA challenge must complete it or
+direct the user to the Web/PWA.
 
 ## Credential model
 
@@ -12,17 +17,23 @@ Source of truth: `hub/src/config/cliApiToken.ts`, `hub/src/web/routes/auth.ts`.
 
 | Credential | Lifetime | Where it comes from | What it's for |
 |------------|----------|--------------------|---------------|
-| **Access token** | Long-lived (until the operator rotates `CLI_API_TOKEN`) | Pairing QR / deeplink, or typed in manually | Exchanged for a JWT via `POST /api/auth`; the client's durable secret |
-| **JWT** | 4 hours | Response of `POST /api/auth` | `Authorization: Bearer` on every `/api/*` request |
+| **Access token** | Long-lived (until the operator rotates `CLI_API_TOKEN`) | Pairing QR / deeplink, or typed in manually | First credential at `POST /api/auth` |
+| **JWT** | Up to 4 hours | Completed sign-in or refresh | Bearer credential for authorized routes |
+| **Trusted browser** | 30 days from verification | Client-generated P-256 key and Hub-issued device ID | Sign a one-time renewal challenge |
+| **Runner token** | Until revoked or invalidated | Verified CLI login | Machine-bound `/cli` access and scoped helper JWT exchange |
 | **Passkey session** (web and native) | 30 days, and only while its passkey is valid | Native login verification or browser code exchange | Exchanged for a JWT via `POST /api/auth`; never accepted as a bearer token |
 
-The hub's base token (`CLI_API_TOKEN`) is auto-generated on first run (32 random bytes, base64url, ~43 chars) and persisted in the hub's `settings.json`; an operator-provided env token overrides it. The configured base token never contains a `:` — the hub refuses to start otherwise (`validateCliApiToken`).
+By default the Hub generates `CLI_API_TOKEN` on first run (32 random bytes,
+base64url, ~43 characters) and stores it in `settings.json`. An environment
+override takes precedence. Dedicated hash-only Hubs retain a verifier and
+require an initial operator-supplied token. The configured base token never contains a `:` — the hub refuses to start otherwise (`validateCliApiToken`).
 
 ## Pairing
 
 Source of truth: `hub/src/startHub.ts`, `web/src/components/settings/CompanionPairing.tsx`.
 
-The hub terminal (when started with `--relay`) prints two QR codes; the web app's Settings → Companion pairing screen renders the second one as well:
+When the raw access key is available, the Hub terminal with `--relay` prints
+two QR codes. The web app can render the companion code if it has the key.
 
 | QR | Format | Params |
 |----|--------|--------|
@@ -64,7 +75,7 @@ Content-Type: application/json
 { "accessToken": "<code from pairing>" }
 ```
 
-Success (200):
+Success without two-step verification (200)
 
 ```json
 {
@@ -77,13 +88,90 @@ Failures: `400 {"error": "Invalid body"}`, `401 {"error": "Invalid access token"
 
 `POST /api/bind` (`hub/src/web/routes/bind.ts`) is **Telegram-only** — it binds a Telegram identity to a namespace and requires Telegram `initData`. Native clients never call it.
 
+## Two-step verification and trusted devices {#device-verification}
+
+The Hub enforces verification per account. A successful first credential can
+return **403** with `{error:"mfa_required",challengeId}` instead of a JWT.
+Handle this response from `/api/auth` (including a stored passkey session),
+`/api/bind`, native passkey verification and browser passkey exchange.
+Telegram binding is deferred until verification succeeds. A **403**
+`mfa_enrollment_required` means the user must set up an authenticator first.
+
+### Enrollment and recovery
+
+All paths in the next two tables are JSON POSTs relative to `/api`.
+Use HTTPS. Do not log or persist setup responses, QR secrets, codes or pending
+challenge IDs. An activation code expires after 30 minutes and is consumed at
+setup. The owner uses `hapi hub mfa activation` on the Hub host. A verified
+owner issues a member code with `POST /api/admin/users/:id/activation` and
+`{code}`. New members created while the owner requires verification must enroll.
+
+| Path | Request | Success |
+|------|---------|---------|
+| `/auth/mfa/setup` | `{accessToken,activationCode}` | `{setupId,secret,uri}` for a local authenticator QR or manual entry |
+| `/auth/mfa/confirm` | `{setupId,code}` | `{confirmationId,recoveryCodes}` with ten single-use codes shown once |
+| `/auth/mfa/enable` | `{confirmationId,deviceName,publicKey}` | `{token,user,deviceId,expiresAt}` |
+
+Both setup and confirmation IDs last ten minutes each. Confirm that the user
+saved the recovery codes before enabling. For replacement, `activationCode`
+also accepts a fresh TOTP or one recovery code alongside the original key.
+Enabling revokes prior devices and login challenges for that account.
+
+### Device registration and renewal
+
+Use a non-exportable ECDSA P-256 signing key per Hub and browser profile.
+Encode the public key as DER SubjectPublicKeyInfo in unpadded base64url.
+Persist the private key in IndexedDB and retain the returned device ID. The
+device name is a display label. The ID alone cannot renew a login.
+
+| Path | Request | Success |
+|------|---------|---------|
+| `/auth/mfa/verify` | `{challengeId,code,deviceName,publicKey}` | `{token,user,deviceId,expiresAt}` |
+| `/auth/device/challenge` | `{deviceId}` | `{challengeId}` |
+| `/auth/device/refresh` | `{challengeId,signature}` | Same device session, unchanged `expiresAt` (Unix milliseconds) |
+
+The login challenge lasts five minutes. Send `code` as six digits in a string
+(TOTP, SHA-1, 30 seconds). Each time step can succeed once. For renewal, sign
+the UTF-8 bytes of the one-minute challenge ID with ECDSA/SHA-256. Encode the
+64-byte IEEE P1363 signature as unpadded base64url. Refresh consumes the
+challenge even on signature failure. Expired trust with a valid signature
+returns a new `mfa_required` challenge. Revoked devices must sign in again.
+
+A **403** `invalid_code` requires a fresh code. Stop automatic retries on
+**429** `rate_limited`. Five failed checks trigger a 15-minute verification
+cooldown by account or source IP. On **401** `challenge_expired`, start a fresh exchange.
+
+### Security and runner endpoints
+
+- `GET /api/security` returns `SecurityOverview` for the JWT account. Use
+  `POST /api/security/logout` to revoke the current device. Other security
+  POSTs require a fresh `code` in the body. Use `revoke` with
+  `{code,id}` or `{code,others:true}`, `recovery-codes` to replace all codes,
+  or `disable` to remove verification and disconnect all devices.
+- Protected accounts send a fresh `X-Hapi-TOTP` header when starting passkey
+  registration, removing a passkey or resetting a member key. Missing codes
+  return **403** `mfa_step_up_required`.
+- A new runner sends `{accessToken,client:"runner",machineId}` to `/api/auth`.
+  Complete its challenge at `/api/auth/mfa/verify` with
+  `{challengeId,code,deviceName,machineId}` to receive `{deviceId,runnerToken}`.
+  Use that token for `/cli` REST and Socket.IO. Both enforce the registered
+  machine and reject bare keys on protected accounts. A bare key sent directly
+  to `/cli` yields `mfa_required` without a challenge ID.
+- Exchange `{runnerToken}` at `/api/auth` for a scoped JWT for peer, activity
+  and job helpers. Peer actions may address other machines in the account.
+  Hub administration, web terminals and voice are excluded. To unpair, send
+  `DELETE /api/security/runner` with the runner token as the bearer credential.
+
 ## The JWT
 
 Source of truth: `hub/src/web/routes/auth.ts` (signing), `hub/src/web/middleware/auth.ts` (verification), `hub/src/config/jwtSecret.ts` (key).
 
 - HS256, signed with a hub-local 32-byte secret (`<dataDir>/jwt-secret.json`).
-- Payload: `{ "uid": <number>, "ns": <string> }` plus standard `iat`/`exp`.
-- **Expires 4 hours** after issue.
+- The payload includes `uid`, `ns`, `iat`, `exp` and applicable account version,
+  generation, device ID (`did`) and runner claims.
+- Expires within four hours and no later than the device trust deadline. The
+  Hub checks device validity on authenticated requests. Revocation also closes
+  matching SSE, terminal, runner and voice connections and removes linked pushes.
 
 Treat the token as opaque for auth purposes, but clients may base64url-decode the payload to read `exp` for proactive refresh scheduling (the web client does exactly this — `decodeJwtExpMs` in `web/src/hooks/useAuth.ts`).
 
@@ -91,9 +179,9 @@ Treat the token as opaque for auth purposes, but clients may base64url-decode th
 
 Source of truth: `hub/src/web/middleware/auth.ts`.
 
-- Every `/api/*` request: `Authorization: Bearer <JWT>`.
-- Exceptions: `/api/auth`, `/api/bind`, `/api/passkey/login/verify`, `/api/passkey/browser/login/start`, `/api/passkey/browser/complete` and `/api/passkey/browser/exchange` are unauthenticated; `GET /health` is outside `/api` and unauthenticated.
-- `GET /api/events` (SSE) **additionally** accepts `?token=<JWT>` as a query param, for HTTP stacks whose EventSource cannot set headers. The header wins when both are present. No other endpoint accepts query-param auth.
+- Authenticated API requests use `Authorization: Bearer <JWT>` unless a route specifies the runner credential.
+- The following routes use their own credential checks before JWT issuance. They include `/api/auth`, `/api/auth/mfa/*`, `/api/auth/device/*`, `/api/bind`, `/api/passkey/login/verify`, `/api/passkey/browser/login/start`, `/api/passkey/browser/complete` and `/api/passkey/browser/exchange`. `GET /health` is public.
+- `GET /api/events` (SSE) **additionally** accepts `?token=<JWT>` as a query param, for HTTP stacks whose EventSource cannot set headers. The header wins when both are present. The Gemini and Qwen voice WebSocket upgrades also take a JWT in the query string.
 
 ## Silent re-auth (401 handling)
 
@@ -102,11 +190,12 @@ Native implementations: iOS `HapiClient/Auth/AuthManager.swift` and
 Web reference: `web/src/api/client.ts` (`request()`),
 `web/src/hooks/useAuth.ts` (`refreshAuth`).
 
-The JWT expires every 4 hours, so 401s are routine, not exceptional. The contract:
+JWT expiry is routine. Handle it as follows.
 
-1. On a 401 from an authenticated client API request, re-exchange the **stored access token** via `POST /api/auth`. The auth exchange itself must not enter this loop.
+1. On a 401, trusted clients use [device renewal](#device-verification). Other clients exchange the stored credential via `POST /api/auth`. Handle MFA challenges interactively. Exclude the exchange itself from retries.
 2. If the exchange succeeds, retry the original request **exactly once** with the new JWT.
-3. A 401 from the exchange, or another 401 on the retried request, is terminal: require re-pairing. An exchange rejected with 401 means the stored access token is invalid or revoked.
+3. Require fresh sign-in if the credential is revoked or the retry also gets a 401.
+   If a one-time challenge expired, obtain a fresh challenge first.
 4. A temporary exchange failure (network error or 5xx) fails the call without signing out or deleting paired credentials. Recover when connectivity returns; do not treat every refresh error as token revocation.
 
 Implementation notes:
@@ -158,7 +247,7 @@ permission to receive authentication callbacks.
    its own exact origin. The opener checks origin, popup identity and state,
    then calls `POST /api/passkey/browser/exchange {code, verifier}`. Codes expire
    in 60 seconds and are atomically consumed after PKCE validation. Login
-   returns `{operation:"login", token, user, passkeySession}`; registration
+   without MFA returns `{operation:"login", token, user, passkeySession}`. Registration
    returns `{operation:"register"}`. No long-lived token reaches the static site.
 
 Registration authorization is scoped to the JWT namespace and the current
@@ -166,7 +255,7 @@ Registration authorization is scoped to the JWT namespace and the current
 aborts it. Code exchange re-checks credential existence, namespace and token
 fingerprint; deletion/rotation cannot revive a pending authorization.
 
-The web stores `passkeySession` under `hapi_passkey_session::<baseUrl>` instead of
+Without MFA the web stores `passkeySession` under `hapi_passkey_session::<baseUrl>` instead of
 an access token. Refresh remains `POST /api/auth {passkeySession}`. Sessions last
 30 days while the credential is valid. Deletion revokes them immediately;
 rotating `CLI_API_TOKEN` revokes all passkeys and their refresh sessions.
@@ -209,9 +298,9 @@ Native clients use the same RP/credentials, without a browser redirect:
 1. `POST /api/passkey/register/options {client:"native"}` (JWT required),
    validate RP, connected Hub, operation/channel and user-handle origin, invoke
    the platform API, then `POST /api/passkey/register/verify {response, name}`.
-2. Login is **one system interaction** and needs no Hub address in advance
+2. Passkey selection uses **one system interaction** and needs no Hub address in advance
    (see [native sign-in](#passkeys-native-login)).
-3. Store `{token, passkeySession}` in secure per-Hub storage and use the normal
+3. Without MFA, store `{token, passkeySession}` in secure per-Hub storage and use the normal
    silent re-auth exchange. `401 passkey_session_invalid` is terminal.
 
 Native clients ignore unsupported WebAuthn extensions and enforce user
@@ -305,8 +394,8 @@ Every request executes in the JWT's namespace (`ns` claim, assigned by the hub).
 
 | Endpoint | Check |
 |----------|-------|
-| `GET`/`POST /api/admin/users` and `POST /api/admin/users/:id/{disable,enable,reset-key}` | `hub/src/web/routes/adminUsers.ts` |
-| Passkey management, voice, push, devices | `hub/src/web/server.ts` |
+| `GET`/`POST /api/admin/users` and `POST /api/admin/users/:id/{disable,enable,reset-key,activation}` | `hub/src/web/routes/adminUsers.ts` |
+| Passkey management, voice, push, native push registration | `hub/src/web/server.ts` |
 | `GET /api/usage/summary` | `hub/src/web/routes/usage.ts` |
 | `GET /api/storage/sqlite` | `hub/src/web/routes/storage.ts` |
 | `PUT /api/hub-settings` (write; read is open to all namespaces) | `hub/src/web/routes/hubSettings.ts` |
@@ -322,17 +411,19 @@ namespace suffix. The hub remains authoritative for every owner-only request.
 - Store the **access token** in platform-secure storage: iOS Keychain, Android `EncryptedSharedPreferences` (behind an interface so the mechanism can be swapped). Never plain files, never logs.
 - Key credentials **per hub base URL** (normalized), since a client can pair with several hubs. Web reference: localStorage key `hapi_access_token::<baseUrl>` (`web/src/hooks/useAuth.ts`, `web/src/components/settings/CompanionPairing.tsx`).
 - The JWT is a sensitive bearer credential, but need not be persisted: hold it in memory and re-exchange on cold start. If persisted (to save one round-trip at launch), store it alongside the access token with the same protection.
-- On unpair/sign-out: delete both credentials, and unregister native push (`DELETE /api/devices/register`) first while you still hold a valid JWT.
+- On sign-out, unregister native push (`DELETE /api/devices/register`) and revoke
+  device trust before discarding the local credentials and signing key. If the
+  Hub is unreachable, revoke the device from another trusted browser.
 
 ## 401 error bodies {#401-error-bodies}
 
-All are JSON with an `error` string; none carry a `code` field except Telegram's `not_bound` (which reuses `error` as the discriminator — natives never see it):
+Use the JSON `error` string to distinguish failures.
 
 | Origin | Body | Meaning |
 |--------|------|---------|
 | Middleware, any `/api/*` | `{"error": "Missing authorization token"}` | No bearer header (and no `?token=` on `/api/events`) |
 | Middleware, any `/api/*` | `{"error": "Invalid token"}` | JWT signature/expiry verification failed → run silent re-auth |
-| Middleware, any `/api/*` | `{"error": "Invalid token payload"}` | JWT valid but payload not `{uid, ns}` (foreign/ancient token) |
+| Device renewal or runner exchange | `{"error":"device_revoked"}` | Missing, invalid or revoked device credential. Require sign-in. |
 | `POST /api/auth` | `{"error": "Invalid access token"}` | Access token wrong or rotated → require re-pairing |
 | `POST /api/auth` (Telegram path) | `{"error": "not_bound"}` | Telegram-only; not reachable with `accessToken` auth |
 | `POST /api/auth` (passkey session) | `{"error": "passkey_session_invalid"}` | Passkey deleted, token rotated, or session expired → sign in again |

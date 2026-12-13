@@ -9,6 +9,8 @@ import { addMessage } from './messages'
 import { clearCachedStatements } from './statementCache'
 import { backfillLastUserMessageAt } from './sessionUserActivity'
 import type { StoredMessage } from './types'
+import { MFA_TABLE_SQL, MfaStore } from './mfaStore'
+import { migratePushAuthDevices } from './pushSubscriptions'
 import { PushStore } from './pushStore'
 import { FcmStore } from './fcmStore'
 import { ScratchlistStore } from './scratchlistStore'
@@ -65,7 +67,7 @@ export {
     WorkGraphValidationError
 } from './workGraph'
 
-export const SCHEMA_VERSION: number = 40
+export const SCHEMA_VERSION: number = 41
 const REQUIRED_TABLES = [
     'sessions',
     'machines',
@@ -88,7 +90,13 @@ const REQUIRED_TABLES = [
     'passkey_credentials',
     'session_receipts',
     'hub_accounts',
-    'hub_account_events'
+    'hub_account_events',
+    'mfa_accounts',
+    'mfa_devices',
+    'mfa_challenges',
+    'mfa_recovery',
+    'mfa_limits',
+    'mfa_events'
 ] as const
 
 export class Store {
@@ -99,6 +107,7 @@ export class Store {
     readonly sessions: SessionStore
     readonly machines: MachineStore
     readonly messages: MessageStore
+    readonly mfa: MfaStore
     readonly accounts: AccountStore
     readonly users: UserStore
     readonly passkeys: PasskeyStore
@@ -160,10 +169,12 @@ export class Store {
         this.machines = new MachineStore(this.db)
         this.messages = new MessageStore(this.db)
         this.accounts = new AccountStore(this.db)
+        this.mfa = new MfaStore(this.db, dbPath)
+        this.accounts.onRevoke(namespace => this.mfa.invalidate(namespace))
         this.users = new UserStore(this.db)
         this.passkeys = new PasskeyStore(this.db)
-        this.push = new PushStore(this.db)
-        this.fcm = new FcmStore(this.db)
+        this.push = new PushStore(this.db, this.mfa)
+        this.fcm = new FcmStore(this.db, this.mfa)
         this.sessionReceipts = new SessionReceiptStore(this.db)
         this.scratchlist = new ScratchlistStore(this.db)
         this.sessionJobs = new SessionJobsStore(this.db)
@@ -438,6 +449,10 @@ export class Store {
             37: () => this.migrateFromV37ToV38(),
             38: () => this.migrateFromV38ToV39(),
             39: () => this.db.exec(ACCOUNT_TABLE_SQL),
+            40: () => this.db.transaction(() => {
+                this.db.exec(MFA_TABLE_SQL)
+                migratePushAuthDevices(this.db)
+            })(),
         }
 
         if (currentVersion !== 0 && (currentVersion > SCHEMA_VERSION || !stepMigrations[currentVersion])) {
@@ -600,6 +615,7 @@ export class Store {
 
             CREATE TABLE IF NOT EXISTS push_subscriptions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                auth_device_id TEXT,
                 namespace TEXT NOT NULL,
                 endpoint TEXT NOT NULL,
                 p256dh TEXT NOT NULL,
@@ -611,6 +627,7 @@ export class Store {
 
             CREATE TABLE IF NOT EXISTS fcm_devices (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                auth_device_id TEXT,
                 namespace TEXT NOT NULL,
                 token TEXT NOT NULL,
                 platform TEXT NOT NULL,
@@ -670,6 +687,7 @@ export class Store {
                 ON session_redirects(namespace, new_id);
 
             ${ACCOUNT_TABLE_SQL}
+            ${MFA_TABLE_SQL}
             ${PASSKEY_CREDENTIALS_TABLE_SQL}
 
 

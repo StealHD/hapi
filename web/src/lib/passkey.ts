@@ -26,7 +26,7 @@ function cancelled(): Error {
 
 /** Open synchronously in the click handler, before any network/crypto awaits.
  * The verifier remains in the initiating tab; the bridge never receives it. */
-async function browserCeremony(api: ApiClient, operation: 'login' | 'register', name?: string) {
+async function browserCeremony(api: ApiClient, operation: 'login' | 'register', name?: string, totp?: string) {
     const popup = window.open('about:blank', '_blank', 'popup,width=480,height=700')
     if (!popup) throw new ApiError('Allow popups to use Passkey sign-in', 0, 'passkey_popup_blocked')
     const state = passkeyBase64url(crypto.getRandomValues(new Uint8Array(32)))
@@ -52,7 +52,7 @@ async function browserCeremony(api: ApiClient, operation: 'login' | 'register', 
         // Attach a rejection handler while awaiting start (e.g. user closes early).
         void callback.catch(() => {})
         const { url } = await Promise.race([
-            api.startPasskeyBrowser(operation, { state, codeChallenge, callbackOrigin: window.location.origin, name }),
+            api.startPasskeyBrowser(operation, { state, codeChallenge, callbackOrigin: window.location.origin, name }, totp),
             callback.then(() => { throw new Error('Unexpected early Passkey callback') })
         ])
         const target = new URL(url)
@@ -78,8 +78,8 @@ export async function signInWithPasskey(baseUrl: string): Promise<string> {
     return result.passkeySession
 }
 
-export async function registerPasskey(api: ApiClient, name?: string): Promise<void> {
-    await browserCeremony(api, 'register', name)
+export async function registerPasskey(api: ApiClient, name?: string, totp?: string): Promise<void> {
+    await browserCeremony(api, 'register', name, totp)
 }
 
 /** Standalone popup landing: no auth/router or analytics, and no token in URL. */

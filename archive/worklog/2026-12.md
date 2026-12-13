@@ -120,3 +120,20 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   ]
 }
 ```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-09",
+  "result": "将 Web 会话的 Codex 桌面协作状态移到标题栏下方，修复状态提示落入手机顶部安全区、标题下移的问题。",
+  "status": "completed",
+  "task_id": "2026-12-09-hapi-chat-top-safe-area",
+  "unresolved": [],
+  "validation": [
+    "在 393 CSS px 宽的触屏 WebKit 中，对照 3e341e07 和修复构建，分别验证 0 px 和 59 px 顶部安全区。五种协作状态均显示在标题下方，标题上移约 24 px 并与普通会话对齐。",
+    "Bun 1.4.4 的 Web 类型检查、构建及会话和标题栏相关的 131 项测试通过。"
+  ]
+}
+```

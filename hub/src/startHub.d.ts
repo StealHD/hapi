@@ -7,3 +7,4 @@ export interface StartHubOptions {
 }
 
 export function startHub(options?: StartHubOptions): Promise<HubInstance>
+export function issueOwnerActivation(): { activationCode: string; expiresAt: number }

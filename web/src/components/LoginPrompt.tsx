@@ -1,3 +1,6 @@
+import { getMfaPrompt, type MfaPrompt } from '@/api/security'
+import type { MfaSession } from '@hapi/protocol/apiTypes'
+import { MfaFlow } from '@/components/MfaFlow'
 import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiClient, ApiError } from '@/api/client'
@@ -19,6 +22,10 @@ type LoginPromptProps = {
     onReconnect?: () => void
     onChooseHub?: () => void
     onLogin?: (token: string) => void
+    onVerified?: (session: MfaSession) => void
+    prompt?: MfaPrompt
+    initialKey?: string
+    cancelMfa?: () => void
     onBind?: (token: string) => Promise<void>
     onPasskeyLogin?: (passkeySession: string) => void
     baseUrl: string
@@ -33,6 +40,8 @@ export function LoginPrompt(props: LoginPromptProps) {
     const { t } = useTranslation()
     const isBindMode = props.mode === 'bind'
     const isReconnecting = props.mode === 'reconnect'
+    const [nextStep, setNextStep] = useState<MfaPrompt>()
+    const prompt = props.prompt ?? nextStep
     const [accessToken, setAccessToken] = useState('')
     const [isLoading, setIsLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
@@ -55,6 +64,8 @@ export function LoginPrompt(props: LoginPromptProps) {
             const session = await signInWithPasskey(props.baseUrl)
             props.onPasskeyLogin(session)
         } catch (e) {
+            const challenge = getMfaPrompt(e)
+            if (challenge) { setNextStep(challenge); return }
             if (isPasskeyCancelled(e)) return
             const code = e instanceof ApiError ? e.code : undefined
             setError(code === 'passkey_popup_blocked'
@@ -104,6 +115,8 @@ export function LoginPrompt(props: LoginPromptProps) {
                 props.onLogin(trimmedToken)
             }
         } catch (e) {
+            const challenge = getMfaPrompt(e)
+            if (challenge) { setNextStep(challenge); return }
             const fallbackMessage = isBindMode ? t('login.error.bindFailed') : t('login.error.authFailed')
             setError(e instanceof Error ? e.message : fallbackMessage)
         } finally {
@@ -161,6 +174,11 @@ export function LoginPrompt(props: LoginPromptProps) {
             </div>
 
             <GlassCard material="tinted" optics={surfaceOptics} className="glass-panel relative isolate my-auto grid w-full max-w-sm shrink-0 gap-6 rounded-[20px] bg-[var(--app-dialog-bg)] p-6 sm:p-8">
+                {prompt && props.onVerified ? (
+                    <MfaFlow baseUrl={props.baseUrl} initialKey={props.initialKey ?? accessToken} prompt={prompt}
+                        cancel={props.cancelMfa ?? (() => { setNextStep(undefined); setError(null) })}
+                        finish={props.onVerified} />
+                ) : <>
                 {/* Header */}
                 <div className="text-center space-y-2">
                     <h1 className="text-2xl font-semibold tracking-tight" aria-label={title}>
@@ -226,6 +244,19 @@ export function LoginPrompt(props: LoginPromptProps) {
                         )}
                     </ControlButton>
 
+                    {props.onVerified && (
+                        <ControlButton className="min-h-9 w-full text-sm text-[var(--app-link)]" type="button"
+                            disabled={isLoading || isPasskeyLoading} onClick={() => {
+                                if (props.requireServerUrl && !props.serverUrl) {
+                                    setServerError(t('login.server.required'))
+                                    setIsServerDialogOpen(true)
+                                    return
+                                }
+                                setNextStep({ error: 'mfa_enrollment_required' })
+                            }}>
+                            {t('mfa.setupOrRecover')}
+                        </ControlButton>
+                    )}
                     {canUsePasskey && (
                         <>
                             <div className="flex items-center gap-3 text-xs text-[var(--app-hint)]">
@@ -312,6 +343,7 @@ export function LoginPrompt(props: LoginPromptProps) {
                         </Dialog>}
                     </div>
                 )}
+                </>}
             </GlassCard>
 
             {/* Footer */}

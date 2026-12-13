@@ -17,7 +17,7 @@ Choose a supported coding agent from your terminal and control its sessions remo
 ## Typical flow
 
 1. Start the hub and set env vars (see ../hub/README.md).
-2. Set the same CLI_API_TOKEN on this machine or run `hapi auth login`.
+2. Run `hapi auth login` on this machine. Enter your account key and the phone code when prompted.
 3. Run `hapi` to choose an agent, or `hapi <agent>` to start one directly.
 4. Use the web app or Telegram Mini App to monitor and control.
 
@@ -150,11 +150,22 @@ terminal-only. Earlier Claude versions have not been verified.
 
 ### Authentication
 
-- `hapi auth status` - Show authentication configuration and token source.
-- `hapi auth login` - Interactively enter and save CLI_API_TOKEN.
-- `hapi auth logout` - Clear saved credentials.
+- `hapi auth status` - Show the token source and whether a Runner credential is saved.
+- `hapi auth login` - Sign in to the configured Hub. For an existing account, press Enter to reuse the key.
+- `hapi auth logout` - Revoke this Runner on the Hub and clear local credentials. If the Hub is unreachable, also revoke the device from Security on a trusted device.
 
-See `src/commands/auth.ts`.
+After enrolling your authenticator in HAPI, run `hapi auth login` on each
+computer and enter the six-digit code when prompted. Member clients use
+`hapi-senmora auth login`. Start the Runner again with the same workspace
+roots. The Runner, session processes and CLI helpers reuse the device
+credential in that profile until revoked. A revoked or missing credential
+requires a new interactive login. Never put a phone code in an environment
+variable or a command-line argument.
+
+Keep the profile private. The CLI retains the account key and stores its
+separate Runner credential in `settings.json` with mode 0600. Copying the
+profile to another computer would also copy its authorization. Use a
+separate `HAPI_HOME` when the Hub stores only an owner key hash.
 
 ### Runner management
 
@@ -276,7 +287,7 @@ DSH owns MCP injection, live tool/reasoning telemetry and permission policy.
 
 ### Required
 
-- `CLI_API_TOKEN` - Shared secret; must match the hub. Can be set via env or `~/.hapi/settings.json` (env wins).
+- `CLI_API_TOKEN` - Your account key (environment overrides `~/.hapi/settings.json`). Accounts with MFA also require a saved device credential.
 
 ### Optional
 

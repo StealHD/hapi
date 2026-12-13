@@ -418,6 +418,6 @@ export class ApiClient {
     }
 
     machineSyncClient(machine: Machine, options?: { workspaceRoots?: string[] }): ApiMachineClient {
-        return new ApiMachineClient(this.token, machine, options?.workspaceRoots)
+        return new ApiMachineClient(this.token, machine, options?.workspaceRoots, configuration.cliApiToken || this.token)
     }
 }

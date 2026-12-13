@@ -12,6 +12,7 @@ import {
 import { getLatestRunnerLog } from '@/ui/logger'
 import { spawnHappyCLI } from '@/utils/spawnHappyCLI'
 import { runDoctorCommand } from '@/ui/doctor'
+import { preflightRunner } from '@/ui/runnerLogin'
 import { initializeToken } from '@/ui/tokenInit'
 import type { CommandDefinition } from './types'
 
@@ -127,6 +128,11 @@ export const runnerCommand: CommandDefinition = {
             return
         }
 
+        if (runnerSubcommand === 'start' || runnerSubcommand === 'start-sync') {
+            await initializeToken()
+            await preflightRunner()
+        }
+
         if (runnerSubcommand === 'start') {
             if (await checkIfRunnerRunningAndCleanupStaleState()) {
                 console.log('Existing runner detected, stopping it before starting a new one...')
@@ -170,7 +176,6 @@ export const runnerCommand: CommandDefinition = {
         }
 
         if (runnerSubcommand === 'start-sync') {
-            await initializeToken()
             await startRunner({ workspaceRoots })
             process.exit(0)
         }

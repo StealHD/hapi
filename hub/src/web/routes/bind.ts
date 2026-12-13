@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { SignJWT } from 'jose'
+import { signWebJwt } from '../authTokens'
 import { z } from 'zod'
 import { getConfiguration } from '../../configuration'
 import { resolveAccessToken } from '../../utils/accessToken'
@@ -44,15 +44,14 @@ export function createBindRoutes(jwtSecret: Uint8Array, store: Store): Hono<WebA
         if (existingUser && existingUser.namespace !== namespace) {
             return c.json({ error: 'already_bound' }, 409)
         }
+        const userId = await getOrCreateOwnerId()
+        if (store.mfa.required(namespace)) {
+            return c.json(store.mfa.login({ userId, namespace, firstName: result.user.first_name, telegramId: telegramUserId }), 403)
+        }
         store.users.addUser('telegram', telegramUserId, namespace)
 
-        const userId = await getOrCreateOwnerId()
+        const token = await signWebJwt(jwtSecret, userId, namespace, undefined, { generation: store.mfa.generation(namespace) })
 
-        const token = await new SignJWT({ uid: userId, ns: namespace })
-            .setProtectedHeader({ alg: 'HS256' })
-            .setIssuedAt()
-            .setExpirationTime('4h')
-            .sign(jwtSecret)
 
         return c.json({
             token,

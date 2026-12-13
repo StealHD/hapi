@@ -1,3 +1,4 @@
+import type { OwnerToken } from '../utils/accessToken'
 import { createHmac } from 'node:crypto'
 import { encodePasskeyUserHandle, PASSKEY_ACCOUNT_TAG_BYTES } from '@hapi/protocol/passkey'
 import { SignJWT, jwtVerify } from 'jose'
@@ -8,11 +9,14 @@ export const PASSKEY_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
 const PASSKEY_SESSION_TYPE = 'passkey_session'
 
 /** Short-lived bearer token accepted by the web API, SSE, and `/terminal`. */
-export async function signWebJwt(jwtSecret: Uint8Array, userId: number, namespace: string, authVersion?: number): Promise<string> {
-    return await new SignJWT({ uid: userId, ns: namespace, av: authVersion })
+export async function signWebJwt(jwtSecret: Uint8Array, userId: number, namespace: string, authVersion?: number,
+    device?: { deviceId?: string; expiresAt?: number; runner?: boolean; generation?: number }
+): Promise<string> {
+    const deadline = device?.expiresAt && Math.min(Math.floor(device.expiresAt / 1000), Math.floor(Date.now() / 1000) + 4 * 3600)
+    return await new SignJWT({ uid: userId, ns: namespace, av: authVersion, did: device?.deviceId, runner: device?.runner, gen: device?.generation || undefined })
         .setProtectedHeader({ alg: 'HS256' })
         .setIssuedAt()
-        .setExpirationTime(WEB_JWT_TTL)
+        .setExpirationTime(deadline || WEB_JWT_TTL)
         .sign(jwtSecret)
 }
 
@@ -59,7 +63,8 @@ export async function verifyPasskeySession(
  * current at registration; rotating `CLI_API_TOKEN` changes it and thereby
  * revokes every passkey (and passkey session) registered under the old token.
  */
-export function cliTokenFingerprint(jwtSecret: Uint8Array, cliApiToken: string): string {
+export function cliTokenFingerprint(jwtSecret: Uint8Array, cliApiToken: OwnerToken): string {
+    if (typeof cliApiToken !== 'string') return cliApiToken.passkeyFingerprint
     return createHmac('sha256', jwtSecret)
         .update(`hapi-passkey-token:${cliApiToken}`)
         .digest('base64url')

@@ -1,3 +1,5 @@
+import type { MfaSession } from '@hapi/protocol/apiTypes'
+import { deviceStorageKey, forgetDevice } from '@/lib/trustedDevice'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { resetAccountDocument } from '@/lib/accountStorage'
 import { getTelegramWebApp, isTelegramEnvironment } from './useTelegram'
@@ -71,19 +73,25 @@ export function useAuthSource(baseUrl: string): {
     isTelegram: boolean
     setAccessToken: (token: string) => void
     setPasskeySession: (session: string) => void
+    setDeviceSession: (session: MfaSession) => void
     clearAuth: () => void
 } {
-    const [authSource, setAuthSource] = useState<AuthSource | null>(null)
+    // Changing Hub must hide the old source during the render preceding
+    // the initialization effect. Never exchange an old key at a new origin.
+    const [source, setSource] = useState<{ hub: string; auth: AuthSource | null }>({ hub: baseUrl, auth: null })
+    const authSource = source.hub === baseUrl ? source.auth : null
+    const setAuthSource = useCallback((auth: AuthSource | null) => setSource({ hub: baseUrl, auth }), [baseUrl])
     const [isLoading, setIsLoading] = useState(true)
     const [isTelegram, setIsTelegram] = useState(false)
     const retryCountRef = useRef(0)
     const ignoreLaunchCredentialsRef = useRef(false)
+    const deviceKey = deviceStorageKey(baseUrl)
     const accessTokenKey = useMemo(() => getAccessTokenKey(baseUrl), [baseUrl])
     const passkeySessionKey = useMemo(() => getPasskeySessionKey(baseUrl), [baseUrl])
 
     useEffect(() => {
         function onStorage(event: StorageEvent) {
-            if (event.key === accessTokenKey || event.key === passkeySessionKey || event.key === null) {
+            if (event.key === deviceKey || event.key === accessTokenKey || event.key === passkeySessionKey || event.key === null) {
                 resetAccountDocument()
             }
         }
@@ -105,7 +113,7 @@ export function useAuthSource(baseUrl: string): {
             window.removeEventListener('hashchange', onHashChange)
             window.removeEventListener('pageshow', onPageShow)
         }
-    }, [accessTokenKey, passkeySessionKey])
+    }, [deviceKey, accessTokenKey, passkeySessionKey])
 
     // Initialize auth source on mount, with retry for delayed Telegram initData
     useEffect(() => {
@@ -116,6 +124,16 @@ export function useAuthSource(baseUrl: string): {
 
         const telegramInitData = ignoreLaunchCredentialsRef.current ? null : getTelegramInitData()
 
+        // Explicit sign-in links may select a different account. Otherwise
+        // even a Mini App must use its local, revocable device credential.
+        const urlToken = ignoreLaunchCredentialsRef.current ? null : getTokenFromUrlParams()
+        const deviceId = getStoredAccessToken(deviceKey)
+        if (deviceId && !urlToken) {
+            setAuthSource({ type: 'device', deviceId })
+            setIsTelegram(Boolean(telegramInitData))
+            setIsLoading(false)
+            return
+        }
         if (telegramInitData) {
             // Telegram Mini App environment
             setAuthSource({ type: 'telegram', initData: telegramInitData })
@@ -124,11 +142,8 @@ export function useAuthSource(baseUrl: string): {
             return
         }
 
-        // Check for URL token parameter (for direct access links)
-        const urlToken = ignoreLaunchCredentialsRef.current ? null : getTokenFromUrlParams()
+        // Never persist a launch token until the Hub has accepted it.
         if (urlToken) {
-            clearStoredAccessToken(passkeySessionKey)
-            storeAccessToken(accessTokenKey, urlToken) // Save to localStorage for refresh
             setAuthSource({ type: 'accessToken', token: urlToken })
             setIsLoading(false)
             return
@@ -182,30 +197,37 @@ export function useAuthSource(baseUrl: string): {
         return () => {
             clearInterval(interval)
         }
-    }, [accessTokenKey, passkeySessionKey])
+    }, [deviceKey, accessTokenKey, passkeySessionKey, setAuthSource])
+
+    const setDeviceSession = useCallback((session: MfaSession) => {
+        setAuthSource({ type: 'device', deviceId: session.deviceId, initial: session })
+    }, [setAuthSource])
 
     const setAccessToken = useCallback((token: string) => {
+        forgetDevice(baseUrl)
         storeAccessToken(accessTokenKey, token)
         clearStoredAccessToken(passkeySessionKey)
         setAuthSource({ type: 'accessToken', token })
-    }, [accessTokenKey, passkeySessionKey])
+    }, [baseUrl, accessTokenKey, passkeySessionKey, setAuthSource])
 
     const setPasskeySession = useCallback((session: string) => {
         // A stored access token would take precedence on the next load; drop it
         // so a stale/rotated token cannot shadow the passkey session.
+        forgetDevice(baseUrl)
         clearStoredAccessToken(accessTokenKey)
         storeAccessToken(passkeySessionKey, session)
         setAuthSource({ type: 'passkey', session })
-    }, [accessTokenKey, passkeySessionKey])
+    }, [baseUrl, accessTokenKey, passkeySessionKey, setAuthSource])
 
     const clearAuth = useCallback(() => {
         // An explicit sign-out must not replay a launch credential on a new hub.
+        forgetDevice(baseUrl)
         ignoreLaunchCredentialsRef.current = true
         setIsLoading(false)
         clearStoredAccessToken(accessTokenKey)
         clearStoredAccessToken(passkeySessionKey)
         setAuthSource(null)
-    }, [accessTokenKey, passkeySessionKey])
+    }, [baseUrl, accessTokenKey, passkeySessionKey, setAuthSource])
 
     return {
         authSource,
@@ -213,6 +235,7 @@ export function useAuthSource(baseUrl: string): {
         isTelegram,
         setAccessToken,
         setPasskeySession,
+        setDeviceSession,
         clearAuth
     }
 }

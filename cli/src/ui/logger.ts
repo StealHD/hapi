@@ -6,6 +6,7 @@
  */
 
 import chalk from 'chalk'
+import { redactRunnerToken } from '@/api/runnerCredentials'
 import { appendFileSync } from 'fs'
 import { configuration } from '@/configuration'
 import { existsSync, readdirSync, statSync } from 'node:fs'
@@ -148,6 +149,15 @@ class Logger {
   }
   
   private logToConsole(level: 'debug' | 'error' | 'info' | 'warn', prefix: string, message: string, ...args: unknown[]): void {
+    message = redactRunnerToken(message)
+    args = args.map(arg => {
+      if (typeof arg === 'string') return redactRunnerToken(arg)
+      if (arg && typeof arg === 'object') {
+        const serialized = JSON.stringify(arg)
+        if (serialized && redactRunnerToken(serialized) !== serialized) return '[REDACTED]'
+      }
+      return arg
+    })
     switch (level) {
       case 'debug': {
         console.log(chalk.gray(prefix), message, ...args)
@@ -187,9 +197,9 @@ class Logger {
         body: JSON.stringify({
           timestamp: new Date().toISOString(),
           level,
-          message: `${message} ${args.map(a => 
+          message: redactRunnerToken(`${message} ${args.map(a =>
             typeof a === 'object' ? JSON.stringify(a, null, 2) : String(a)
-          ).join(' ')}`,
+          ).join(' ')}`),
           source: 'cli',
           platform: process.platform
         })
@@ -219,7 +229,7 @@ class Logger {
     
     // Handle async file path
     try {
-      appendFileSync(this.logFilePath, logLine)
+      appendFileSync(this.logFilePath, redactRunnerToken(logLine))
     } catch (appendError) {
       if (process.env.DEBUG) {
         console.error('[DEV MODE ONLY THROWING] Failed to append to log file:', appendError)

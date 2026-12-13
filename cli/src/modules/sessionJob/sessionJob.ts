@@ -6,6 +6,7 @@
 import axios, { type AxiosInstance } from 'axios'
 import type { AttachedJob, AttachedJobPatch, AttachedJobUpsert } from '@hapi/protocol'
 import { configuration } from '@/configuration'
+import { helperAuthBody } from '@/api/runnerCredentials'
 import { getAuthToken } from '@/api/auth'
 import { buildHubRequestHeaders } from '@/api/hubExtraHeaders'
 
@@ -120,8 +121,9 @@ async function exchangeJwt(
     try {
         const response = await http.post(
             `${apiUrl}/api/auth`,
-            { accessToken },
+            helperAuthBody(apiUrl, accessToken),
             {
+                maxRedirects: 0,
                 headers: buildHubRequestHeaders({ 'Content-Type': 'application/json' }),
                 timeout: 10_000,
                 validateStatus: () => true

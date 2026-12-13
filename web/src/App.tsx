@@ -86,8 +86,8 @@ export function App({ children }: { children: ReactNode }) {
 function AppInner({ children }: { children: ReactNode }) {
     const { t } = useTranslation()
     const { serverUrl, baseUrl, setServerUrl, clearServerUrl } = useServerUrl()
-    const { authSource, isLoading: isAuthSourceLoading, setAccessToken, setPasskeySession, clearAuth } = useAuthSource(baseUrl)
-    const { token, api, isLoading: isAuthLoading, error: authError, needsBinding, connectionError, retryConnection, cancelRecovery, bind, handleSseClosed } = useAuth(authSource, baseUrl)
+    const { authSource, isLoading: isAuthSourceLoading, setAccessToken, setPasskeySession, setDeviceSession, clearAuth } = useAuthSource(baseUrl)
+    const { token, api, isLoading: isAuthLoading, error: authError, needsBinding, mfaPrompt, connectionError, retryConnection, cancelRecovery, bind, handleSseClosed } = useAuth(authSource, baseUrl)
     const isOwner = getNamespaceFromToken(token) === 'default'
     const isOnline = useOnlineStatus()
     const connectionMessage = connectionError ? authConnectionMessage(connectionError, isOnline) : null
@@ -273,7 +273,7 @@ function AppInner({ children }: { children: ReactNode }) {
         if (browserHref !== browserUrl.pathname + browserUrl.search + browserUrl.hash) window.history.replaceState(window.history.state, '', browserHref)
     }, [router])
     // Clean up direct access links after success or an explicit abandoned recovery.
-    useEffect(() => { if (token && api) clearSignInUrl() }, [token, api, clearSignInUrl])
+    useEffect(() => { if ((token && api) || mfaPrompt) clearSignInUrl() }, [token, api, mfaPrompt, clearSignInUrl])
     const abandonRecovery = useCallback(() => {
         if (authSource?.type === 'telegram' || isTelegramApp()) return
         cancelRecovery()
@@ -507,14 +507,18 @@ function AppInner({ children }: { children: ReactNode }) {
     // List rows read the Hub clock from this context. A route change alone
     // should not invalidate every row in the retained phone list.
     const appContext = useMemo(() => api && token ? {
-        api, token, baseUrl, titleSuggestionAvailable: isOwner && titleSuggestionAvailable,
+        api, token, baseUrl, trustedDevice: authSource?.type === 'device', titleSuggestionAvailable: isOwner && titleSuggestionAvailable,
         signOut: authSource?.type === 'telegram' ? undefined : async () => {
+            // Snapshot the JWT before local sign-out. keepalive lets the
+            // revocation finish while the app reloads, even on a slow link.
+            if (authSource?.type === 'device') void api.logoutDevice().catch(() => {})
+            cancelRecovery()
             clearAuth()
             clearSignInUrl(true)
             if (isOwner) await detachOwnerPush()
             resetAccountDocument()
         }
-    } : null, [api, token, baseUrl, isOwner, titleSuggestionAvailable, authSource?.type, clearAuth, clearSignInUrl])
+    } : null, [api, token, baseUrl, isOwner, titleSuggestionAvailable, authSource?.type, cancelRecovery, clearAuth, clearSignInUrl])
 
     // Loading auth source
     if (isAuthSourceLoading) {
@@ -525,12 +529,17 @@ function AppInner({ children }: { children: ReactNode }) {
         )
     }
 
-    // No auth source (browser environment, not logged in)
-    if (!authSource) {
+    // A second factor is an interactive step, never a retryable network failure.
+    if (!authSource || mfaPrompt) {
         return withPwaBanner(
             <LoginPrompt
+                key={baseUrl}
                 onLogin={setAccessToken}
                 onPasskeyLogin={setPasskeySession}
+                onVerified={setDeviceSession}
+                prompt={mfaPrompt ?? undefined}
+                initialKey={authSource?.type === 'accessToken' ? authSource.token : undefined}
+                cancelMfa={mfaPrompt ? () => { clearAuth(); clearSignInUrl(true) } : undefined}
                 baseUrl={baseUrl}
                 serverUrl={serverUrl}
                 setServerUrl={setServerUrl}
@@ -545,6 +554,7 @@ function AppInner({ children }: { children: ReactNode }) {
             <LoginPrompt
                 mode="bind"
                 onBind={bind}
+                onVerified={setDeviceSession}
                 baseUrl={baseUrl}
                 serverUrl={serverUrl}
                 setServerUrl={setServerUrl}
@@ -583,17 +593,19 @@ function AppInner({ children }: { children: ReactNode }) {
     // Auth error
     if (authError || !appContext) {
         // If using an access token or passkey and auth failed, show login again
-        if (authSource.type === 'accessToken' || authSource.type === 'passkey') {
+        if (authSource.type !== 'telegram') {
             return withPwaBanner(
                 <LoginPrompt
+                    key={baseUrl}
                     onLogin={setAccessToken}
                     onPasskeyLogin={setPasskeySession}
+                    onVerified={setDeviceSession}
                     baseUrl={baseUrl}
                     serverUrl={serverUrl}
                     setServerUrl={setServerUrl}
                     clearServerUrl={clearServerUrl}
                     requireServerUrl={REQUIRE_SERVER_URL}
-                    error={authError ?? t('login.error.authFailed')}
+                    error={authSource.type === 'device' ? t('mfa.error.device') : authError ?? t('login.error.authFailed')}
                 />,
             )
         }

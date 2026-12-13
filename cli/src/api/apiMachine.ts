@@ -197,12 +197,13 @@ export class ApiMachineClient {
     constructor(
         private readonly token: string,
         private readonly machine: Machine,
-        workspaceRoots?: string[]
+        workspaceRoots?: string[],
+        private readonly accountToken = token
     ) {
         this.pathPolicy = new MachinePathPolicy({
             workspaceRoots,
             projectRoots: usesWindowsProjectWorkspace()
-                ? () => this.projectReader?.projectWorkspaceRoots(this.token) ?? []
+                ? () => this.projectReader?.projectWorkspaceRoots(this.accountToken) ?? []
                 : undefined,
         })
 
@@ -571,7 +572,7 @@ export class ApiMachineClient {
             this.rpcHandlerManager.registerHandler(RPC_METHODS.CodexProjectIndex, async (raw: unknown) => {
                 const reader = this.projectReader ??= await import('@/member/projectReader')
                 try {
-                    return await reader.projectRequest(raw, this.token)
+                    return await reader.projectRequest(raw, this.accountToken)
                 } finally {
                     if (this.pathPolicy.workspaceRootsRestricted) this.syncWorkspaceMetadata()
                 }
@@ -890,7 +891,8 @@ export class ApiMachineClient {
             this.startKeepAlive()
         })
 
-        this.socket.on('disconnect', () => {
+        this.socket.on('disconnect', (reason) => {
+            if (reason === 'io server disconnect') this.clearPrimaryEntryRetryTimer()
             logger.debug('[API MACHINE] Disconnected from bot')
             this.rpcHandlerManager.onSocketDisconnect()
             this.stopKeepAlive()
@@ -938,6 +940,13 @@ export class ApiMachineClient {
 
         this.socket.on('connect_error', (error) => {
             logger.debug(`[API MACHINE] Connection error: ${error.message}`)
+            // Hub rejections are final. Never rotate to another entry on revoked trust.
+            if (['mfa_required', 'mfa_enrollment_required', 'Invalid token', 'Access denied'].includes(error.message)) {
+                this.clearPrimaryEntryRetryTimer()
+                this.socket.close()
+                logger.warn('Runner authorization refused. Check HAPI and run hapi auth login.')
+                return
+            }
             // socket.io retries the same origin forever, so cross-border
             // interference on the active entry needs our own rotation: count
             // consecutive failures and switch origins once enough pile up.
@@ -953,7 +962,7 @@ export class ApiMachineClient {
     }
 
     private workspaceMetadata() {
-        const dir = memberClient() ? selectedProjectHome(this.token) : undefined
+        const dir = memberClient() ? selectedProjectHome(this.accountToken) : undefined
         const roots = this.pathPolicy.rootsForMetadata()
         return {
             workspaceRoots: roots ? [...roots] : undefined,
@@ -995,7 +1004,7 @@ export class ApiMachineClient {
     private async refreshProjectWorkspace(): Promise<void> {
         try {
             const reader = this.projectReader ??= await import('@/member/projectReader')
-            if (this.socket?.connected) await reader.refreshProjectWorkspaceRoots(this.token)
+            if (this.socket?.connected) await reader.refreshProjectWorkspaceRoots(this.accountToken)
         } catch (error) {
             logger.debug('[API MACHINE] Codex project workspace refresh failed', error)
         } finally {

@@ -131,7 +131,7 @@ export async function startHub(options: StartHubOptions = {}): Promise<HubInstan
         : baseCorsOrigins
 
     // Display CLI API token information
-    if (config.cliApiTokenIsNew) {
+    if (config.cliApiTokenIsNew && typeof config.cliApiToken === 'string') {
         console.log('')
         console.log('='.repeat(70))
         console.log('  NEW CLI_API_TOKEN GENERATED')
@@ -189,6 +189,7 @@ export async function startHub(options: StartHubOptions = {}): Promise<HubInstan
     sseManager = new SSEManager(30_000, visibilityTracker)
 
     store.accounts.onRevoke(namespace => sseManager?.disconnectNamespace(namespace))
+    store.mfa.onRevoke((namespace, deviceId) => sseManager?.disconnectNamespace(namespace, deviceId))
     const socketServer = createSocketServer({
         store,
         jwtSecret,
@@ -342,6 +343,11 @@ export async function startHub(options: StartHubOptions = {}): Promise<HubInstan
 
             console.log('[Web] Public: ' + tunnelUrl)
 
+            if (typeof config.cliApiToken !== 'string') {
+                console.log('Pair new devices from a signed-in client that holds the access key.')
+                return
+            }
+
             // Generate direct access link with hub and token in #fragment so
             // credentials never travel in HTTP request logs or Referer headers.
             const params = new URLSearchParams({
@@ -409,3 +415,5 @@ export async function startHub(options: StartHubOptions = {}): Promise<HubInstan
         }
     }
 }
+
+export { issueOwnerActivation } from './mfaActivation'

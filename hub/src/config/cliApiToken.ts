@@ -6,11 +6,19 @@
  */
 
 import { randomBytes } from 'node:crypto'
-import { getOrCreateSettingsValue } from './generators'
-import { getSettingsFile, readSettings, updateSettings } from './settings'
+import { z } from 'zod'
+import { hashOwnerToken, type OwnerToken } from '../utils/accessToken'
+import { cliTokenFingerprint } from '../web/authTokens'
+import { getOrCreateJwtSecret } from './jwtSecret'
+import { getSettingsFile, updateSettings } from './settings'
+
+const verifierSchema = z.object({
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    passkeyFingerprint: z.string().regex(/^[A-Za-z0-9_-]{43}$/)
+})
 
 export interface CliApiTokenResult {
-    token: string
+    token: OwnerToken
     source: 'env' | 'file' | 'generated'
     isNew: boolean
     filePath: string
@@ -58,51 +66,46 @@ function validateCliApiToken(rawToken: string, source: 'env' | 'file'): string {
  * 3. Auto-generate and save to settings.json
  */
 export async function getOrCreateCliApiToken(dataDir: string): Promise<CliApiTokenResult> {
-    const settingsFile = getSettingsFile(dataDir)
-
-    // 1. Environment variable has highest priority
+    const filePath = getSettingsFile(dataDir)
     const envToken = process.env.CLI_API_TOKEN
-    if (envToken) {
-        const token = validateCliApiToken(envToken, 'env')
-        if (isWeakToken(token)) {
-            console.warn('[WARN] CLI_API_TOKEN appears to be weak. Consider using a stronger secret.')
-        }
+    return updateSettings<CliApiTokenResult>(filePath, async (settings) => {
+        const stored = settings.cliApiTokenVerifier
+        const hashOnly = process.env.HAPI_OWNER_KEY_HASH_ONLY === '1' || stored !== undefined
+        if (stored !== undefined) verifierSchema.parse(stored)
 
-        // Persist env token to file if not already saved (prevents token loss on env var issues)
-        const settings = await readSettings(settingsFile)
-        if (settings !== null && !settings.cliApiToken) {
-            await updateSettings(settingsFile, (current) => {
-                if (current.cliApiToken) {
-                    return { settings: current, result: undefined, write: false }
-                }
-                return {
-                    settings: { ...current, cliApiToken: token },
-                    result: undefined,
-                }
-            })
-        }
-
-        return { token, source: 'env', isNew: false, filePath: settingsFile }
-    }
-
-    const result = await getOrCreateSettingsValue({
-        settingsFile,
-        readValue: (settings) => {
-            if (!settings.cliApiToken) {
-                return null
+        const raw = envToken || settings.cliApiToken
+        const source = envToken ? 'env' : 'file'
+        if (raw) {
+            validateCliApiToken(raw, source)
+            if (envToken && isWeakToken(raw)) {
+                console.warn('[WARN] CLI_API_TOKEN appears to be weak. Consider using a stronger secret.')
             }
-            return { value: validateCliApiToken(settings.cliApiToken, 'file') }
-        },
-        writeValue: (settings, value) => {
-            settings.cliApiToken = value
-        },
-        generate: generateSecureToken
-    })
+        }
+        if (hashOnly) {
+            let verifier = stored
+            if (raw) {
+                const hash = hashOwnerToken(raw)
+                if (!envToken && stored && stored.sha256 !== hash) {
+                    throw new Error('Conflicting owner key and verifier in Hub settings.')
+                }
+                if (!stored || stored.sha256 !== hash) {
+                    // Keep the existing WebAuthn binding across migration.
+                    const jwtSecret = await getOrCreateJwtSecret(dataDir)
+                    verifier = { sha256: hash, passkeyFingerprint: cliTokenFingerprint(jwtSecret, raw) }
+                }
+            }
+            if (!verifier) {
+                throw new Error('Hash-only Hub requires an existing owner key or a one-time CLI_API_TOKEN to initialize.')
+            }
+            const write = stored !== verifier || 'cliApiToken' in settings
+            delete settings.cliApiToken
+            settings.cliApiTokenVerifier = verifier
+            return { settings, result: { token: verifier, source, isNew: false, filePath }, write }
+        }
 
-    return {
-        token: result.value,
-        source: result.created ? 'generated' : 'file',
-        isNew: result.created,
-        filePath: settingsFile
-    }
+        const token = raw || generateSecureToken()
+        const write = !settings.cliApiToken
+        if (write) settings.cliApiToken = token
+        return { settings, result: { token, source: raw ? source : 'generated', isNew: !raw, filePath }, write }
+    })
 }

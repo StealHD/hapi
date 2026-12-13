@@ -71,6 +71,10 @@ export class AccountStore {
                 VALUES (?, ?, ?, ?, ?) ON CONFLICT(username) DO NOTHING
             `).run(id, username, namespace, digest(key), Date.now())
             if (!result.changes) return null
+            // Existing accounts opt in individually. New accounts on a protected Hub
+            // must finish enrollment before their first login, including CLI access.
+            this.db.run(`INSERT INTO mfa_accounts(ns, required) SELECT ?,1 FROM mfa_accounts
+                WHERE ns='default' AND required=1`, [namespace])
             this.record(id, 'create')
             return { id, key }
         })()

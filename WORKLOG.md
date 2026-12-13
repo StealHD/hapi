@@ -8,23 +8,6 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
 ```json
 {
   "control_topics": [
-    "verification"
-  ],
-  "recorded_on": "2026-12-09",
-  "result": "将 Web 会话的 Codex 桌面协作状态移到标题栏下方，修复状态提示落入手机顶部安全区、标题下移的问题。",
-  "status": "completed",
-  "task_id": "2026-12-09-hapi-chat-top-safe-area",
-  "unresolved": [],
-  "validation": [
-    "在 393 CSS px 宽的触屏 WebKit 中，对照 3e341e07 和修复构建，分别验证 0 px 和 59 px 顶部安全区。五种协作状态均显示在标题下方，标题上移约 24 px 并与普通会话对齐。",
-    "Bun 1.4.4 的 Web 类型检查、构建及会话和标题栏相关的 131 项测试通过。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
     "architecture",
     "capabilities",
     "decisions",
@@ -380,6 +363,28 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   "validation": [
     "Web 类型检查、生产构建及 59 个文件的 770 项单元测试通过。Chrome 与 WebKit 的 36 项相关浏览器回归通过。",
     "本地预览按深色、浅色、OLED、Nord 检查 80 个选中位置及配色，覆盖 320 像素窄屏和 125% 字号。复测快速连点、高对比度、减少动态效果和筛选面板横向滚动。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "architecture",
+    "interface",
+    "verification"
+  ],
+  "recorded_on": "2026-12-13",
+  "result": "在 feat/hapi-device-mfa 实现按账号启用的手机 TOTP、Web/PWA 30 天设备签名续期、独立 Runner 授权、单独撤销和恢复。保留主人 Key 哈希存储，数据库迁移至 v41。原生 App 暂用网页版。",
+  "status": "completed",
+  "task_id": "2026-12-13-hapi-device-mfa",
+  "unresolved": [
+    "macOS 上 opencodeBackend 的 Linux ss 用例在原始 adeec846 同样失败。",
+    "仅本地实现和隔离验证。尚未发布、升级生产 Runner、迁移线上数据库或绑定真实手机。"
+  ],
+  "validation": [
+    "Bun 类型检查和 Web 构建通过。Hub 2524 项、Web 5293 项、Shared 648 项、Relay 118 项及 Runner 集成 16 项通过。CLI 6327 项通过，另有一项基线失败。",
+    "Chrome 与 WebKit 验证新设备、签名刷新和撤销后自动退出。Mac 与 Linux x64 构建成功。Mac 隔离实测备份恢复、Runner 重连、只读 RPC 与撤销。"
   ]
 }
 ```

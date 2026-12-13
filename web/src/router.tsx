@@ -89,6 +89,7 @@ import FilePage from '@/routes/sessions/file'
 import TerminalPage from '@/routes/sessions/terminal'
 import SettingsLayout from '@/routes/settings/layout'
 import SettingsHubPage from '@/routes/settings'
+import SettingsSecurityPage from '@/routes/settings/security'
 import SettingsGeneralPage from '@/routes/settings/general'
 import SettingsDisplayPage from '@/routes/settings/display'
 import SettingsChatPage from '@/routes/settings/chat'
@@ -1745,6 +1746,12 @@ const settingsGeneralRoute = createRoute({
     component: SettingsGeneralPage,
 })
 
+const settingsSecurityRoute = createRoute({
+    getParentRoute: () => settingsRoute,
+    path: 'security',
+    component: SettingsSecurityPage,
+})
+
 const settingsDisplayRoute = createRoute({
     getParentRoute: () => settingsRoute,
     path: 'display',
@@ -1838,6 +1845,7 @@ export const routeTree = rootRoute.addChildren([
     settingsRoute.addChildren([
         settingsIndexRoute,
         settingsGeneralRoute,
+        settingsSecurityRoute,
         settingsDisplayRoute,
         settingsChatRoute,
         settingsShortcutsRoute,

@@ -336,7 +336,9 @@ describe('responsive settings pages', () => {
     it('renders the mobile hub categories with current summaries', () => {
         renderPage(<SettingsHubPage />)
         const categories = screen.getByRole('navigation').querySelectorAll('button')
-        expect(categories).toHaveLength(10)
+        expect(categories).toHaveLength(11)
+        fireEvent.click(screen.getByRole('button', { name: 'Account security' }))
+        expect(navigate).toHaveBeenCalledWith({ to: '/settings/security' })
         for (const button of categories) {
             expect(button.firstElementChild?.tagName).toBe('svg')
             expect(button.firstElementChild).toHaveAttribute('aria-hidden', 'true')

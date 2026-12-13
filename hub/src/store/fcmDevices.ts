@@ -1,4 +1,6 @@
 import type { Database } from 'bun:sqlite'
+import type { MfaStore } from './mfaStore'
+import { pushDeviceActive } from './pushSubscriptions'
 
 import type {
     NativeDevicePlatform,
@@ -13,6 +15,7 @@ type DbFcmDeviceRow = {
     token: string
     platform: string
     device_id: string
+    auth_device_id: string | null
     push_key: string | null
     preferences_json: string | null
     created_at: number
@@ -93,7 +96,8 @@ export function upsertFcmDevice(
         deviceId: string
         pushKey?: string
         preferences?: NativePushPreferencesInput
-    }
+    },
+    authDeviceId?: string
 ): void {
     const now = Date.now()
     const hasPreferences = device.preferences !== undefined
@@ -105,6 +109,7 @@ export function upsertFcmDevice(
         token: device.token,
         platform: device.platform,
         device_id: device.deviceId,
+        auth_device_id: authDeviceId ?? null,
         push_key: device.pushKey ?? null,
         preferences_json: preferencesJson,
         created_at: now,
@@ -124,13 +129,14 @@ export function upsertFcmDevice(
         if (hasPreferences) {
             db.prepare(`
                 INSERT INTO fcm_devices (
-                    namespace, token, platform, device_id, push_key, preferences_json, created_at, updated_at
+                    namespace, token, platform, device_id, push_key, preferences_json, created_at, updated_at, auth_device_id
                 ) VALUES (
-                    @namespace, @token, @platform, @device_id, @push_key, @preferences_json, @created_at, @updated_at
+                    @namespace, @token, @platform, @device_id, @push_key, @preferences_json, @created_at, @updated_at, @auth_device_id
                 )
                 ON CONFLICT(namespace, device_id, platform)
                 DO UPDATE SET
                     token = excluded.token,
+                    auth_device_id = excluded.auth_device_id,
                     push_key = excluded.push_key,
                     preferences_json = excluded.preferences_json,
                     updated_at = excluded.updated_at
@@ -140,13 +146,14 @@ export function upsertFcmDevice(
             // refresh), preserve any previously saved per-device filter.
             db.prepare(`
                 INSERT INTO fcm_devices (
-                    namespace, token, platform, device_id, push_key, preferences_json, created_at, updated_at
+                    namespace, token, platform, device_id, push_key, preferences_json, created_at, updated_at, auth_device_id
                 ) VALUES (
-                    @namespace, @token, @platform, @device_id, @push_key, NULL, @created_at, @updated_at
+                    @namespace, @token, @platform, @device_id, @push_key, NULL, @created_at, @updated_at, @auth_device_id
                 )
                 ON CONFLICT(namespace, device_id, platform)
                 DO UPDATE SET
                     token = excluded.token,
+                    auth_device_id = excluded.auth_device_id,
                     push_key = excluded.push_key,
                     updated_at = excluded.updated_at
             `).run(params)
@@ -161,17 +168,18 @@ export function removeFcmDeviceByToken(db: Database, namespace: string, token: s
 export function getFcmDevicesByNamespace(
     db: Database,
     namespace: string,
-    platforms?: readonly NativeDevicePlatform[]
+    platforms?: readonly NativeDevicePlatform[],
+    mfa?: MfaStore
 ): StoredFcmDevice[] {
     if (platforms && platforms.length > 0) {
         const placeholders = platforms.map(() => '?').join(', ')
         const rows = db.prepare(
             `SELECT * FROM fcm_devices WHERE namespace = ? AND platform IN (${placeholders}) ORDER BY updated_at DESC`
         ).all(namespace, ...platforms) as DbFcmDeviceRow[]
-        return rows.map(toStoredFcmDevice)
+        return rows.filter(row => pushDeviceActive(mfa, namespace, row.auth_device_id)).map(toStoredFcmDevice)
     }
     const rows = db.prepare(
         'SELECT * FROM fcm_devices WHERE namespace = ? ORDER BY updated_at DESC'
     ).all(namespace) as DbFcmDeviceRow[]
-    return rows.map(toStoredFcmDevice)
+    return rows.filter(row => pushDeviceActive(mfa, namespace, row.auth_device_id)).map(toStoredFcmDevice)
 }

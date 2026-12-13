@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import type { OwnerTokenVerifier } from '../utils/accessToken'
 import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { withSettingsFileLock } from '@hapi/protocol/settingsFileLock'
@@ -9,6 +10,7 @@ export interface Settings {
     machineIdConfirmedByServer?: boolean
     runnerAutoStartWhenRunningHappy?: boolean
     cliApiToken?: string
+    cliApiTokenVerifier?: OwnerTokenVerifier
     vapidKeys?: {
         publicKey: string
         privateKey: string

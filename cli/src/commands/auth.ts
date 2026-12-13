@@ -1,10 +1,11 @@
 import chalk from 'chalk'
 import os from 'node:os'
-import * as readline from 'node:readline/promises'
-import { stdin as input, stdout as output } from 'node:process'
 import { configuration } from '@/configuration'
-import { readSettings, clearMachineId, updateSettings } from '@/persistence'
+import { readSettings } from '@/persistence'
 import { initializeApiUrl } from '@/ui/apiUrlInit'
+import { initializeExtraHeaders } from '@/ui/extraHeadersInit'
+import { loginRunner, logoutRunner } from '@/ui/runnerLogin'
+import { savedRunnerAuth } from '@/api/runnerCredentials'
 import type { CommandDefinition } from './types'
 
 export async function handleAuthCommand(args: string[]): Promise<void> {
@@ -27,6 +28,8 @@ export async function handleAuthCommand(args: string[]): Promise<void> {
         console.log(chalk.gray(`  CLI_API_TOKEN: ${hasToken ? 'set' : 'missing'}`))
         console.log(chalk.gray(`  Token Source: ${tokenSource}`))
         console.log(chalk.gray(`  Machine ID: ${settings.machineId ?? 'not set'}`))
+        const device = savedRunnerAuth(settings, envToken || settingsToken || '', configuration.apiUrl)
+        console.log(chalk.gray(`  Runner device credential: ${device ? 'saved' : 'none'}`))
         console.log(chalk.gray(`  Host: ${os.hostname()}`))
 
         if (!hasToken) {
@@ -41,41 +44,20 @@ export async function handleAuthCommand(args: string[]): Promise<void> {
         return
     }
 
+    if (subcommand === 'login' || subcommand === 'logout') {
+        await initializeApiUrl()
+        await initializeExtraHeaders()
+    }
+
     if (subcommand === 'login') {
-        if (!process.stdin.isTTY) {
-            console.error(chalk.red('Cannot prompt for token in non-TTY environment.'))
-            console.error(chalk.gray('Set CLI_API_TOKEN environment variable instead.'))
-            process.exit(1)
-        }
-
-        const rl = readline.createInterface({ input, output })
-
-        try {
-            const token = await rl.question(chalk.cyan('Enter CLI_API_TOKEN: '))
-
-            if (!token.trim()) {
-                console.error(chalk.red('Token cannot be empty'))
-                process.exit(1)
-            }
-
-            await updateSettings(current => ({
-                ...current,
-                cliApiToken: token.trim()
-            }))
-            configuration._setCliApiToken(token.trim())
-            console.log(chalk.green(`\nToken saved to ${configuration.settingsFile}`))
-        } finally {
-            rl.close()
-        }
+        console.log(chalk.gray(`Hub: ${configuration.apiUrl}`))
+        await loginRunner()
+        console.log(chalk.green('Signed in. Run hapi runner start to connect the Runner.'))
         return
     }
 
     if (subcommand === 'logout') {
-        await updateSettings(current => ({
-            ...current,
-            cliApiToken: undefined
-        }))
-        await clearMachineId()
+        await logoutRunner()
         console.log(chalk.green('Cleared local credentials (token and machineId).'))
         console.log(chalk.gray('Note: If CLI_API_TOKEN is set via environment variable, it will still be used.'))
         return
@@ -92,8 +74,8 @@ ${chalk.bold('hapi auth')} - Authentication management
 
 ${chalk.bold('Usage:')}
   hapi auth status            Show current configuration
-  hapi auth login             Enter and save CLI_API_TOKEN
-  hapi auth logout            Clear saved credentials
+  hapi auth login             Authorize this device with your key and phone code when required
+  hapi auth logout            Revoke Runner authorization and clear saved credentials
 
 ${chalk.bold('Token priority (highest to lowest):')}
   1. CLI_API_TOKEN environment variable

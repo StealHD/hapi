@@ -40,7 +40,7 @@ describe('useAuthSource passkey sessions', () => {
         const { result, unmount } = renderHook(() => useAuthSource(BASE))
         try {
             expect(result.current.authSource).toEqual({ type: 'accessToken', token: 'from-fragment' })
-            expect(localStorage.getItem(TOKEN_KEY)).toBe('from-fragment')
+            expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
         } finally {
             unmount()
             window.history.replaceState(null, '', originalUrl)

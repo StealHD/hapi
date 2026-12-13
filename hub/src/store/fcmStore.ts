@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite'
+import type { MfaStore } from './mfaStore'
 
 import type { NativeDevicePlatform, NativePushPreferencesInput, StoredFcmDevice } from './types'
 import { getFcmDevicesByNamespace, removeFcmDeviceByToken, upsertFcmDevice } from './fcmDevices'
@@ -11,7 +12,12 @@ import { getFcmDevicesByNamespace, removeFcmDeviceByToken, upsertFcmDevice } fro
  * APNs tokens and vice versa.
  */
 export class FcmStore {
-    constructor(private readonly db: Database) {}
+    constructor(private readonly db: Database, private readonly mfa?: MfaStore) {
+        mfa?.onRevoke((namespace, id) => {
+            if (id) db.run('DELETE FROM fcm_devices WHERE namespace = ? AND auth_device_id = ?', [namespace, id])
+            else db.run('DELETE FROM fcm_devices WHERE namespace = ?', [namespace])
+        })
+    }
 
     upsertDevice(
         namespace: string,
@@ -21,9 +27,10 @@ export class FcmStore {
             deviceId: string
             pushKey?: string
             preferences?: NativePushPreferencesInput
-        }
+        },
+        authDeviceId?: string
     ): void {
-        upsertFcmDevice(this.db, namespace, device)
+        upsertFcmDevice(this.db, namespace, device, authDeviceId)
     }
 
     removeDeviceByToken(namespace: string, token: string): void {
@@ -39,6 +46,6 @@ export class FcmStore {
         namespace: string,
         platforms?: readonly NativeDevicePlatform[]
     ): StoredFcmDevice[] {
-        return getFcmDevicesByNamespace(this.db, namespace, platforms)
+        return getFcmDevicesByNamespace(this.db, namespace, platforms, this.mfa)
     }
 }

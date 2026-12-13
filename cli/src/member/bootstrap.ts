@@ -27,7 +27,7 @@ async function main() {
         console.log('hapi install <https://hub>    Install this client for the current user')
         console.log('hapi-senmora update [--check] Check or install the latest stable client')
         console.log('hapi-senmora projects status | enable [--home <directory>] | disable')
-        console.log('hapi-senmora auth login      Enter your personal Key in this terminal')
+        console.log('hapi-senmora auth login      Authorize this Runner with your Key and phone code when required')
         console.log(process.platform === 'win32'
             ? 'hapi-senmora runner start [--workspace-root <directory>]'
             : 'hapi-senmora runner start --workspace-root <directory>')
