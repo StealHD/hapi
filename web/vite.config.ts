@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { shareTargetPathnameFromBase } from './src/lib/sharePath'
@@ -26,6 +27,54 @@ const base = process.env.VITE_BASE_URL || '/'
 const shareAction = shareTargetPathnameFromBase(base)
 const hubTarget = process.env.VITE_HUB_PROXY || 'http://127.0.0.1:3006'
 const appVersion = readAppVersion()
+
+// Launchers may cache icons by URL independently of the service worker.
+// Keep the public filenames available to existing installs and push notifications.
+const iconFiles = new Map<string, Buffer>()
+function installIcon(file: string): string {
+    const png = readFileSync(resolve(__dirname, 'public', file))
+    const hash = createHash('sha256').update(png).digest('hex').slice(0, 12)
+    const name = `inkite-${file.slice(0, -4)}-${hash}.png`
+    iconFiles.set(name, png)
+    return name
+}
+
+const touchIcon = installIcon('apple-touch-icon-180x180.png')
+const touchPng = iconFiles.get(touchIcon)!
+iconFiles.set('apple-touch-icon.png', touchPng)
+iconFiles.set('apple-touch-icon-precomposed.png', touchPng)
+
+function manifestIcons(sizes: number[], purpose: 'any' | 'maskable') {
+    const prefix = purpose === 'maskable' ? 'pwa-maskable' : 'pwa'
+    return sizes.map(size => ({
+        src: installIcon(`${prefix}-${size}x${size}.png`),
+        sizes: `${size}x${size}`,
+        type: 'image/png',
+        purpose
+    }))
+}
+
+function installIcons(): Plugin {
+    return {
+        name: 'inkite-install-icons',
+        transformIndexHtml(html) {
+            return html.replace('/apple-touch-icon.png', `/${touchIcon}`)
+        },
+        configureServer(server) {
+            server.middlewares.use((req, res, next) => {
+                const png = iconFiles.get((req.url ?? '').split('?')[0].slice(1))
+                if (!png) return next()
+                res.setHeader('Content-Type', 'image/png')
+                res.end(png)
+            })
+        },
+        generateBundle() {
+            for (const [fileName, source] of iconFiles) {
+                this.emitFile({ type: 'asset', fileName, source })
+            }
+        }
+    }
+}
 
 function readAppVersion(): string {
     const buildInfoPath = resolve(__dirname, '../shared/src/buildInfo.ts')
@@ -117,6 +166,7 @@ export default defineConfig({
         react(),
         spaFallback(),
         copyKaTeXFonts(),
+        installIcons(),
         VitePWA({
             // User-controlled reload avoids mid-session surprise reloads (autoUpdate reloads all tabs).
             registerType: 'prompt',
@@ -144,60 +194,8 @@ export default defineConfig({
                 scope: base,
                 start_url: base,
                 icons: [
-                    {
-                        src: 'pwa-16x16.png',
-                        sizes: '16x16',
-                        type: 'image/png',
-                        purpose: 'any'
-                    },
-                    {
-                        src: 'pwa-24x24.png',
-                        sizes: '24x24',
-                        type: 'image/png',
-                        purpose: 'any'
-                    },
-                    {
-                        src: 'pwa-32x32.png',
-                        sizes: '32x32',
-                        type: 'image/png',
-                        purpose: 'any'
-                    },
-                    {
-                        src: 'pwa-48x48.png',
-                        sizes: '48x48',
-                        type: 'image/png',
-                        purpose: 'any'
-                    },
-                    {
-                        src: 'pwa-64x64.png',
-                        sizes: '64x64',
-                        type: 'image/png',
-                        purpose: 'any'
-                    },
-                    {
-                        src: 'pwa-192x192.png',
-                        sizes: '192x192',
-                        type: 'image/png',
-                        purpose: 'any'
-                    },
-                    {
-                        src: 'pwa-512x512.png',
-                        sizes: '512x512',
-                        type: 'image/png',
-                        purpose: 'any'
-                    },
-                    {
-                        src: 'pwa-maskable-192x192.png',
-                        sizes: '192x192',
-                        type: 'image/png',
-                        purpose: 'maskable'
-                    },
-                    {
-                        src: 'pwa-maskable-512x512.png',
-                        sizes: '512x512',
-                        type: 'image/png',
-                        purpose: 'maskable'
-                    }
+                    ...manifestIcons([16, 24, 32, 48, 64, 192, 512], 'any'),
+                    ...manifestIcons([192, 512], 'maskable')
                 ],
                 // Web Share Target — Android Chrome routes POSTs to /share
                 // when the user picks Inkite in the system share sheet. The

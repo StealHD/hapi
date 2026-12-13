@@ -118,8 +118,12 @@ for size in 16 32 48; do
 done
 magick "$OUT/web/inkite-16.png" "$OUT/web/inkite-32.png" "$OUT/web/inkite-48.png" "$WEB/favicon.ico"
 
+# Use more of the home screen tile, keeping the wing tips inside the
+# circular safe area on launchers that apply their own mask.
+sed 's/218 -157 1128 1128/270 -105 1024 1024/' "$WEB/icon.svg" > "$OUT/web/inkite-app.svg"
+sed 's/218 -157 1128 1128/172 -203 1220 1220/' "$WEB/icon.svg" > "$OUT/web/inkite-maskable.svg"
 for size in 16 24 32 48 64 180 192 512; do
-    magick -background '#08090a' "$WEB/icon.svg" -resize "${size}x${size}" -alpha remove -depth 8 -strip "PNG24:$OUT/web/inkite-$size.png"
+    magick -background '#08090a' "$OUT/web/inkite-app.svg" -resize "${size}x${size}" -alpha remove -depth 8 -strip "PNG24:$OUT/web/inkite-$size.png"
     if [[ $size == 180 ]]; then
         copy_asset "$OUT/web/inkite-$size.png" "$WEB/apple-touch-icon-180x180.png"
     else
@@ -127,10 +131,7 @@ for size in 16 24 32 48 64 180 192 512; do
     fi
 done
 for size in 192 512; do
-    # Extra clearance at the wing tips for a circular launcher mask.
-    inset=$((size * 9 / 10))
-    magick "$WEB/pwa-${size}x${size}.png" -resize "${inset}x${inset}" -gravity center \
-        -background '#08090a' -extent "${size}x${size}" -strip "PNG24:$WEB/pwa-maskable-${size}x${size}.png"
+    magick -background '#08090a' "$OUT/web/inkite-maskable.svg" -resize "${size}x${size}" -alpha remove -depth 8 -strip "PNG24:$WEB/pwa-maskable-${size}x${size}.png"
 done
 
 # Documentation and marketing website.

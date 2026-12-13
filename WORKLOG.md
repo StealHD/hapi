@@ -4,32 +4,6 @@
 
 Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not logged.
 
-```json
-{
-  "control_topics": [
-    "architecture",
-    "capabilities",
-    "context",
-    "decisions",
-    "instructions",
-    "interface",
-    "phase",
-    "verification"
-  ],
-  "recorded_on": "2026-12-08",
-  "result": "为 GitHub HAPI Fork 建立长期开发入口，按当前源码接入已有架构、客户端协议、Runner 能力和 Fork 维护说明，旧本地开发入口转向本仓库。",
-  "status": "completed",
-  "task_id": "2026-12-08-hapi-init-pro",
-  "unresolved": [],
-  "validation": [
-    "按源码 0e6cd045、根目录和工作区 package.json 核对 17 个 Bun 脚本和 2 个定向测试路径。",
-    "使用锁定的 Bun 1.4.4 构建 VitePress 文档站，核对客户端协议页面的链接与锚点。",
-    "验证 87 处本地文档链接和 9 个锚点。旧入口的 7 份历史文件与 9 份本地 HAPI 资料通过内容核对。",
-    "init-pro 结构和变更检查通过，5 类源码或配置改动均定位到预期文档。",
-    "在 custom 基线 c183dc61 核对 75 处仓库内链接、9 个锚点、17 个 Bun 脚本和 2 个定向测试路径。Bun 1.4.4 文档构建与 init-pro 结构检查通过。"
-  ]
-}
-```
 
 ```json
 {
@@ -407,6 +381,26 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   "validation": [
     "Web 正式构建和类型检查通过。全量单测 5279 项通过，另有 1 项已有的预期失败。",
     "Chrome 和 WebKit 的 24 项界面测试通过，已核对深浅色标志、会话标题、九个 PWA 图标声明及 Apple 触控图标。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-13",
+  "result": "放大 Inkite 主屏幕图标，保留自适应图标的安全边距。为安装清单和 Apple 触控图标生成按内容命名的 PNG，补齐两个默认 Apple 地址。",
+  "status": "completed",
+  "task_id": "2026-12-13-inkite-pwa-icon-refresh",
+  "unresolved": [
+    "已安装的 iPhone 主屏幕图标更新仍需真机确认。"
+  ],
+  "validation": [
+    "Web 和 Vite 配置类型检查通过，PWA 更新及标题相关测试 17 项通过。",
+    "生产构建核对 9 个清单图标和 Apple 图标的尺寸、内容摘要、旧 URL 与离线预缓存，安装入口和范围保持不变。",
+    "自适应图标在 192 和 512 两种尺寸的翼尖均在圆形安全区以内。"
   ]
 }
 ```
