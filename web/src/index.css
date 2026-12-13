@@ -1126,7 +1126,7 @@ html:has(.workspace-pwa-dock) #root {
     justify-content: center;
     gap: 2px;
     border-radius: 999px;
-    color: color-mix(in srgb, var(--app-fg) 32%, var(--app-hint));
+    color: var(--glass-segment-ink);
     background-color: transparent;
     touch-action: manipulation;
 }
@@ -1210,7 +1210,8 @@ html:has(.workspace-pwa-dock) #root {
     --filter-actions-space: calc(var(--filter-actions-height) + var(--filter-actions-gap) + var(--filter-actions-inset));
     display: flex;
     max-width: 28rem;
-    max-height: min(
+    /* Only the viewport and keyboard resize the panel, never the host count. */
+    height: min(
         calc(15rem + var(--filter-actions-space)),
         max(12rem, calc(var(--session-list-height) * .35 + var(--filter-actions-space))),
         calc(var(--session-list-height) - var(--session-dock-height) - var(--session-dock-bottom) - 8px)
@@ -1226,6 +1227,7 @@ html:has(.workspace-pwa-dock) #root {
 .session-dock-filter-card {
     position: relative;
     display: flex;
+    flex: 1;
     min-height: 0;
     flex-direction: column;
 }
@@ -1244,13 +1246,21 @@ html:has(.workspace-pwa-dock) #root {
 }
 
 .session-dock-filter-body {
+    flex: 1;
     min-height: 0;
+    scrollbar-gutter: stable;
+    overflow-anchor: none;
     border-radius: 0 0 27px 27px;
     padding: 4px 8px;
     padding-block-end: var(--filter-actions-space);
     scroll-padding-block-end: var(--filter-actions-space);
     overscroll-behavior: contain;
     isolation: isolate;
+}
+
+/* Swap categories in place. Only the nested More section expands vertically. */
+.session-dock-filter-body > .collapsible-panel {
+    transition-property: none;
 }
 
 .session-dock-filter-options {

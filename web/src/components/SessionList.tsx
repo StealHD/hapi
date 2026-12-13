@@ -1482,6 +1482,7 @@ type SessionItemProps = {
     inRunningSection?: boolean
     projectLabel?: string
     machineLabel?: string
+    machineActive?: boolean
     contentSnippet?: string
     contentSearchTruncated?: boolean
     targetMessageId?: string
@@ -1597,6 +1598,7 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
         inRunningSection = false,
         projectLabel,
         machineLabel,
+        machineActive,
         contentSnippet,
         contentSearchTruncated,
         targetMessageId,
@@ -1904,6 +1906,7 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                         inRunningSection={inRunningSection}
                         projectLabel={projectLabel}
                         machineLabel={machineLabel}
+                        machineActive={machineActive}
                         contentSnippet={contentSnippet}
                         contentSearchTruncated={contentSearchTruncated}
                         trailingClassName={hasQuickAction ? 'session-row-trailing' : undefined}
@@ -2508,6 +2511,7 @@ export function SessionList(props: {
     }
 
     const getRecentMachineLabel = (session: SessionSummary) => resolveMachineLabel(session.metadata?.machineId ?? null)
+    const getMachineActive = (id?: string | null) => id ? machinesById[id]?.active : undefined
 
     const sidebarSessions = useMemo(
         () => prepareSidebarSessions(listView.sort === 'codex'
@@ -2617,6 +2621,7 @@ export function SessionList(props: {
             return {
                 id: mg.machineId ?? UNKNOWN_MACHINE_ID,
                 label: mg.label,
+                active: machine?.active,
                 sessionCount: mg.totalSessions,
                 healthPresentation: presentMachineHealth(
                     machine?.health,
@@ -2642,6 +2647,7 @@ export function SessionList(props: {
             ? {
                 id: soleRegisteredMachine.id,
                 label: resolveMachineLabel(soleRegisteredMachine.id),
+                active: soleRegisteredMachine.active,
                 sessionCount: 0,
                 healthPresentation: presentMachineHealth(
                     soleRegisteredMachine.health,
@@ -3162,6 +3168,7 @@ export function SessionList(props: {
                                             selected={s.id === selectedSessionId}
                                             showDetailedStatus={showDetailedStatus}
                                             inRunningSection
+                                            machineActive={getMachineActive(s.metadata?.machineId)}
                                             projectLabel={recentLayout
                                                 ? getRecentProjectLabel(s)
                                                 : getSessionProjectLabel(getSessionProjectPath(s.metadata) ?? 'Other')}
@@ -3341,6 +3348,7 @@ export function SessionList(props: {
             showDetailedStatus={showDetailedStatus}
             projectLabel={labels?.projectLabel}
             machineLabel={labels?.machineLabel}
+            machineActive={labels?.machineLabel ? getMachineActive(s.metadata?.machineId) : undefined}
             contentSnippet={contentSnippetBySessionId.get(s.id)}
             contentSearchTruncated={contentSearchTruncatedBySessionId.has(s.id)}
             targetMessageId={contentTargetMessageIdBySessionId.get(s.id)}
@@ -4309,6 +4317,7 @@ export function SessionList(props: {
                                             selected={s.id === selectedSessionId}
                                             showDetailedStatus={showDetailedStatus}
                                             inRunningSection
+                                            machineActive={getMachineActive(s.metadata?.machineId)}
                                             projectLabel={recentLayout
                                                 ? getRecentProjectLabel(s)
                                                 : getSessionProjectLabel(getSessionProjectPath(s.metadata) ?? 'Other')}
@@ -4346,6 +4355,7 @@ export function SessionList(props: {
                 {recentLayout ? (
                     <RecentSessionActivity key={identity ?? 'local'} sessions={recentSessions}
                         matches={activityMatches} getMachineLabel={resolveMachineLabel}
+                        getMachineActive={getMachineActive}
                         leaderIdByMember={sessionGroupLayout.leaderIdByMember}
                         selectedId={folderSelectedId} searching={normalizedQuery.length > 0}
                         storageScope={identity} isUnread={isSessionUnread} now={api?.hubClock?.now()}

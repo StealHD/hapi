@@ -186,17 +186,12 @@ nav .settings-group > .settings-action + .settings-action::before {
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-    .settings-toggle-thumb canvas,
-    .settings-segments [data-glass-lens] {
+    .settings-toggle-thumb canvas {
         display: none;
     }
     .settings-toggle-thumb {
         background: white;
     }
-    .settings-segments.app-glass-segments .app-glass-selection {
-        opacity: 1;
-    }
-    .settings-segments .app-glass-selection,
     .settings-toggle-track,
     .settings-toggle-thumb {
         outline: 1px solid var(--glass-rim);

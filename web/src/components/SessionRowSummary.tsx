@@ -2,6 +2,7 @@ import { useHubClock } from '@/lib/app-context'
 import { useMemo, useRef, useSyncExternalStore, type CSSProperties } from 'react'
 import type { SessionSummary } from '@/types/api'
 import { AgentFlavorIcon } from '@/components/AgentFlavorIcon'
+import { MachinePresence } from '@/components/MachinePresence'
 import { InfoIcon, LoaderIcon, ScheduleIcon, StoppedBadgeIcon } from '@/components/icons'
 import { HoverTooltip, SESSION_ROW_TOOLTIP_FOCUS_CLASS, useSessionRowTooltipIds } from '@/components/HoverTooltip'
 import { getAttentionLabel, SessionAttentionIndicator, SessionRequestIcon } from '@/components/SessionAttentionIndicator'
@@ -142,6 +143,7 @@ export function SessionRowSummary(props: {
     projectLabel?: string
     /** Machine label shown next to the project name (pinned "in progress" rows). */
     machineLabel?: string
+    machineActive?: boolean
     /** Context returned by the opt-in session message-content search. */
     contentSnippet?: string
     /** The indexed message exceeded the search index budget. */
@@ -169,6 +171,7 @@ export function SessionRowSummary(props: {
         inRunningSection = false,
         projectLabel,
         machineLabel,
+        machineActive,
         contentSnippet,
         contentSearchTruncated = false,
         trailingClassName,
@@ -273,6 +276,7 @@ export function SessionRowSummary(props: {
     const agentIcon = (
         <span
             className={`relative inline-flex shrink-0 items-center justify-center ${recentSort ? 'recent-session-avatar' : 'h-6 w-6'}`}
+            data-recent-idle={recentSort && s.active && !hasRunningWork && !requestKind || undefined}
             style={avatarLabel ? { '--recent-project-hue': getProjectHue(avatarLabel.toLowerCase()) } as CSSProperties : undefined}
         >
             {avatarLabel ? (
@@ -508,10 +512,19 @@ export function SessionRowSummary(props: {
                     </div>
                 ) : null}
                 {projectLabel || machineLabel ? (
-                    <div className={`truncate text-[var(--app-hint)] ${recentSort ? 'text-[0.8125rem] leading-4' : 'text-xs'}`}
-                        data-recent-idle={recentSort && s.active && !hasRunningWork && !requestKind || undefined}
-                        title={[projectPath || projectLabel, machineLabel].filter(Boolean).join(' · ')}>
-                        {[projectLabel, machineLabel].filter(Boolean).join(' · ')}
+                    <div className={`flex min-w-0 items-center gap-1.5 text-[var(--app-hint)] ${recentSort ? 'text-[0.8125rem] leading-4' : 'text-xs'}`}>
+                        {machineActive !== undefined && projectLabel && machineLabel ? (
+                            <span className="flex min-w-0 items-center" title={`${projectPath || projectLabel} · ${machineLabel}`}>
+                                <span className="truncate">{projectLabel}</span>
+                                <span className="shrink-0 whitespace-pre"> · </span>
+                                <span className="shrink-[0.5] truncate">{machineLabel}</span>
+                            </span>
+                        ) : (
+                            <span className="truncate" title={[projectPath || projectLabel, machineLabel].filter(Boolean).join(' · ')}>
+                                {[projectLabel, machineLabel].filter(Boolean).join(' · ')}
+                            </span>
+                        )}
+                        <MachinePresence active={machineActive} withIcon={!machineLabel} />
                     </div>
                 ) : showPath || worktreeLabel ? (
                     <div

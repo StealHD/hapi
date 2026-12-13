@@ -336,6 +336,20 @@ describe('SessionHeader', () => {
         expect(screen.queryByTestId('session-header-reasoning')).not.toBeInTheDocument()
     })
 
+    it('uses the full machine directory for the mobile and desktop host dots', async () => {
+        const getMachines = vi.fn().mockResolvedValue({ machines: [
+            { id: 'other', active: true },
+            { id: 'mac', active: false, metadata: { host: 'Build Mac' } }
+        ] })
+        const { container } = renderHeaderWithApi(baseSession({
+            active: true, metadata: { path: '/repo', machineId: 'mac', host: 'mac' }
+        }), { getMachines } as unknown as ApiClient)
+        await waitFor(() => expect(container.querySelectorAll('[data-machine-presence="offline"]')).toHaveLength(2))
+        expect(getMachines).toHaveBeenCalledWith(true)
+        expect(screen.getByTestId('session-header-machine')).toHaveTextContent('Build Mac')
+        expect(container.querySelector('.chat-header')).not.toHaveTextContent(/online|offline/i)
+    })
+
     it('shows machine label and relative last-active age in the meta row', () => {
         const fiveMinutesAgo = Date.now() - 5 * 60_000
         renderHeader(baseSession({

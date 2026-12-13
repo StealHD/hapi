@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import type { CSSProperties } from 'react'
 import { formatMachineHealthInline, type MachineHealthPresentation } from '@/lib/machineHealth'
 import { MachineHealthTooltipBody } from '@/components/MachineHealthIndicator'
+import { MachinePresence } from '@/components/MachinePresence'
 import { HoverTooltip } from '@/components/HoverTooltip'
 import { CheckIcon } from '@/components/icons'
 import { cn } from '@/lib/utils'
@@ -11,6 +12,7 @@ import { useTranslation } from '@/lib/use-translation'
 export type MachineFilterItem = {
     id: string
     label: string
+    active?: boolean
     sessionCount: number
     healthPresentation: MachineHealthPresentation | null
 }
@@ -60,6 +62,7 @@ function MachineFilterChip(props: {
         >
             <span className="max-w-32 truncate">{machine.label}</span>
             <span className="tabular-nums opacity-70">({machine.sessionCount})</span>
+            <MachinePresence active={machine.active} />
         </ControlButton>
     )
 
@@ -74,6 +77,7 @@ function MachineFilterChip(props: {
             >
                 <span className="max-w-32 truncate">{machine.label}</span>
                 <span className="tabular-nums opacity-70">({machine.sessionCount})</span>
+                <MachinePresence active={machine.active} />
             </ControlButton>
         )
     }
@@ -146,6 +150,7 @@ export function MachineSummaryRow(props: { machine: MachineFilterItem }) {
         >
             <span className="max-w-32 truncate text-[var(--app-fg)]">{props.machine.label}</span>
             <span className="shrink-0 tabular-nums text-[var(--app-hint)]">({props.machine.sessionCount})</span>
+            <MachinePresence active={props.machine.active} />
             {hasHealth ? (
                 <span className="min-w-0 truncate tabular-nums text-[var(--app-hint)]">
                     {formatMachineHealthInline(props.machine.healthPresentation!, t('machine.health.diskInline'))}
@@ -175,6 +180,7 @@ export function MachineSummaryRow(props: { machine: MachineFilterItem }) {
 
 export function MachineFilterMenuRow(props: {
     label: string
+    active?: boolean
     count: number
     selected: boolean
     healthPresentation: MachineHealthPresentation | null
@@ -194,9 +200,10 @@ export function MachineFilterMenuRow(props: {
                 {props.selected ? <CheckIcon className="h-4 w-4" /> : null}
             </span>
             <span className="min-w-0 flex-1">
-                <span className="flex items-baseline gap-1.5">
+                <span className="flex items-center gap-1.5">
                     <span className="truncate text-[var(--app-fg)]">{props.label}</span>
                     <span className="shrink-0 tabular-nums text-xs text-[var(--app-hint)]">({props.count})</span>
+                    <MachinePresence active={props.active} />
                 </span>
                 {hasHealth ? (
                     <span className="mt-0.5 block truncate text-xs tabular-nums text-[var(--app-hint)]">
@@ -393,6 +400,7 @@ export function MachineFilterMenu(props: {
                             <MachineFilterMenuRow
                                 key={machine.id}
                                 label={machine.label}
+                                active={machine.active}
                                 count={machine.sessionCount}
                                 selected={props.value === machine.id}
                                 healthPresentation={machine.healthPresentation}

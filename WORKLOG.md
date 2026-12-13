@@ -8,96 +8,6 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
 ```json
 {
   "control_topics": [
-    "decisions",
-    "instructions",
-    "phase",
-    "verification"
-  ],
-  "recorded_on": "2026-12-09",
-  "result": "本地 HAPI 主工作目录使用 pr 分支并跟踪 origin/pr。将 custom 的 init-pro 配置和开发文档接入 pr，按该分支的桌面索引、成员客户端和设备视图更新开发入口。",
-  "status": "completed",
-  "task_id": "2026-12-09-hapi-local-pr",
-  "unresolved": [],
-  "validation": [
-    "对照 pr 源码 44e58f07 和 custom 文档提交 05bdab61 核对合入范围，涉及 8 个配置及文档文件。",
-    "Bun 1.4.4 构建 VitePress 成功。Hub 桌面索引 5 个测试、Web 设备筛选 25 个测试通过。",
-    "核对 81 处仓库内链接、9 个锚点、17 个 Bun 脚本和 8 个主题的源码路径。init-pro 结构检查通过。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
-    "architecture",
-    "capabilities",
-    "interface",
-    "verification"
-  ],
-  "recorded_on": "2026-12-09",
-  "result": "修复手机会话设置、中止和清空对话的回执。Codex 桌面会话在用户点选设置时接手原线程，校验实际权限并保留待发草稿。Web、iOS 和 Android 展示可用操作与失败原因。",
-  "status": "completed",
-  "task_id": "2026-12-09-hapi-mobile-session-controls",
-  "unresolved": [
-    "本机缺少完整 iOS 和 Android 测试工具链，原生设备验收待运行。"
-  ],
-  "validation": [
-    "仓库类型检查、19 项真实 Codex 集成测试及手机尺寸 WebKit 验收通过。WebKit 验证了快速档双向切换、模型空目录、权限重新确认和失败保留草稿。",
-    "Hub 全量 2497 项、Shared 全量 648 项、Relay 全量 118 项通过。Web 全量 5228 项通过，存储键登记用例在基线复现失败。CLI 全量有一项 macOS 上的 Linux 平台用例失败和一项并发超时，并发用例单独复跑通过。",
-    "iOS HapiClient 模块构建通过。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
-    "architecture",
-    "capabilities",
-    "interface",
-    "verification"
-  ],
-  "recorded_on": "2026-12-09",
-  "result": "手机 Web/PWA 在 Mac 持有 Codex 会话写锁时将待回复和审批设为只读，重新检查原请求后再启用操作。项目行和全局新建入口可直接创建 Codex 会话，历史启动错误收起到诊断详情。",
-  "status": "completed",
-  "task_id": "2026-12-09-hapi-mobile-approval-quick-project",
-  "unresolved": [
-    "CLI 全量在基线复现 Cursor 通知规则和 OpenCode Linux 监听器用例失败。Web 全量在基线复现存储键登记用例失败。"
-  ],
-  "validation": [
-    "仓库类型检查、Hub 全量 2506 项、Shared 和 Relay 全量通过。",
-    "Codex Runner 定向与本机 app-server 集成共 147 项通过，覆盖独占冲突、共享后台回复和释放后重新检查。",
-    "最终 Web 定向 182 项通过。手机尺寸触屏 WebKit 使用模拟 Hub 验证只读审批、重新检查及两个项目会话快捷入口。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
-    "architecture",
-    "capabilities",
-    "interface",
-    "verification"
-  ],
-  "recorded_on": "2026-12-09",
-  "result": "手机 Web/PWA 用右下角主按钮切换发送和中止，有草稿时可在会话菜单中止。Runner 核实当前回合和 Codex 写锁后执行中止。手机项目行距压缩并移除自动原生 App 推广弹层。",
-  "status": "completed",
-  "task_id": "2026-12-09-hapi-mobile-composer-controls",
-  "unresolved": [
-    "CLI 全量的 4 项 Cursor 通知规则与 OpenCode Linux 监听器失败及 Web 全量的 1 项设置存储键失败，均在 6a6fb9c9 基线复现。"
-  ],
-  "validation": [
-    "Bun 1.4.4 类型检查、Web 构建和协议样本生成通过。CLI Codex 定向 118 项，Hub 全量 2507 项，Shared 全量 648 项和 Relay 全量 118 项通过。",
-    "iPhone 尺寸触屏 WebKit 联调实际 Codex 和隔离的 Hub、Runner。验证连续两轮、原生中断记录、独立写入者冲突、释放后重试、草稿保留及切回桌面工具栏。",
-    "在 393 CSS px 视口量出项目行中心距 44 px 和快捷创建热区 44 × 44 px，验证旧推广状态下无弹层及关于页的商店链接。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
     "verification"
   ],
   "recorded_on": "2026-12-09",
@@ -401,6 +311,75 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
     "Web 和 Vite 配置类型检查通过，PWA 更新及标题相关测试 17 项通过。",
     "生产构建核对 9 个清单图标和 Apple 图标的尺寸、内容摘要、旧 URL 与离线预缓存，安装入口和范围保持不变。",
     "自适应图标在 192 和 512 两种尺寸的翼尖均在圆形安全区以内。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-13",
+  "result": "最近会话、主机分组、项目列表、主机筛选和会话标题使用主机目录的在线状态，绿实点表示在线，灰空心点表示离线。未知主机不显示状态，读屏仍可获取说明。",
+  "status": "completed",
+  "task_id": "2026-12-13-inkite-session-host-presence",
+  "unresolved": [],
+  "validation": [
+    "Web 类型检查、生产构建、22 个文件的 445 项单元测试和 12 项 Chrome、WebKit 浏览器回归通过。",
+    "本地预览模拟主机断线与重连，核对已停止会话、主机折叠、320 像素长名称、桌面主机筛选和聊天标题。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-13",
+  "result": "会话搜索面板按可见视口确定高度，切换显示、主机和排序时固定标签与首排选项的位置。长列表在面板内滚动，更多筛选保留展开动画。",
+  "status": "completed",
+  "task_id": "2026-12-13-stable-session-filter-height",
+  "unresolved": [],
+  "validation": [
+    "Web 类型检查与生产构建通过，Chrome、WebKit 共 22 项相关浏览器回归通过。",
+    "在 393 像素宽的两台主机场景复现标签原先下移 50 像素。修复后在 320 和 393 像素宽的预览中，用初始坐标连续点选均无偏移。",
+    "模拟短视口、零匹配和减少动态效果，复测切换主机以及清空和重新筛选。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-13",
+  "result": "底部四个入口共用随当前主题变化的半透明选中胶囊。深色模式下加深选中区域，图标和文字使用主题色，保留玻璃滑动效果。",
+  "status": "completed",
+  "task_id": "2026-12-13-inkite-dock-selection",
+  "unresolved": [],
+  "validation": [
+    "Web 类型检查和生产构建通过。Chrome 与 WebKit 共 30 项相关回归通过，覆盖窄屏、快速切换、减少动态效果和无 WebGL 场景。",
+    "本地预览检查四个入口的选中位置，以及深色、浅色、OLED 和高对比度下的显示。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-13",
+  "result": "会话筛选、创建项目、设置、会话文件、定时发送和终端的分段单选按钮与底栏共用选中胶囊的颜色、阴影和内边距。保留原生单选框与标签键盘操作，限制动画画布引起的横向滚动。",
+  "status": "completed",
+  "task_id": "2026-12-13-inkite-glass-segment-selection",
+  "unresolved": [],
+  "validation": [
+    "Web 类型检查、生产构建及 59 个文件的 770 项单元测试通过。Chrome 与 WebKit 的 36 项相关浏览器回归通过。",
+    "本地预览按深色、浅色、OLED、Nord 检查 80 个选中位置及配色，覆盖 320 像素窄屏和 125% 字号。复测快速连点、高对比度、减少动态效果和筛选面板横向滚动。"
   ]
 }
 ```

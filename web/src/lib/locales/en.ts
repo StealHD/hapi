@@ -144,6 +144,8 @@ export default {
   'sessions.activity.bySession': 'By session',
   'sessions.activity.byMachine': 'By host and project',
   'sessions.activity.unknownMachine': 'Unknown host',
+  'sessions.activity.hostOnline': 'Host online',
+  'sessions.activity.hostOffline': 'Host offline',
   'sessions.activity.shownAbove': '{count} shown above',
   'sessions.activity.projectOne': '{count} project',
   'sessions.activity.projects': '{count} projects',

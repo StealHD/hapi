@@ -130,6 +130,24 @@ describe('SessionList machine filter', () => {
         window.localStorage.setItem('hapi-session-list-layout', 'projects')
     })
 
+    it('shows a dot for the owning host independently of session activity and skips unknown hosts', () => {
+        localStorage.setItem('hapi-session-list-layout', 'recent')
+        const { container } = renderSessionList([
+            makeSession({ id: 'stopped', active: false, hasConversationContent: true, metadata: { path: '/work/app', machineId: 'machine-1' } }),
+            makeSession({ id: 'running', active: true, thinking: true, metadata: { path: '/work/app', machineId: 'machine-2' } }),
+            makeSession({ id: 'missing', hasConversationContent: true, metadata: { path: '/archive', machineId: 'old-id' } }),
+        ], {
+            'machine-1': makeMachine({ id: 'machine-1', active: true }),
+            'machine-2': makeMachine({ id: 'machine-2', active: false }),
+        })
+        const row = (id: string) => container.querySelector<HTMLElement>(`[data-session-row-id="${id}"]`)!
+        expect(within(row('stopped')).getByRole('img', { name: 'Host online' })).toBeEmptyDOMElement()
+        expect(within(row('running')).getByRole('img', { name: 'Host offline' })).toBeEmptyDOMElement()
+        expect(row('running').querySelector('.recent-activity-ring')).toBeInTheDocument()
+        expect(row('missing').querySelector('[data-machine-presence]')).toBeNull()
+        expect(container).not.toHaveTextContent(/online|offline/i)
+    })
+
     it('quick-starts from the activity project root and omits the action outside allowed or online hosts', () => {
         localStorage.setItem('hapi-session-list-layout', 'recent')
         localStorage.setItem('hapi-session-list-activity-grouping', 'machine')
@@ -157,6 +175,13 @@ describe('SessionList machine filter', () => {
         )
 
         expect(container.querySelectorAll('[data-activity-project]')).toHaveLength(3)
+        for (const id of ['mac', 'offline']) {
+            const host = container.querySelector<HTMLElement>(`[data-activity-machine-id="${id}"]`)!
+            expect(host.querySelectorAll('[data-machine-presence]')).toHaveLength(1)
+            const dot = host.querySelector('.activity-host-toggle [data-machine-presence]')
+            expect(dot).toHaveAttribute('data-machine-presence', id === 'mac' ? 'online' : 'offline')
+            expect(dot).toBeEmptyDOMElement()
+        }
         const launch = screen.getByRole('button', { name: 'New session in this directory' })
         const project = launch.closest<HTMLElement>('[data-activity-project]')!
         expect(project).toHaveAttribute('data-activity-project', '/work/app')
@@ -185,6 +210,8 @@ describe('SessionList machine filter', () => {
         for (const id of ['first', 'second']) {
             const section = within(container.querySelector<HTMLElement>('[data-device-id="' + id + '"]')!)
             const button = section.getByRole('button', { expanded: false })
+            expect(button.querySelector('[data-machine-presence]')).toHaveAttribute('data-machine-presence', id === 'first' ? 'online' : 'offline')
+            expect(button).not.toHaveTextContent(/online|offline/i)
             fireEvent.click(button)
             expect(section.getByRole('button', { expanded: true })).toBeTruthy()
             expect(section.getByText('Shared display name')).toBeTruthy()

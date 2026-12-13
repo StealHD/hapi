@@ -138,6 +138,8 @@ export default {
   'sessions.activity.bySession': 'セッション別',
   'sessions.activity.byMachine': 'ホストとプロジェクト別',
   'sessions.activity.unknownMachine': '不明なホスト',
+  'sessions.activity.hostOnline': 'ホストはオンライン',
+  'sessions.activity.hostOffline': 'ホストはオフライン',
   'sessions.activity.shownAbove': '{count} 件は上に表示済み',
   'sessions.activity.projectOne': 'プロジェクト {count} 件',
   'sessions.activity.projects': 'プロジェクト {count} 件',

@@ -144,6 +144,8 @@ export default {
   'sessions.activity.bySession': '按会话',
   'sessions.activity.byMachine': '按主机和项目',
   'sessions.activity.unknownMachine': '未知主机',
+  'sessions.activity.hostOnline': '主机在线',
+  'sessions.activity.hostOffline': '主机离线',
   'sessions.activity.shownAbove': '{count} 条已在上方显示',
   'sessions.activity.projectOne': '{count} 个项目',
   'sessions.activity.projects': '{count} 个项目',

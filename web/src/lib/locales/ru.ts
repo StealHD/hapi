@@ -101,6 +101,8 @@ export default {
   'sessions.activity.bySession': 'По сессиям',
   'sessions.activity.byMachine': 'По хостам и проектам',
   'sessions.activity.unknownMachine': 'Неизвестный хост',
+  'sessions.activity.hostOnline': 'Хост онлайн',
+  'sessions.activity.hostOffline': 'Хост офлайн',
   'sessions.activity.shownAbove': 'Показано выше: {count}',
   'sessions.activity.projectOne': 'Проекты: {count}',
   'sessions.activity.projects': 'Проекты: {count}',

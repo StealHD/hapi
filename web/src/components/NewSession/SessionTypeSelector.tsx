@@ -20,7 +20,7 @@ export function SessionTypeSelector(props: {
         return (
             <div className="flex flex-col gap-1.5 px-3 py-3">
                 <span className="text-xs font-medium text-[var(--app-hint)]">{t('newSession.type')}</span>
-                <div className="project-type" role="radiogroup" data-glass-host="" aria-label={t('newSession.type')}>
+                <div className="app-glass-segments project-type" role="radiogroup" data-glass-host="" aria-label={t('newSession.type')}>
                     <GlassLens value={props.sessionType} follow="label[data-selected]" orientation="horizontal" disabled={props.isDisabled} />
                     <span className="app-glass-selection" data-glass-highlight="" aria-hidden="true" />
                     {(['simple', 'worktree'] as const).map(type => (

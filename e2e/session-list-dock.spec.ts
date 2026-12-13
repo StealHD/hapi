@@ -317,35 +317,79 @@ test('the PWA dock follows the active page background and accent without WebGL',
     const frame = page.locator('.session-dock-frame')
     const actions = dock(page)
     const selectedIcon = findButton(page).locator('.session-dock-glyph')
+    const selectedLabel = findButton(page).locator('.session-dock-label')
+    const pill = actions.locator('.session-dock-selection-pill')
     const create = actions.getByRole('button', { name: '创建项目' })
     const transparent = 'rgba(0, 0, 0, 0)'
-    const tint = (background: string, foreground: string) => page.evaluate(({ background, foreground }) => {
+    const color = (value: string) => page.evaluate(value => {
         const sample = document.createElement('span')
-        sample.style.backgroundColor = `color-mix(in srgb, color-mix(in srgb, ${foreground} 8%, ${background}) 72%, transparent)`
+        sample.style.backgroundColor = value
         document.body.append(sample)
         const computed = getComputedStyle(sample).backgroundColor
         sample.remove()
         return computed
-    }, { background, foreground })
+    }, value)
+    const tint = (background: string, foreground: string) =>
+        color(`color-mix(in srgb, color-mix(in srgb, ${foreground}, ${background}) 72%, transparent)`)
     await expect(frame).toHaveCSS('background-color', transparent)
-    await expect(actions).toHaveCSS('background-color', await tint('#fbfbfc', '#0b0b0c'))
-    await expect(actions.locator('.session-dock-selection-pill')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+    await expect(actions).toHaveCSS('background-color', await tint('#fbfbfc', '#0b0b0c 8%'))
+    await expect(pill).toHaveCSS('background-color', await color('color-mix(in srgb, white 86%, transparent)'))
+    await expect(selectedLabel).toHaveCSS('color', 'rgb(27, 91, 204)')
     await expect(selectedIcon).toHaveCSS('color', 'rgb(50, 145, 255)')
     await page.emulateMedia({ colorScheme: 'dark' })
     await expect(frame).toHaveCSS('background-color', transparent)
-    await expect(actions).toHaveCSS('background-color', await tint('#08090a', '#f4f4f5'))
+    await expect(actions).toHaveCSS('background-color', await tint('#08090a', '#f4f4f5 15%'))
+    await expect(pill).toHaveCSS('background-color', await color('color-mix(in srgb, #08090a 74%, transparent)'))
+    await expect(selectedLabel).toHaveCSS('color', 'rgb(50, 145, 255)')
 
     await page.evaluate(() => {
         document.documentElement.style.setProperty('--app-bg', '#162533')
         document.documentElement.style.setProperty('--app-accent', '#58a6cf')
     })
     await expect(frame).toHaveCSS('background-color', transparent)
-    await expect(actions).toHaveCSS('background-color', await tint('#162533', '#f4f4f5'))
+    await expect(actions).toHaveCSS('background-color', await tint('#162533', '#f4f4f5 15%'))
+    await expect(pill).toHaveCSS('background-color', await color('color-mix(in srgb, #162533 74%, transparent)'))
+    await expect(selectedLabel).toHaveCSS('color', 'rgb(88, 166, 207)')
     await expect(selectedIcon).toHaveCSS('color', 'rgb(88, 166, 207)')
     await expect(create).toHaveCSS('background-color', transparent)
     await expect(create.locator('.session-dock-glyph')).not.toHaveCSS('color', 'rgb(88, 166, 207)')
     await findButton(page).tap()
     await expect(findPanel(page)).toBeVisible()
+})
+
+test('single-choice filters and project type match the dock without changing independent filters', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+    await openList(page, { layout: 'default', multipleMachines: true })
+    const selection = dock(page).locator('.session-dock-selection-pill')
+    const [fill, shadow] = await selection.evaluate(el => {
+        const style = getComputedStyle(el)
+        return [style.backgroundColor, style.boxShadow]
+    })
+    const checkSelection = async (group: Locator, selected: Locator) => {
+        const pill = group.locator('.app-glass-selection')
+        await expect(pill).toHaveCSS('background-color', fill)
+        await expect(pill).toHaveCSS('box-shadow', shadow)
+        await expect(selected).toHaveCSS('color', 'rgb(50, 145, 255)')
+        await expect(pill).toHaveCSS('opacity', '1')
+        const box = (await pill.boundingBox())!
+        const target = (await selected.boundingBox())!
+        expect(Math.abs(box.x - target.x)).toBeLessThan(1)
+        expect(Math.abs(box.width - target.width)).toBeLessThan(1)
+    }
+
+    await findButton(page).tap()
+    const categories = findPanel(page).getByRole('radiogroup', { name: '筛选' })
+    const hosts = categories.getByRole('radio', { name: '主机' })
+    await hosts.tap()
+    await checkSelection(categories, hosts)
+    await expect(findPanel(page).getByRole('button', { name: '全部主机' })).not.toHaveCSS('background-color', fill)
+
+    await dock(page).getByRole('button', { name: '创建项目' }).tap()
+    const type = page.locator('.project-type')
+    const worktree = type.getByText('工作树', { exact: true })
+    await worktree.tap()
+    await expect(type.getByRole('radio', { name: '工作树' })).toBeChecked()
+    await checkSelection(type, worktree)
 })
 
 test('the phone defaults to recent sessions and keeps the project layout selectable', async ({ page }) => {
@@ -708,6 +752,37 @@ test('search accepts input, preserves and clears a query, and switches scope', a
     await expect(input).toHaveValue('')
     await trigger.tap()
     await expect(trigger).toHaveAttribute('aria-current', 'page')
+})
+
+test('keeps filter tap targets in place when the hosts fit on one row', async ({ page }) => {
+    await openList(page, { layout: 'default', multipleMachines: true })
+    await findButton(page).tap()
+    const panel = findPanel(page)
+    await expect(panel).toBeVisible()
+    await panel.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+    const layout = () => panel.evaluate(el => ({
+        height: el.getBoundingClientRect().height,
+        tabs: el.querySelector('[role="radiogroup"]')!.getBoundingClientRect().top,
+        options: el.querySelector('.session-dock-filter-body > [data-open] .session-dock-filter-options')!.getBoundingClientRect().top,
+    }))
+    const initial = await layout()
+    const tabs = panel.getByRole('radio')
+    // Reuse the original touch coordinates. Locator.tap() would follow a moving target.
+    const points = await tabs.evaluateAll(items => items.map(item => {
+        const rect = item.getBoundingClientRect()
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+    }))
+    for (const index of [1, 2, 0, 1]) {
+        const { x, y } = points[index]!
+        await page.touchscreen.tap(x, y)
+        await expect(tabs.nth(index)).toBeChecked()
+        expect(await layout()).toEqual(initial)
+    }
+    await panel.getByRole('button', { name: 'Windows', exact: true }).tap()
+    await expect(panel.getByText('匹配 4 条会话')).toBeVisible()
+    expect(await layout()).toEqual(initial)
+    const body = panel.locator('.session-dock-filter-body')
+    expect(await body.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
 })
 
 test('floats the count and reset over the filter options and above the keyboard', async ({ page }) => {

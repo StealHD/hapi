@@ -8,6 +8,7 @@ import { useTranslation } from '@/lib/use-translation'
 import type { SessionSummary } from '@/types/api'
 import { GlassButton } from './liquid-glass/glass-button'
 import { MachineIcon } from './icons'
+import { MachinePresence } from './MachinePresence'
 import { ControlButton } from './ui/glass-controls'
 import { headerLensOptics } from './ui/glass-optics'
 import './recent-session-activity.css'
@@ -62,6 +63,7 @@ function RecentRows({ sessions, getVisibleRows, renderRow }: RecentRowsProps) {
 type ActivityProps = RecentRowsProps & {
     matches: SessionSummary[] | null
     getMachineLabel: (id: string) => string
+    getMachineActive: (id: string | null) => boolean | undefined
     leaderIdByMember: ReadonlyMap<string, string>
     selectedId?: string | null
     searching: boolean
@@ -194,7 +196,10 @@ export function RecentSessionActivity(props: ActivityProps) {
                     onClick={() => remember(hostKey, !open)}>
                     <Chevron open={open} />
                     <MachineIcon className="size-4 shrink-0 text-[var(--app-hint)]" />
-                    <span className="min-w-0 truncate" title={label}>{label}</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate" title={label}>{label}</span>
+                        <MachinePresence active={props.getMachineActive(host.id)} />
+                    </span>
                     <span className="activity-totals">{projectCount} · {sessionCount}</span>
                 </ControlButton>
                 <div id={rowsId} hidden={!open}>

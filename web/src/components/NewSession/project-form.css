@@ -64,32 +64,19 @@
     font-size: .875rem;
 }
 
-.project-type {
-    position: relative;
-    isolation: isolate;
+.project-type.app-glass-segments {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 4px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--app-fg) 4%, var(--app-dialog-bg));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-fg) 5%, transparent);
+    gap: 0;
 }
 
 /* The native radios own focus and selection. The lens only follows them. */
 .project-type .app-glass-selection {
     position: absolute;
-    inset-block: 4px;
-    inset-inline-start: 4px;
-    width: calc(50% - 4px);
-    border-radius: inherit;
+    inset-block: var(--glass-segment-inset);
+    inset-inline-start: var(--glass-segment-inset);
+    width: calc(50% - var(--glass-segment-inset));
     pointer-events: none;
-    background: var(--app-dialog-bg);
-    box-shadow: inset 0 0 0 1px var(--app-divider), 0 1px 4px rgb(0 0 0 / 7%);
-}
-
-:is([data-theme="dark"], [data-theme="oled"]) .project-type .app-glass-selection {
-    background: color-mix(in srgb, var(--app-fg) 11%, var(--app-dialog-bg));
-    box-shadow: inset 0 0 0 1px var(--app-divider), 0 2px 5px rgb(0 0 0 / 13%);
 }
 
 .project-type:has(label:last-of-type[data-selected]) .app-glass-selection {
@@ -100,19 +87,10 @@
     translate: -100% 0;
 }
 
-.project-type[data-glass-moving] .app-glass-selection {
-    opacity: 0;
-}
-
 @media (prefers-reduced-motion: no-preference) {
     .project-type .app-glass-selection {
         transition: translate 280ms cubic-bezier(.25, 1.18, .38, 1);
     }
-}
-
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-    .project-type [data-glass-lens] { display: none; }
-    .project-type[data-glass-moving] .app-glass-selection { opacity: 1; }
 }
 
 .project-type label {
@@ -122,13 +100,10 @@
     place-items: center;
     padding-inline: 6px;
     border-radius: inherit;
-    color: var(--app-hint);
     font-size: .875rem;
     font-weight: 600;
     cursor: pointer;
 }
-
-.project-type:not([data-glass-traveling]) label:has(:checked) { color: var(--app-fg); }
 
 .project-type label:has(:disabled) {
     opacity: .6;
@@ -252,7 +227,6 @@
     }
 
     .project-actions canvas { display: none; }
-    .project-type label:has(:checked) { box-shadow: inset 0 0 0 2px currentColor; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

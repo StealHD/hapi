@@ -6,6 +6,7 @@ import { MessageIcon, PlusIcon, SearchIcon } from '@/components/icons'
 import { SessionListActionButton } from '@/components/SessionListActionButton'
 import { useSessionListViewport } from '@/hooks/useSessionListViewport'
 import { useTranslation } from '@/lib/use-translation'
+import '@/components/ui/glass-segments.css'
 
 type Destination = '/sessions' | '/sessions/new' | '/browse' | '/settings'
 
@@ -229,7 +230,7 @@ export function WorkspaceDock({ enabled, children, browseIcon, settingsIcon }: {
                                     '--dock-action-count': actions.length,
                                     '--dock-active-index': actions.findIndex(([path]) => path === destination),
                                 } as CSSProperties}>
-                                    <div className="session-dock-selection-pill" data-glass-highlight="" />
+                                    <div className="session-dock-selection-pill app-glass-selection" data-glass-highlight="" />
                                 </div>
                                 {actions.map(([path, label, icon]) => (
                                     <SessionListActionButton key={path} dock label={t(label)} icon={icon}

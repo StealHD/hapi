@@ -33,7 +33,8 @@ test.describe('settings responsive layout', () => {
         await expect(appearance).not.toHaveAttribute('data-glass-moving', '')
         await expect(dark).toBeChecked()
         await expect(dark).toBeFocused()
-        await expect(dark).toHaveCSS('color', 'rgb(244, 244, 245)')
+        await expect(dark).toHaveCSS('color', 'rgb(50, 145, 255)')
+        await expect(dark.locator('.app-glass-selection')).toHaveCSS('opacity', '1')
     })
 
     test('theme and type previews follow the selection on a narrow screen with large text', async ({ page }) => {

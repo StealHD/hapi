@@ -5,7 +5,15 @@
     --glass-shine: rgb(255 255 255 / 70%);
     --glass-fill: var(--app-secondary-bg);
     --glass-track: color-mix(in srgb, var(--app-fg) 5%, transparent);
-    --glass-highlight: var(--app-dialog-bg);
+    /* Sliding single-choice controls share this palette with the workspace dock. */
+    --glass-segment-inset: 4px;
+    --glass-segment-track: color-mix(in srgb, var(--app-fg) 8%, var(--app-bg));
+    --glass-segment-fill: color-mix(in srgb, var(--glass-segment-track) 72%, transparent);
+    --glass-segment-ink: color-mix(in srgb, var(--app-fg) 32%, var(--app-hint));
+    --glass-selection-ink: var(--app-link);
+    --glass-selection-color: var(--app-dialog-bg);
+    --glass-selection-alpha: 86%;
+    --glass-selection-shadow: inset 0 1px 0 rgb(255 255 255 / 60%), 0 1px 4px rgb(0 0 0 / 7%);
     --glass-panel-fill: var(--app-dialog-bg);
     --glass-shadow: 0 8px 28px rgb(0 0 0 / 9%), 0 1px 3px rgb(0 0 0 / 5%);
 }
@@ -14,7 +22,12 @@
     --glass-rim: color-mix(in srgb, var(--app-fg) 14%, transparent);
     --glass-shine: rgb(255 255 255 / 16%);
     --glass-track: color-mix(in srgb, var(--app-fg) 8%, transparent);
-    --glass-highlight: color-mix(in srgb, var(--app-fg) 21%, var(--app-secondary-bg));
+    --glass-segment-track: color-mix(in srgb, var(--app-fg) 15%, var(--app-bg));
+    --glass-segment-ink: color-mix(in srgb, var(--app-fg) 90%, var(--app-hint));
+    --glass-selection-ink: var(--app-accent);
+    --glass-selection-color: var(--app-bg);
+    --glass-selection-alpha: 74%;
+    --glass-selection-shadow: inset 1px 2px 8px rgb(255 255 255 / 4%), 0 1px 1px rgb(255 255 255 / 3%);
     --glass-shadow: 0 10px 32px rgb(0 0 0 / 24%);
 }
 

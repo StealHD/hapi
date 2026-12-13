@@ -40,6 +40,7 @@ import {
 import { formatGithubPrChipDetailParts } from '@/components/SessionPrChip'
 import { useMachines } from '@/hooks/queries/useMachines'
 import { useMachineLabels } from '@/hooks/useMachineLabels'
+import { MachinePresence } from '@/components/MachinePresence'
 import { formatAbsoluteDateTime, formatRelativeTime } from '@/lib/relativeTime'
 import { useSessionHeaderMetadata } from '@/hooks/useSessionHeaderMetadata'
 import { formatSessionHeaderTimestamp } from '@/lib/sessionHeaderTimestamp'
@@ -230,7 +231,8 @@ export function SessionHeader(props: {
     const piSessionId = session.metadata?.flavor === 'pi'
         ? session.metadata.piSessionId?.trim() || null
         : null
-    const { machines } = useMachines(api, Boolean(api))
+    const { machines } = useMachines(api, Boolean(api), true)
+    const machineActive = machines.find(machine => machine.id === session.metadata?.machineId)?.active
     const machineLabelsById = useMachineLabels(machines)
     const machineLabel = useMemo(
         () => resolveSessionHeaderMachineLabel(session, machineLabelsById),
@@ -496,6 +498,7 @@ export function SessionHeader(props: {
                                 {mobileSecondary === 'createdAt' && createdAtLabel ? <span className="truncate">{headerMetadata.showLabels ? `${t('session.header.createdAt')}: ` : ''}{createdAtLabel}</span> : null}
                                 {mobileSecondary === 'worktree' && worktreeBranch ? <span className="truncate">{headerMetadata.showLabels ? `${t('session.item.worktree')}: ` : ''}{worktreeBranch}</span> : null}
                                 {mobileSecondary === 'fastMode' ? <span className="truncate text-[var(--app-icon-fg)]">fast</span> : null}
+                                {headerMetadata.machine && <MachinePresence active={machineActive} withIcon={mobileSecondary !== 'machine'} />}
                             </div>
                         ) : null}
                         <div className="hidden flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[var(--app-hint)] sm:flex">
@@ -511,8 +514,9 @@ export function SessionHeader(props: {
                                 </span>
                             ) : null}
                             {headerMetadata.machine && machineLabel ? (
-                                <span data-testid="session-header-machine" className="max-w-[12rem] truncate" title={machineLabel}>
-                                    {headerMetadata.showLabels ? `${t('session.item.machine')}: ` : ''}{machineLabel}
+                                <span data-testid="session-header-machine" className="inline-flex min-w-0 items-center gap-1.5" title={machineLabel}>
+                                    <span className="max-w-[12rem] truncate">{headerMetadata.showLabels ? `${t('session.item.machine')}: ` : ''}{machineLabel}</span>
+                                    <MachinePresence active={machineActive} />
                                 </span>
                             ) : null}
                             {ageLabel ? (

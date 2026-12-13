@@ -1,19 +1,18 @@
 /* One clear surface for all four targets. GlassLayer removes its CSS fallback
    after first paint. Leave room outside the rim for the moving lens. */
 .session-dock-frame .session-dock {
-    --glass-tint: color-mix(in srgb, var(--app-fg) 8%, var(--app-bg));
+    --glass-tint: var(--glass-segment-track);
     --glass-selected-icon: var(--dock-accent);
-    --dock-gap: 4px;
-    --dock-inset: 5px;
+    --dock-gap: 2px;
     gap: var(--dock-gap);
-    padding: var(--dock-inset);
+    padding: var(--glass-segment-inset);
     background-color: var(--glass-tint);
     box-shadow: inset 0 0 0 1px var(--glass-rim), inset 0 1px 0 var(--glass-shine), var(--glass-shadow);
 }
 
 @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     .session-dock-frame .session-dock {
-        background-color: color-mix(in srgb, var(--glass-tint) 72%, transparent);
+        background-color: var(--glass-segment-fill);
         -webkit-backdrop-filter: blur(16px) saturate(120%);
         backdrop-filter: blur(16px) saturate(120%);
     }
@@ -22,7 +21,7 @@
 .session-dock-selection {
     --dock-direction: 1;
     position: absolute;
-    inset: var(--dock-inset);
+    inset: var(--glass-segment-inset);
     pointer-events: none;
 }
 
@@ -36,9 +35,6 @@
     inset-block: 0;
     inset-inline-start: 0;
     width: var(--dock-pill-width);
-    border-radius: 999px;
-    background-color: var(--glass-highlight);
-    box-shadow: inset 0 1px 0 var(--glass-shine), 0 1px 4px rgb(0 0 0 / 10%);
     transform: translateX(calc(var(--dock-direction) * var(--dock-active-index) * (100% + var(--dock-gap))));
 }
 
@@ -71,15 +67,10 @@
     .session-dock[data-glass-moving] .session-dock-selection {
         opacity: 1;
     }
-
-    .session-dock-selection-pill {
-        outline: 1px solid currentColor;
-    }
 }
 
-.session-dock-action[data-active],
-.session-dock-action:active {
-    color: var(--dock-ink);
+.session-dock:not([data-glass-traveling]) .session-dock-action[data-active] {
+    color: var(--glass-selection-ink);
 }
 
 .session-dock:not([data-glass-traveling]) .session-dock-action[data-active] .session-dock-glyph,
@@ -262,14 +253,17 @@
     }
 }
 
-[data-recent-idle]::before {
+/* Keep agent readiness on the avatar, separate from the host's connection label. */
+.recent-session-avatar[data-recent-idle]::before {
     content: "";
-    display: inline-block;
+    position: absolute;
+    top: 0;
+    inset-inline-end: 0;
     width: 6px;
     height: 6px;
-    margin-inline-end: 5px;
-    vertical-align: 0.14em;
-    background: var(--app-badge-success-text);
+    background: var(--app-bg);
+    border: 1.5px solid var(--app-accent);
+    box-shadow: 0 0 0 1.5px var(--app-bg);
     border-radius: 50%;
 }
 

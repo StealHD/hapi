@@ -14,6 +14,7 @@ import {
     type MachineFilterItem,
     type MachineFilterMenuAnchor
 } from '@/components/MachineFilterBar'
+import { MachinePresence } from '@/components/MachinePresence'
 import { SessionDateFilterMenuRow, SessionDateRangePicker } from '@/components/SessionDateFilter'
 import {
     isDefaultSessionListView,
@@ -332,8 +333,11 @@ export function SessionListDockSearchPanel(props: SessionListViewOptions & {
                                     {t('sessions.dock.allMachines')}
                                 </FilterChip>
                                 {props.machines.map(machine => (
-                                    <FilterChip key={machine.id} aria-pressed={props.machineFilter === machine.id} onClick={() => props.onMachineChange?.(machine.id)}>
-                                        {machine.label}
+                                    <FilterChip key={machine.id} aria-label={machine.label} aria-pressed={props.machineFilter === machine.id}
+                                        aria-description={machine.active === undefined ? undefined : t(machine.active ? 'sessions.activity.hostOnline' : 'sessions.activity.hostOffline')}
+                                        onClick={() => props.onMachineChange?.(machine.id)}>
+                                        <span className="truncate">{machine.label}</span>
+                                        <MachinePresence active={machine.active} />
                                     </FilterChip>
                                 ))}
                             </div>
@@ -584,9 +588,10 @@ export function SessionListViewMenu(props: SessionListViewOptions & {
                 <div role="group" aria-label={t('sessions.machineFilter.label')}>
                     <div className="mx-3 my-1 h-px bg-[var(--app-divider)]" />
                     <SectionLabel>{t('sessions.machineFilter.label')}</SectionLabel>
-                    {[{ id: null, label: t('sessions.machineFilter.all'), sessionCount: props.totalCount ?? 0, healthPresentation: null }, ...props.machines].map(machine => (
+                    {[{ id: null, label: t('sessions.machineFilter.all'), sessionCount: props.totalCount ?? 0, healthPresentation: null, active: undefined }, ...props.machines].map(machine => (
                         <MachineFilterMenuRow key={machine.id ?? 'all'}
                             label={machine.label}
+                            active={machine.active}
                             count={machine.sessionCount}
                             selected={props.machineFilter === machine.id}
                             healthPresentation={machine.healthPresentation}
