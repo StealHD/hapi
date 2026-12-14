@@ -4,7 +4,6 @@ import { ControlButton } from '@/components/ui/glass-controls'
 import './chat-chrome.css'
 import { isLiveLifecycleState } from '@hapi/protocol/sessionLifecycle'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { NativeAppPromoButton } from '@/components/NativeAppPromo'
 import { useIsMutating, useQueryClient } from '@tanstack/react-query'
 import type { Session } from '@/types/api'
 import type { ApiClient } from '@/api/client'
@@ -548,7 +547,6 @@ export function SessionHeader(props: {
                         </div>
                     </div>
 
-                    <NativeAppPromoButton className="hidden split:block" />
                     <GlassButtonGroup material="clear" aria-label={t('session.more')} className="workspace-clear-group chat-header-tools">
                         {props.onToggleFiles ? (
                             <GlassButtonGroupItem

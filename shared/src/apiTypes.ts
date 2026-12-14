@@ -264,6 +264,8 @@ export const AbortSessionRequestSchema = z.object({
     expectedTurnId: z.string().min(1).max(128).optional()
 })
 
+export const OpenCodexDesktopRequestSchema = z.object({ recheck: z.literal(true).optional() }).strict()
+
 export const SessionPermissionModeRequestSchema = z.object({
     mode: PermissionModeSchema
 })

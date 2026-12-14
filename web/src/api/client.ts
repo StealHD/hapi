@@ -953,8 +953,11 @@ export class ApiClient {
             `/api/sessions/${encodeURIComponent(sessionId)}/project-history${cursor ? '?cursor=' + encodeURIComponent(cursor) : ''}`)
     }
 
-    async watchCodexDesktop(sessionId: string): Promise<void> {
-        await this.request('/api/sessions/' + encodeURIComponent(sessionId) + '/desktop/open', { method: 'POST' })
+    async watchCodexDesktop(sessionId: string, options?: { recheck: true }): Promise<void> {
+        await this.request('/api/sessions/' + encodeURIComponent(sessionId) + '/desktop/open', {
+            method: 'POST',
+            ...(options?.recheck && { body: JSON.stringify({ recheck: true }) })
+        })
     }
 
     async resumeSession(sessionId: string, opts?: { permissionMode?: string }): Promise<string> {

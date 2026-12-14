@@ -53,6 +53,7 @@ export function inactiveSessionCanResume(
     userMessageCount: number,
     cursorChatOnDisk?: boolean,
 ): boolean {
+    if (session.metadata?.codexDesktop && session.metadata.conversationHistoryDiverged) return false
     if (session.active) {
         return true
     }

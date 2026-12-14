@@ -3,6 +3,7 @@ import {
     ATTACHED_JOB_STALE_MS,
     MACHINE_CAPABILITIES,
     AbortSessionRequestSchema,
+    OpenCodexDesktopRequestSchema,
     AcknowledgeModelErrorRequestSchema,
     AttachedJobPatchSchema,
     AttachedJobSchema,
@@ -690,8 +691,19 @@ export function createSessionsRoutes(
         if (engine instanceof Response) return engine
         const result = requireSessionFromParam(c, engine)
         if (result instanceof Response) return result
+        const raw = await c.req.text()
+        let body: unknown = {}
+        if (raw.trim()) {
+            try { body = JSON.parse(raw) }
+            catch { return c.json({ error: 'Invalid desktop open request' }, 400) }
+        }
+        const parsed = OpenCodexDesktopRequestSchema.safeParse(body)
+        if (!parsed.success) return c.json({ error: 'Invalid desktop open request' }, 400)
+        if (parsed.data.recheck && result.sessionId !== c.req.param('id')) {
+            return c.json({ error: 'Cannot verify a redirected session' }, 409)
+        }
         try {
-            await engine.watchCodexDesktop(result.sessionId, c.get('namespace'))
+            await engine.watchCodexDesktop(result.sessionId, c.get('namespace'), parsed.data.recheck)
             return c.json({ ok: true })
         } catch (error) {
             return sessionControlFailure(c, error, 'Cannot open Codex history')

@@ -80,7 +80,8 @@ export class SharedCodexAsyncQuestions {
 
     constructor(private readonly session: ApiSessionClient,
         private readonly submit: (threadId: string, text: string, clientUserMessageId: string) => Promise<void>,
-        private readonly completedAtBootstrap: AgentState['completedRequests']) {}
+        private readonly completedAtBootstrap: AgentState['completedRequests'],
+        private readonly replayIds?: ReadonlySet<string>) {}
 
     pendingThread(id: string): string | undefined {
         const pending = this.pending.get(id);
@@ -191,7 +192,7 @@ export class SharedCodexAsyncQuestions {
         const id = `codex:${question.threadId}:${question.id}:${resolution.status}`;
         const message = { type: 'tool-call-result', callId: question.id, output: { status: resolution.status, ...(answers ? { answers } : {}) }, id };
         const rootThreadId = this.session.getMetadata()?.codexSessionId;
-        if (emitResult) this.session.sendAgentMessage(rootThreadId && rootThreadId !== question.threadId ? {
+        if (emitResult && !this.replayIds?.has(id)) this.session.sendAgentMessage(rootThreadId && rootThreadId !== question.threadId ? {
             type: 'agent-run-trace', agentId: question.threadId, cardId: `codex-agent:${question.threadId}`, message, id,
             scope: { role: 'child', threadId: question.threadId, parentThreadId: rootThreadId }, scope_role: 'child'
         } : message, id);

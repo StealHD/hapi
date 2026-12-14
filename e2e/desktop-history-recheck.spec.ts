@@ -1,0 +1,184 @@
+import { expect, test, type Page, type Route } from '@playwright/test'
+
+test.use({ serviceWorkers: 'block' })
+
+async function mockDesktop(page: Page, diverged = true) {
+    // Use the real session route, message store and composer, with a local Hub fixture.
+    const now = Date.now()
+    const session = {
+        id: 'desktop', namespace: 'fixture', seq: 20, createdAt: now, updatedAt: now,
+        active: !diverged, activeAt: now, thinking: false, thinkingAt: 0,
+        hasConversationContent: true, contentRevision: 20,
+        metadata: {
+            name: 'Desktop chat', path: '/work', host: 'Mac', machineId: 'mac', flavor: 'codex',
+            codexSessionId: 'thread', conversationHistoryDiverged: diverged,
+            codexDesktop: { mode: 'desktop', home: 'a'.repeat(64), createdAt: now, updatedAt: now },
+        },
+        metadataVersion: 1, agentStateVersion: 1,
+        agentState: { requests: { approval: { tool: 'Bash', createdAt: now + 100, arguments: { command: 'git status' } } } },
+        pendingRequests: [{ id: 'approval', kind: 'permission', tool: 'Bash', since: now + 100 }],
+        pendingRequestKinds: ['permission'], pendingRequestsCount: 1, todoProgress: null,
+    }
+    const messages = Array.from({ length: 20 }, (_, i) => ({
+        id: 'm' + i, seq: i + 1, createdAt: now + i, invokedAt: now + i,
+        content: { role: 'user', content: { type: 'text', text: 'History row ' + (i + 1) } },
+    }))
+    const opens: unknown[] = []
+    const limits: string[] = []
+    const writes: string[] = []
+    let complete!: (success: boolean) => void
+    const result = new Promise<boolean>(resolve => { complete = resolve })
+    await page.clock.install()
+    await page.addInitScript(standalone => {
+        Reflect.deleteProperty(Navigator.prototype, 'serviceWorker')
+        // Control the order of SSE updates and the open response without
+        // opening a connection to a running Hub.
+        Object.defineProperty(window, 'EventSource', { value: class {
+            static OPEN = 1
+            readyState = 1
+            onmessage?: (event: MessageEvent) => void
+            private forward = (event: Event) => this.onmessage?.(new MessageEvent('message', {
+                data: JSON.stringify((event as CustomEvent).detail),
+            }))
+            constructor() { window.addEventListener('fixture-sync', this.forward) }
+            close() { window.removeEventListener('fixture-sync', this.forward) }
+        } })
+        localStorage.setItem('hapi_access_token::' + location.origin, 'fixture')
+        localStorage.setItem('hapi-lang', 'zh-CN')
+        if (standalone) Object.defineProperty(navigator, 'standalone', { value: true })
+    }, (page.viewportSize()?.width ?? 0) < 640)
+    await page.route(url => url.pathname.startsWith('/api/'), async route => {
+        const request = route.request()
+        const url = new URL(request.url())
+        const path = url.pathname
+        if (path === '/api/auth') {
+            const payload = Buffer.from(JSON.stringify({ exp: Math.floor(now / 1000) + 3600, ns: 'fixture' })).toString('base64url')
+            return route.fulfill({ json: { token: 'fixture.' + payload + '.fixture', user: { id: 'fixture' } } })
+        }
+        if (path === '/api/sessions') return route.fulfill({ json: { sessions: [session] } })
+        if (path === '/api/sessions/desktop') return route.fulfill({ json: { session } })
+        if (path === '/api/machines') return route.fulfill({ json: { machines: [] } })
+        if (path.endsWith('/desktop/open')) {
+            expect(request.method()).toBe('POST')
+            const body = request.postDataJSON()
+            opens.push(body)
+            if (body?.recheck) {
+                if (!await result) return route.fulfill({ status: 503, json: { code: 'rpc_target_missing', error: 'offline' } })
+                session.metadata.conversationHistoryDiverged = false
+                session.metadataVersion++
+                session.active = true
+            }
+            return route.fulfill({ json: { ok: true } })
+        }
+        if (path.endsWith('/messages') && request.method() === 'GET') {
+            limits.push(url.searchParams.get('limit') ?? '')
+            return route.fulfill({ json: { messages, page: {
+                direction: 'latest', limit: 20, epoch: 1, reset: false, hasMore: false,
+                nextBeforeSeq: null, nextBeforeAt: null, nextAfterSeq: null, nextAfterAt: null,
+                snapshotHeadSeq: 20, snapshotHeadAt: now + 19, readThroughRevision: 20,
+            } } })
+        }
+        if (path.includes('/permissions/') || /\/(messages|resume|reopen)$/.test(path)) writes.push(path)
+        return route.fulfill({ json: { success: true, entries: [], sessions: [], providers: [], models: [], commands: [],
+            githubPrAwareness: { enabled: false }, inputTranslation: { available: false }, backend: null, accounts: [],
+            skills: [], sessionIds: [], settings: {}, peerSpawnDefaults: { agent: 'codex', models: {}, permissionModes: {}, yolo: false } } })
+    })
+    const composer = page.locator('[data-composer-shortcut-input]').getByRole('textbox')
+    const approve = page.getByRole('button', { name: /^(是|允许)$/ })
+    const clearDivergence = async () => {
+        session.metadata.conversationHistoryDiverged = false
+        session.metadata.name = 'Verified desktop'
+        session.metadataVersion++
+        await page.evaluate(detail => window.dispatchEvent(new CustomEvent('fixture-sync', { detail })), {
+            type: 'session-updated', sessionId: session.id,
+            data: { metadata: { version: session.metadataVersion, value: session.metadata } },
+        })
+    }
+    return { opens, limits, writes, complete, composer, approve, clearDivergence }
+}
+
+async function scrollToFirstMessage(page: Page) {
+    const thread = page.locator('.chat-scroll-y')
+    await expect.poll(() => thread.evaluate(el => el.scrollTop)).toBeGreaterThan(100)
+    await thread.dispatchEvent('pointerdown', { button: 0, pointerType: 'touch' })
+    await thread.evaluate(el => {
+        el.scrollTop = 0
+        el.dispatchEvent(new Event('scroll'))
+    })
+    await thread.dispatchEvent('pointerup', { button: 0, pointerType: 'touch' })
+    await expect(page.getByText('History row 1', { exact: true })).toBeInViewport()
+}
+
+test('shows the latest 20 messages while verifying, then resumes ordinary watch and controls', async ({ page }) => {
+    const { opens, limits, writes, complete, composer, approve, clearDivergence } = await mockDesktop(page)
+    await page.goto('/sessions/desktop')
+    await expect(page.getByText(/正在核对会话历史/)).toBeVisible()
+    await expect(page.getByText('History row 20', { exact: true })).toBeVisible()
+    await expect(composer).toBeDisabled()
+    await expect(approve).toBeDisabled()
+    await expect(page.getByTestId('native-app-promo-button')).toHaveCount(0)
+    expect(limits[0]).toBe('20')
+    await scrollToFirstMessage(page)
+    await clearDivergence()
+    await expect(page).toHaveTitle(/Verified desktop/)
+    await expect(page.getByText(/正在核对会话历史/)).toBeVisible()
+    await expect(composer).toBeDisabled()
+    await expect(approve).toBeDisabled()
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    expect(opens).toEqual([{ recheck: true }])
+    const before = limits.length
+    complete(true)
+    await expect(page.getByText('已连接 Mac · 可审批和停止')).toBeVisible()
+    await expect(composer).toBeEnabled()
+    await expect(approve).toBeEnabled()
+    await expect(page.getByText('History row 1', { exact: true })).toBeInViewport()
+    expect(limits.length).toBeGreaterThan(before)
+    expect(opens).toEqual([{ recheck: true }])
+    await page.clock.fastForward(21_000)
+    await expect.poll(() => opens).toEqual([{ recheck: true }, null])
+    expect(writes).toEqual([])
+})
+
+test('a failed check leaves the chat readable without retrying on watch ticks or focus', async ({ page }) => {
+    const { opens, writes, complete, composer, approve } = await mockDesktop(page)
+    await page.goto('/sessions/desktop')
+    await expect(page.getByText(/正在核对会话历史/)).toBeVisible()
+    complete(false)
+    await expect(page.getByText(/无法连接原电脑的 Runner，当前只读/)).toBeVisible()
+    await page.clock.fastForward(45_000)
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(page.getByText('History row 20', { exact: true })).toBeVisible()
+    await expect(page.getByText(/发送时重新连接/)).toHaveCount(0)
+    await expect(composer).toBeDisabled()
+    await expect(approve).toBeDisabled()
+    expect(opens).toEqual([{ recheck: true }])
+    expect(writes).toEqual([])
+
+    // Re-enter with the latest page stalled. The local session cache should
+    // remain readable even if the conversation cannot be reopened.
+    const latest: Route[] = []
+    await page.route(url => url.pathname.endsWith('/desktop/messages'), route => { latest.push(route) })
+    await page.reload()
+    await expect(page.getByText(/无法连接原电脑的 Runner，当前只读/)).toBeVisible()
+    await expect(page.getByText('History row 20', { exact: true })).toBeVisible()
+    await scrollToFirstMessage(page)
+    expect(latest.length).toBeGreaterThan(0)
+    await Promise.all(latest.map(route => route.abort()))
+    expect(opens).toEqual([{ recheck: true }, { recheck: true }])
+    await expect(composer).toBeDisabled()
+})
+
+test('the list has no app promotion or automatic opens, ordinary chats retain bodyless watch', async ({ page }) => {
+    const { opens, composer } = await mockDesktop(page, false)
+    await page.goto('/sessions')
+    await expect(page.getByText('Desktop chat', { exact: true }).first()).toBeVisible()
+    await expect(page.getByTestId('native-app-promo-button')).toHaveCount(0)
+    expect(opens).toEqual([])
+    await page.getByText('Desktop chat', { exact: true }).first().click()
+    await expect(composer).toBeEnabled()
+    await expect.poll(() => opens).toEqual([null])
+    await expect(page.getByTestId('native-app-promo-button')).toHaveCount(0)
+    await page.goto('/settings/about')
+    await expect(page.getByText('上游项目 HAPI')).toBeVisible()
+    await expect(page.locator('a[href*="hapi.run"], a[href*="apps.apple.com"], a[href*="play.google.com"]')).toHaveCount(0)
+})

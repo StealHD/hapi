@@ -86,6 +86,23 @@ it. Other builds and unverified owners retain the existing controls. Only
 root-thread asynchronous questions are eligible. Blocking input and tool
 approvals still require the connection that owns the request.
 
+### Reopening a desktop conversation
+
+The web client shows cached messages or requests the latest 20 rows while
+checking the selected conversation. Scroll up for more history. A tool-only
+page or a gap in the cache can trigger an additional request. You can read
+while verification runs. Sending and approving stay disabled until it finishes.
+
+Codex can append a subagent activity to a completed turn. The Runner accepts
+that addition only if the thread, turn order and the previously sealed items
+still match. On opening a view frozen by an older Runner, the original Mac
+checks the root and saved child checkpoints. The Hub can then restore just
+that view without duplicating the chat or clearing the native queue.
+
+If the Mac is offline, reconnect the original Runner and reopen the chat.
+A rollback, changed message or missing proof leaves the chat read-only.
+Do not delete the checkpoint files to force recovery.
+
 ### Desktop controls
 
 Opening history or the settings panel leaves the native thread in browse mode.

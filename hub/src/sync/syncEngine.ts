@@ -96,7 +96,7 @@ import { AutomaticTitleSuggestionService } from './automaticTitleSuggestion'
 import { extractMessageEventType } from '../notifications/eventParsing'
 import { SessionEnumerationCache } from './sessionEnumerationCache'
 import { ingestNotifySummaryFromMessage } from './workGraphNotifyIngest'
-import { MetadataSchema, type OpenCodeRewindOperation } from '@hapi/protocol/schemas'
+import { CodexDesktopRequestSchema, DesktopHistoryProofSchema, MetadataSchema, type OpenCodeRewindOperation } from '@hapi/protocol/schemas'
 import type { OpenCodeRewindReport } from '@hapi/protocol/apiTypes'
 import { extractTodoWriteTodosFromMessageContent } from './todos'
 import {
@@ -840,6 +840,10 @@ export class SyncEngine {
     getDeliverableMessagesAfter(sessionId: string, options: { afterSeq: number; limit: number; now: number }): DecryptedMessage[] {
         if (this.openCodeRewindPending(sessionId)) return []
         return this.messageService.getDeliverableMessagesAfter(sessionId, options)
+    }
+
+    getDesktopReplayIds(sessionId: string): string[] {
+        return this.store.messages.getDesktopReplayIds(sessionId)
     }
 
     handleRealtimeEvent(event: SyncEvent): void {
@@ -2710,7 +2714,8 @@ export class SyncEngine {
 
             const result = this.store.sessions.updateSessionMetadata(
                 sessionId,
-                { ...session.metadata, conversationHistoryDiverged: true },
+                { ...session.metadata, conversationHistoryDiverged: true,
+                    ...(session.metadata.codexDesktop ? { codexDesktopHistoryBlocked: true } : {}) },
                 session.metadataVersion,
                 namespace,
                 { touchUpdatedAt: false }
@@ -5715,10 +5720,11 @@ export class SyncEngine {
         return CodexProjectHistorySchema.parse(await this.rpcGateway.codexProjectIndex(machine.id, request))
     }
 
-    async watchCodexDesktop(sessionId: string, namespace: string): Promise<void> {
+    async watchCodexDesktop(sessionId: string, namespace: string, recheck?: true): Promise<void> {
         const session = this.getSessionByNamespace(sessionId, namespace)
         const metadata = session?.metadata
-        if (!session || !metadata?.codexDesktop || metadata.codexDesktop.projectIndex || metadata.codexDesktop.missing || metadata.conversationHistoryDiverged
+        if (!session || !metadata?.codexDesktop || metadata.codexDesktop.projectIndex || metadata.codexDesktop.missing
+            || metadata.codexDesktopHistoryBlocked || Boolean(metadata.conversationHistoryDiverged) !== Boolean(recheck) || (recheck && session.active)
             || metadata.lifecycleState === 'archived') {
             throw new SessionControlError('desktop_control_unavailable', 'Codex desktop cooperation unavailable')
         }
@@ -5733,10 +5739,82 @@ export class SyncEngine {
             }
             return
         }
-        const result = await this.resumeSession(sessionId, namespace)
+        const result = recheck
+            ? await this.recheckDesktopHistory(session, machine.id)
+            : await this.resumeSession(sessionId, namespace)
         if (result.type === 'error') {
             if (result.code === 'no_machine_online') throw new RpcTargetMissingError(RPC_METHODS.WatchCodexDesktop, 'socket-disconnected')
             throw new SessionControlError('operation_rejected', result.message)
+        }
+    }
+
+    private async recheckDesktopHistory(session: Session, machineId: string): Promise<ResumeSessionResult> {
+        const { id: sessionId, namespace, metadataVersion, agentStateVersion, activeAt } = session
+        const metadata = session.metadata
+        const unavailable = new SessionControlError('desktop_control_unavailable', 'Cannot verify the original Codex desktop history')
+        if (!metadata?.codexDesktop || metadata.flavor !== 'codex' || !metadata.path || metadata.codexRuntime
+            || metadata.capabilities?.conversationHistory?.rewindToMessage
+            || metadata.capabilities?.terminal || metadata.capabilities?.concurrentClients === false
+            || metadata.ptyResumeAttempt || metadata.codexResumePending || metadata.claudeRewind || metadata.opencodeRewind || metadata.opencodeClearOperation
+            || metadata.forkedFrom || metadata.supersededBySessionId || metadata.codexSourceSessionId
+            || (metadata.codexImportedAt && !metadata.codexLegacyTurns) || this.archivedForkPending(sessionId, namespace)
+            || this.isPtySession(sessionId, namespace) || this.historyActionsInFlight.has(sessionId)) throw unavailable
+
+        const { path, codexSessionId: threadId, codexDesktop: { home } } = metadata
+        const sameBinding = (meta: Session['metadata']) => {
+            return meta?.machineId === machineId && meta.flavor === 'codex'
+                && meta.path === path && meta.codexSessionId === threadId && meta.codexDesktop?.home === home
+                && !meta.codexDesktop.projectIndex && !meta.codexDesktop.missing && !meta.codexRuntime
+                && !meta.codexDesktopHistoryBlocked && meta.lifecycleState !== 'archived'
+        }
+        const attemptId = randomUUID()
+        const request = CodexDesktopRequestSchema.safeParse({
+            action: 'verify-history', sessionId, threadId, home, metadataVersion, attemptId
+        })
+        if (!request.success || this.store.messages.hasDesktopRollbackNotice(sessionId)) throw unavailable
+
+        // Use the resume/fork/rewind lock without sharing this one-shot proof
+        // with an ordinary resume, a send, or another tab opening the session.
+        this.historyActionsInFlight.add(sessionId)
+        try {
+            const epoch = this.store.messages.getMessageEpoch(sessionId)
+            const lastSeq = this.store.messages.getMaxSeq(sessionId)
+            const proof = DesktopHistoryProofSchema.safeParse(await this.rpcGateway.codexDesktop(machineId, request.data))
+            if (!proof.success || proof.data.attemptId !== attemptId || proof.data.sessionId !== sessionId
+                || proof.data.threadId !== threadId || proof.data.home !== home || proof.data.metadataVersion !== metadataVersion) {
+                throw unavailable
+            }
+
+            const current = this.sessionCache.getSessionByNamespace(sessionId, namespace)
+            const machine = this.getMachineByNamespace(machineId, namespace)
+            const stored = this.store.sessions.getSessionByNamespace(sessionId, namespace)
+            const persisted = MetadataSchema.safeParse(stored?.metadata)
+            if (!current || current.active || current.activeAt !== activeAt || current.metadataVersion !== metadataVersion
+                || !sameBinding(current.metadata) || !current.metadata?.conversationHistoryDiverged
+                || !stored?.metadata || stored.active || stored.metadataVersion !== metadataVersion
+                || stored.createdAt !== session.createdAt || stored.agentStateVersion !== agentStateVersion
+                || !persisted.success || !sameBinding(persisted.data)
+                || !machine?.active || !machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)
+                || this.store.messages.getMessageEpoch(sessionId) !== epoch || this.store.messages.getMaxSeq(sessionId) !== lastSeq) {
+                throw unavailable
+            }
+            // The cache parses metadata and drops unknown fields. Remove only
+            // the old freeze from the exact persisted version that was checked.
+            const { conversationHistoryDiverged, ...rest } = stored.metadata as Record<string, unknown>
+            if (conversationHistoryDiverged !== true) throw unavailable
+            const updated = this.store.sessions.updateSessionMetadata(sessionId, rest, metadataVersion, namespace, { touchUpdatedAt: false })
+            if (updated.result !== 'success') throw unavailable
+            const restored = this.sessionCache.refreshSession(sessionId)
+            if (!restored || restored.active || restored.metadataVersion !== updated.version || !sameBinding(restored.metadata)) throw unavailable
+            const result = await this.resumeSessionUnlocked(sessionId, namespace, { desktopAttemptId: attemptId })
+            if (result.type === 'success') {
+                const ready = this.sessionCache.getSessionByNamespace(sessionId, namespace)
+                if (!ready?.active || !this.sessionReadyIds.has(sessionId) || !sameBinding(ready.metadata)
+                    || ready.metadata?.conversationHistoryDiverged) throw unavailable
+            }
+            return result
+        } finally {
+            this.historyActionsInFlight.delete(sessionId)
         }
     }
 
@@ -5768,7 +5846,7 @@ export class SyncEngine {
         return await promise
     }
 
-    private async resumeSessionUnlocked(sessionId: string, namespace: string, opts?: { permissionMode?: PermissionMode }): Promise<ResumeSessionResult> {
+    private async resumeSessionUnlocked(sessionId: string, namespace: string, opts?: { permissionMode?: PermissionMode; desktopAttemptId?: string }): Promise<ResumeSessionResult> {
         const access = this.sessionCache.resolveSessionAccess(sessionId, namespace)
         if (!access.ok) {
             return {
@@ -5783,7 +5861,7 @@ export class SyncEngine {
             if (!await this.reconcileCodexResume(initialSession)) return { type: 'error', message: 'Codex resume startup is still unconfirmed', code: 'resume_failed', rollbackSafe: false }
             initialSession = this.sessionCache.getSessionByNamespace(sessionId, namespace) ?? initialSession
         }
-        if (await this.recoverInactiveReservedClear(initialSession, namespace)) {
+        if (!opts?.desktopAttemptId && await this.recoverInactiveReservedClear(initialSession, namespace)) {
             initialSession = this.sessionCache.getSessionByNamespace(sessionId, namespace) ?? initialSession
         }
         if (this.isOpenCodeClearSource(initialSession)) {
@@ -5831,7 +5909,8 @@ export class SyncEngine {
             const machine = machineId && this.getMachineByNamespace(machineId, namespace)
             if (!machine || !machine.active) return { type: 'error', code: 'no_machine_online', message: 'Codex runner is offline' }
             if (!machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)
-                || !codexSessionId || desktop.missing || conversationHistoryDiverged || lifecycleState === 'archived') {
+                || !codexSessionId || desktop.missing || conversationHistoryDiverged || initialSession.metadata?.codexDesktopHistoryBlocked
+                || lifecycleState === 'archived') {
                 return { type: 'error', code: 'resume_unavailable', message: 'Codex desktop session unavailable. Check the original runner and history.' }
             }
             this.sessionReadyIds.delete(access.sessionId)
@@ -5843,7 +5922,8 @@ export class SyncEngine {
                     await refreshImportedDesktop(this.store, this, machine, initialSession, codexSessionId)
                 }
                 const result = await this.rpcGateway.codexDesktop(machine.id, { action: 'open',
-                    sessionId: access.sessionId, threadId: codexSessionId, home: desktop.home })
+                    sessionId: access.sessionId, threadId: codexSessionId, home: desktop.home,
+                    ...(opts?.desktopAttemptId ? { attemptId: opts.desktopAttemptId } : {}) })
                 if (result !== true || !await this.waitForSessionActive(access.sessionId)
                     || await this.waitForSessionReady(access.sessionId) !== 'ready') throw new Error('Codex session did not become ready')
                 return { type: 'success', sessionId: access.sessionId }

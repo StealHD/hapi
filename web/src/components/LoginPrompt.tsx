@@ -283,13 +283,9 @@ export function LoginPrompt(props: LoginPromptProps) {
                     )}
                 </form>}
 
-                {/* Help links */}
-                {!isBindMode && (
-                    <div className="flex items-center justify-between text-xs text-[var(--app-hint)]">
-                        <a data-glass-control="link" href="https://hapi.run/docs" target="_blank" rel="noopener noreferrer" className="underline hover:text-[var(--app-fg)]">
-                            {t('login.help')}
-                        </a>
-                        {!isReconnecting && <Dialog open={isServerDialogOpen} onOpenChange={handleServerDialogOpenChange}>
+                {!isBindMode && !isReconnecting && (
+                    <div className="flex justify-end text-xs text-[var(--app-hint)]">
+                        <Dialog open={isServerDialogOpen} onOpenChange={handleServerDialogOpenChange}>
                             <DialogTrigger asChild>
                                 <ControlButton type="button" className="underline hover:text-[var(--app-fg)]">
                                     Hub {props.serverUrl ? `${t('login.server.custom')}` : `${t('login.server.default')}`}
@@ -344,7 +340,7 @@ export function LoginPrompt(props: LoginPromptProps) {
                                     </div>
                                 </form>
                             </DialogContent>
-                        </Dialog>}
+                        </Dialog>
                     </div>
                 )}
                 </>}

@@ -5,7 +5,6 @@ import { ControlButton } from '@/components/ui/glass-controls'
 import { pwaHeaderLensOptics } from '@/components/ui/glass-optics'
 import { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { InkiteLogo } from '@/components/InkiteLogo'
-import { NativeAppPromoButton } from '@/components/NativeAppPromo'
 import { useQueryClient } from '@tanstack/react-query'
 import {
     Outlet,
@@ -52,6 +51,7 @@ import {
     useSessionFilesPanelAvailable,
 } from '@/components/SessionFilesPanel'
 import { useMessages } from '@/hooks/queries/useMessages'
+import { useDesktopHistoryRecheck } from '@/hooks/useDesktopHistoryRecheck'
 import { useMachines } from '@/hooks/queries/useMachines'
 import { useMachineLabels } from '@/hooks/useMachineLabels'
 import { useMentionInactiveCollapsed } from '@/hooks/useMentionInactiveCollapsed'
@@ -472,11 +472,6 @@ function SessionsPage({ pwa, phone, isSessionsIndex, dockPage }: { pwa: boolean;
             ) : null}
 
             <div className={`${isSessionsIndex ? (pwa ? 'hidden' : 'hidden split:flex') : 'flex'} relative min-w-0 flex-1 flex-col bg-[var(--app-bg)]`}>
-                {isSessionsIndex ? (
-                    <div className="absolute right-3 top-[calc(var(--route-safe-area-top,env(safe-area-inset-top))+0.75rem)] z-10 hidden split:block">
-                        <NativeAppPromoButton />
-                    </div>
-                ) : null}
                 {!shouldShowSidebar && !parked ? (
                     <SidebarShowButton
                         showLabel={t('session.sidebar.show')}
@@ -592,10 +587,14 @@ function SessionPage() {
     // Only the selected chat requests its transcript. List renders and prefetches
     // must never start a native writer or hydrate every chat in a project.
     const desktop = session?.metadata?.codexDesktop
-    const desktopOpenKey = desktop && !desktop.projectIndex && !desktop.missing && !session?.metadata?.conversationHistoryDiverged
+    const desktopHistory = useDesktopHistoryRecheck(api, sessionId, session, refetchSession, refetchMessages)
+    const desktopOpenKey = desktop && !desktop.projectIndex && !desktop.missing && !desktopHistory
         && session?.metadata?.lifecycleState !== 'archived' ? sessionId + '/' + desktop.home + '/' + desktop.updatedAt + '/' + session?.active : null
     const [desktopError, setDesktopError] = useState<string | null>(null)
+    const recheckingSession = useRef<string | null>(null)
     useEffect(() => {
+        const openedByRecheck = recheckingSession.current === sessionId
+        recheckingSession.current = desktopHistory === 'checking' ? sessionId : null
         setDesktopError(null)
         if (!api || !desktopOpenKey) return
         let cancelled = false
@@ -613,11 +612,12 @@ function SessionPage() {
                 if (!cancelled) setDesktopError(error instanceof Error ? error.message : t('resume.failed.title'))
             } finally { pending = false }
         }
-        void open()
+        // A successful recheck already opened the worker and refreshed the transcript.
+        if (!openedByRecheck) void open()
         const timer = window.setInterval(open, 20_000)
         document.addEventListener('visibilitychange', open)
         return () => { cancelled = true; window.clearInterval(timer); document.removeEventListener('visibilitychange', open) }
-    }, [api, desktopOpenKey, sessionId, refetchSession, refetchMessages, t])
+    }, [api, desktopHistory, desktopOpenKey, sessionId, refetchSession, refetchMessages, t])
 
     const messagesWarning = desktopError ?? historyWarning
 
@@ -744,7 +744,7 @@ function SessionPage() {
     const cursorReopenUnverifiedHint = cursorReopenGate.probeUnverified
         ? t('session.action.reopenCursorUnverified')
         : undefined
-    const canOfferInactiveReopen = session
+    const canOfferInactiveReopen = session && !desktopHistory
         ? inactiveSessionCanResume(session, messages.length, cursorChatStoreStatus?.onDisk)
         : false
     const rawSendError = sendErrors[sessionId] ?? null
@@ -1136,6 +1136,7 @@ function SessionPage() {
     return (
         <SessionChat
             checkingSession={checkingSession}
+            desktopHistory={desktopHistory}
             readThroughRevision={readThroughRevision}
             api={api}
             titleSuggestionAvailable={titleSuggestionAvailable}
@@ -1163,14 +1164,14 @@ function SessionPage() {
             onLoadMore={loadMoreMessages}
             onLoadNewer={handleLoadNewerMessages}
             onCancelLoadMore={cancelLoadMoreMessages}
-            onSend={sendMessage}
+            onSend={desktopHistory ? async () => false : sendMessage}
             resolveSessionIdForUpload={async (id) => (await resolveSessionId(id)).sessionId}
             onUploadSessionResolved={handleSessionResolved}
-            resolveSessionIdForVoice={resolveVoiceSessionId}
+            resolveSessionIdForVoice={desktopHistory ? undefined : resolveVoiceSessionId}
             onVoiceSessionResolved={handleVoiceSessionResolved}
             onViewModeChange={setViewMode}
             onJumpToTail={jumpToTail}
-            onRetryMessage={retryMessage}
+            onRetryMessage={desktopHistory ? undefined : retryMessage}
             autocompleteSuggestions={getAutocompleteSuggestions}
             autocompleteSkillNames={autocompleteSkillNames}
             availableSlashCommands={slashCommands}

@@ -601,7 +601,9 @@ describe('responsive settings pages', () => {
         expect(screen.getByText('App Version')).toBeInTheDocument()
         expect(screen.getByText(String(__APP_VERSION__))).toBeInTheDocument()
         expect(screen.getByText('Protocol Version')).toBeInTheDocument()
-        expect(screen.getByRole('link', { name: 'hapi.run' })).toHaveAttribute('rel', 'noopener noreferrer')
+        expect(screen.queryByRole('link')).not.toBeInTheDocument()
+        expect(screen.queryByText('Native apps')).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Export' })).toBeInTheDocument()
     })
 
     it('reports an invalid settings import file and keeps current settings', async () => {

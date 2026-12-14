@@ -34,6 +34,7 @@ import { useUnseenBlockCount } from '@/hooks/useUnseenBlockCount'
 import { useCodexExplorationCollapse } from '@/hooks/useCodexExplorationCollapse'
 import { isQueuedForInvocation } from '@/lib/messages'
 import { sendVoiceMessage } from '@/lib/dictationSend'
+import type { DesktopHistoryStatus } from '@/hooks/useDesktopHistoryRecheck'
 import { inactiveSessionBannerKey, inactiveSessionCanResume } from '@/lib/sessionResume'
 import {
     getCodexModelReasoningEfforts,
@@ -688,6 +689,7 @@ type PendingRequestTarget = {
 
 type SessionChatProps = {
     checkingSession?: boolean
+    desktopHistory?: DesktopHistoryStatus
     readThroughRevision?: number
     api: ApiClient
     titleSuggestionAvailable?: boolean
@@ -856,13 +858,14 @@ function SessionChatInner(props: SessionChatProps) {
         setRewindForkFallback(null)
         forkFlow.openFork(localId)
     }, [forkFlow, rewindForkFallback])
-    const sessionInactive = !props.session.active
-    const inactiveCanResume = inactiveSessionCanResume(
+    const readOnly = Boolean(props.desktopHistory)
+    const sessionInactive = !props.session.active || readOnly
+    const inactiveCanResume = !readOnly && inactiveSessionCanResume(
         props.session,
         props.messages.length,
         props.cursorChatOnDisk
     )
-    const inactiveBanner = inactiveSessionBannerKey(props.session, Boolean(props.checkingSession), inactiveCanResume)
+    const inactiveBanner = !readOnly && inactiveSessionBannerKey(props.session, Boolean(props.checkingSession), inactiveCanResume)
     const terminalSupported = isRemoteTerminalSupported(props.session.metadata)
     // Offer the agent terminal only for an ACTIVE PTY session: a 'remote'/SDK
     // session has no agent PTY, and an archived/inactive one has no live PTY (and
@@ -1247,7 +1250,7 @@ function SessionChatInner(props: SessionChatProps) {
     const codexTurnId = agentFlavor === 'codex' && props.session.active
         ? props.session.agentState?.codexActiveTurnId ?? undefined
         : undefined
-    const canEditLiveSettings = props.session.active && !desktopControlUnavailable
+    const canEditLiveSettings = !sessionInactive && !desktopControlUnavailable
     const codexCollaborationModeSupported = agentFlavor === 'codex' && !controlledByUser
     const codexModelsState = useCodexModels({
         api: props.api,
@@ -1709,19 +1712,21 @@ function SessionChatInner(props: SessionChatProps) {
                 }
             },
             approvePermission: async (sessionId: string, requestId: string) => {
+                if (sessionId === props.session.id && readOnly) throw new Error(t('sessions.desktop.historyReadOnly'))
                 await props.api.approvePermission(sessionId, requestId)
                 if (sessionId === props.session.id) {
                     props.onRefresh()
                 }
             },
             denyPermission: async (sessionId: string, requestId: string) => {
+                if (sessionId === props.session.id && readOnly) throw new Error(t('sessions.desktop.historyReadOnly'))
                 await props.api.denyPermission(sessionId, requestId)
                 if (sessionId === props.session.id) {
                     props.onRefresh()
                 }
             }
         })
-    }, [props.session, props.api, props.onSend, props.onRefresh])
+    }, [props.session, props.api, props.onSend, props.onRefresh, readOnly, t])
 
     useEffect(() => {
         registerVoiceHooksStore(
@@ -2363,7 +2368,7 @@ function SessionChatInner(props: SessionChatProps) {
         attachmentOrderRef,
         onAbort: handleAbort,
         attachmentAdapter,
-        allowSendWhenInactive: true,
+        allowSendWhenInactive: !readOnly,
         pendingScheduleRef,
         pendingSendIntentRef,
     })
@@ -2409,11 +2414,19 @@ function SessionChatInner(props: SessionChatProps) {
                 }}
             />
 
-            {props.session.metadata?.codexDesktop && !hideDesktopQueueNotice && <div role="status" className="px-3 py-1 text-center text-xs text-[var(--app-hint)]">
-                {props.session.active
-                    ? t(('sessions.desktop.' + (props.session.metadata.codexDesktop.mode ?? 'view')) as 'sessions.desktop.view')
-                    : t('sessions.desktop.idle')}
-            </div>}
+            {props.desktopHistory ? (
+                <div role="status" className="bg-[var(--app-subtle-bg)] px-3 py-2 text-center text-sm text-[var(--app-hint)]">
+                    {t(props.desktopHistory === 'checking' ? 'sessions.desktop.checkingHistory'
+                        : props.desktopHistory === 'runnerUnavailable' ? 'sessions.desktop.runnerUnavailable'
+                        : 'sessions.desktop.historyReadOnly')}
+                </div>
+            ) : props.session.metadata?.codexDesktop && !hideDesktopQueueNotice && (
+                <div role="status" className="px-3 py-1 text-center text-xs text-[var(--app-hint)]">
+                    {props.session.active
+                        ? t(('sessions.desktop.' + (props.session.metadata.codexDesktop.mode ?? 'view')) as 'sessions.desktop.view')
+                        : t('sessions.desktop.idle')}
+                </div>
+            )}
 
             <CursorMigrationBanner metadata={props.session.metadata} />
 
@@ -2448,7 +2461,7 @@ function SessionChatInner(props: SessionChatProps) {
                 mode={props.session.metadata?.codexDesktop ? desktopMode ?? 'view' : undefined}
                 enabled={Boolean(props.session.metadata?.codexDesktop)
                     || (agentFlavor === 'codex' && props.session.metadata?.capabilities?.concurrentClients === true)}
-                active={props.session.active}
+                active={!sessionInactive}
                 agentState={props.session.agentState}
                 agentStateVersion={props.session.agentStateVersion}
                 onRefresh={props.onRefresh}
@@ -2511,7 +2524,7 @@ function SessionChatInner(props: SessionChatProps) {
                     />
                 ) : null}
                 <AbortRestoreConsumer messages={normalizedMessages} onAbortRestore={props.onAbortRestore ?? (() => {})} />
-                <DragDropZone disabled={(!props.session.active && !inactiveCanResume) || props.isSending || pendingSchedule != null || isScratchlistParking}>
+                <DragDropZone disabled={(sessionInactive && !inactiveCanResume) || props.isSending || pendingSchedule != null || isScratchlistParking}>
                     <div className="relative flex min-h-0 flex-1 flex-col" data-floating-composer={floatingComposer || undefined}>
                         {canViewAgentTerminal && (
                             // SessionChatInner is keyed by session.id, so switching sessions remounts this subtree.
@@ -2658,7 +2671,7 @@ function SessionChatInner(props: SessionChatProps) {
                                     onDelete={scratchlist.remove}
                                     onSend={props.onSend}
                                     onExitScratchlistMode={() => setScratchlistMode(false)}
-                                    disabled={props.isSending || isScratchlistParking}
+                                    disabled={readOnly || props.isSending || isScratchlistParking}
                                 />
                             ) : null}
                             <QueuedMessagesBar
@@ -2693,7 +2706,7 @@ function SessionChatInner(props: SessionChatProps) {
                         }}
                         attachmentOrderRef={attachmentOrderRef}
                         resolveSessionMentionTooltip={resolveSessionMentionTooltip}
-                        disabled={props.isSending}
+                        disabled={readOnly || props.isSending}
                         pendingSchedule={pendingSchedule}
                         onSchedule={updatePendingSchedule}
                         onClearSchedule={() => updatePendingSchedule(null)}
@@ -2766,8 +2779,8 @@ function SessionChatInner(props: SessionChatProps) {
                                 ? kimiEffortOptions
                                 : claudeEffortOptions
                         }
-                        active={props.session.active}
-                        allowSendWhenInactive
+                        active={!sessionInactive}
+                        allowSendWhenInactive={!readOnly}
                         resolveSessionIdForVoice={props.resolveSessionIdForVoice}
                         onVoiceSessionResolved={props.onVoiceSessionResolved}
                         onResumeStoredDraft={() => handleSend('', undefined, null)}

@@ -510,6 +510,24 @@ describe('sessions routes', () => {
         expect(targets).toEqual([undefined, 'native-turn'])
     })
 
+    it('only allows an explicit per-session history check on desktop open', async () => {
+        const calls: unknown[] = []
+        const { app } = createApp(createSession(), {
+            watchCodexDesktop: async (...args) => { calls.push(args) }
+        })
+        const open = (body?: string, id = 'session-1') => app.request('/api/sessions/' + id + '/desktop/open', { method: 'POST', body })
+        expect((await open()).status).toBe(200)
+        expect((await open('{}')).status).toBe(200)
+        expect((await open('{"recheck":true}')).status).toBe(200)
+        expect((await open('{"recheck":true}', 'merged-id')).status).toBe(409)
+        for (const body of ['{', 'null', 'true', '{"recheck":false}', '{"recheck":"true"}', '{"recheck":true,"sessionId":"other"}']) {
+            expect((await open(body)).status).toBe(400)
+        }
+        expect(calls).toEqual([
+            ['session-1', 'default', undefined], ['session-1', 'default', undefined], ['session-1', 'default', true]
+        ])
+    })
+
     it('surfaces abort and switch refusals and an unavailable desktop Runner over HTTP', async () => {
         const refusals = {
             abortSession: async () => { throw new SessionControlError('desktop_control_unavailable', 'Stop the turn on the Mac') },

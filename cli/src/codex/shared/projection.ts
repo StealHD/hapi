@@ -55,6 +55,7 @@ export class SharedCodexProjection {
     private readonly roundDuration = new CodexRoundDuration();
     private readonly generation = new CodexGenerationLedger();
     private readonly emitted = new Set<string>();
+    private readonly projected = new Map<string, string>();
     private readonly turns = new Map<string, string>();
     private readonly turnModels = new Map<string, string>();
     // Unlike transcript emission, title side effects survive reset/replay.
@@ -69,7 +70,8 @@ export class SharedCodexProjection {
     constructor(private readonly session: ApiSessionClient, readonly threadId: string,
         private readonly committed: (id: string, content?: unknown) => Promise<void | Array<{ id: string; input: unknown }>>,
         private readonly parentThreadId?: string, private readonly readSummaryThread?: () => Promise<unknown>,
-        private readonly observeItem?: (threadId: string, item: unknown) => void) {
+        private readonly observeItem?: (threadId: string, item: unknown) => void,
+        private readonly replayIds?: ReadonlySet<string>) {
         this.compactionSummaries = new CodexCompactionSummaryLookup(threadId);
         if (!parentThreadId) for (const [id, turn] of Object.entries(session.getMetadata()?.conversationHistoryTurns ?? {})) this.turns.set(id, turn);
     }
@@ -78,7 +80,7 @@ export class SharedCodexProjection {
     // Transport replay clears emission state, not child ordering: queued native
     // events can drain before the replacement snapshot arrives. Reverted native
     // history uses a new projection/view instead of this reconnect path.
-    reset(): void { this.converter = new AppServerEventConverter(); this.emitted.clear(); this.generation.reset(); }
+    reset(): void { this.resetAfterHubReconnect(); this.generation.reset(); }
 
     /**
      * Hub-only reconnect variant: replay final history with stable IDs, but
@@ -87,11 +89,12 @@ export class SharedCodexProjection {
      * Only an app-server reconnect may drop the ledger (reset), because the
      * resumed turn re-announces itself and re-measures from its own start.
      */
-    resetAfterHubReconnect(): void { this.converter = new AppServerEventConverter(); this.emitted.clear(); }
+    resetAfterHubReconnect(): void { this.converter = new AppServerEventConverter(); this.emitted.clear(); this.projected.clear(); }
     private send(body: Record<string, unknown>, key: string): void {
         if (this.emitted.has(key)) return;
         this.emitted.add(key);
         const id = `codex:${this.threadId}:${key}`;
+        if (this.replayIds?.has(id)) return;
         this.session.sendAgentMessage(this.parentThreadId && !String(body.type).startsWith('agent-run-') ? {
             type: 'agent-run-trace', agentId: this.threadId, cardId: `codex-agent:${this.threadId}`, message: { ...body, id }, id,
             scope: { role: 'child', threadId: this.threadId, parentThreadId: this.parentThreadId }, scope_role: 'child'
@@ -203,12 +206,14 @@ export class SharedCodexProjection {
             if (id) {
                 const aliases = await this.committed(id, item.content);
                 for (const member of aliases ?? [{ id, input: item.content }]) {
+                    const known = fromHistory && this.replayIds?.has(member.id);
+                    if (known && turnId && this.turns.get(member.id) === turnId) continue;
                     const firstInTurn = turnId ? [...this.turns].find(([, value]) => value === turnId)?.[0] : undefined;
                     if (turnId) this.turns.set(member.id, turnId);
                     const text = inputText(member.input);
                     const replies = asyncQuestionReplies(text);
                     const displayText = replies.length ? replies.map(reply => [reply.question, reply.answer].filter(Boolean).join('\n')).join('\n\n') : text;
-                    if (displayText) this.session.sendUserMessage(displayText, undefined, member.id);
+                    if (displayText && !known) this.session.sendUserMessage(displayText, undefined, member.id);
                     this.session.updateMetadata(metadata => ({ ...metadata, conversationHistoryTurns: Object.fromEntries(this.turns),
                         ...(turnId && (!firstInTurn || firstInTurn === member.id) ? {
                             conversationHistoryPoints: { ...metadata.conversationHistoryPoints, [member.id]: true }
@@ -375,7 +380,7 @@ export class SharedCodexProjection {
         this.generation.noteTokenUsage(0);
     }
 
-    async history(thread: unknown, replayChildLifecycle = true): Promise<void> {
+    async history(thread: unknown, replayChildLifecycle = true, hashes?: readonly (string | null)[]): Promise<void> {
         if (record(thread).id === this.threadId) this.summaryThread = thread;
         const turns = record(thread).turns;
         if (!Array.isArray(turns)) return;
@@ -385,11 +390,16 @@ export class SharedCodexProjection {
         // Until bind captures the legacy turns, any replay (e.g. a hub reconnect) would re-insert them (#2086).
         if (legacy && !legacy[this.parentThreadId ?? this.threadId]) return;
         const stored = legacy?.[this.threadId];
-        for (const value of turns) {
+        for (const [index, value] of turns.entries()) {
             const turn = record(value);
             if (!Array.isArray(turn.items)) continue;
             // The legacy launcher already stored this turn without stable ids (#2086).
             if (stored?.includes(string(turn.id) ?? '')) continue;
+            // A native digest proves immutability, not delivery. Only skip work
+            // already performed on this connection; reconnect resets the cache.
+            const id = string(turn.id);
+            const fingerprint = hashes?.[index] && JSON.stringify([hashes[index], turn.status, turn.startedAt, turn.completedAt]);
+            if (id && fingerprint && this.projected.get(id) === fingerprint) continue;
             for (const item of turn.items) {
                 const params = { threadId: this.threadId, turnId: turn.id, item };
                 const titleKey = `${string(turn.id) ?? 'thread'}:${record(item).id}`;
@@ -413,6 +423,7 @@ export class SharedCodexProjection {
                     await this.project('item/completed', params, undefined, true);
                 }
             }
+            if (id && fingerprint) this.projected.set(id, fingerprint);
         }
         // Trace replay creates an agent card even when its engine is unloaded.
         // Restore the latest active/terminal state without overriding newer live events.

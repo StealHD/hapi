@@ -136,6 +136,17 @@ Source: `hub/src/web/routes/messages.ts`; schemas `MessagesQuerySchema`, `SendMe
 
 The hub stamps `sentFrom: 'webapp'` on REST-sent messages server-side; the request body has no such field.
 
+### Desktop history
+
+`POST /api/sessions/:id/desktop/open` continues to accept an empty body for a
+normal open or watch. Only for a selected, inactive desktop session with
+`conversationHistoryDiverged`, send `{"recheck":true}` once on entry. Wait
+for a successful response and refresh the session and messages before
+enabling interaction. Never poll a failed check or request one from a list.
+The original Runner verifies checkpoints on its machine. The Hub compares
+the session binding and version before allowing the verified worker to open.
+An older Runner or inconclusive verification leaves the view frozen.
+
 ### Permissions
 
 Source: `hub/src/web/routes/permissions.ts`. Pending requests are **not messages**: they live in `session.agentState.requests` (keyed by request id) and move to `agentState.completedRequests` when resolved — schemas `AgentStateRequestSchema` / `AgentStateCompletedRequestSchema` in `shared/src/schemas.ts`.

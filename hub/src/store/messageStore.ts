@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite'
 
-import { hasConversationMessageContent } from '@hapi/protocol/messages'
+import { isObject } from '@hapi/protocol'
+import { hasConversationMessageContent, unwrapRoleWrappedRecordEnvelope } from '@hapi/protocol/messages'
 import { decodeMessageContent } from './contentCodec'
 import { prepareCached } from './statementCache'
 
@@ -158,6 +159,32 @@ export class MessageStore {
 
     getMessages(sessionId: string, limit: number = 200): StoredMessage[] {
         return getMessages(this.db, sessionId, limit)
+    }
+
+    getDesktopReplayIds(sessionId: string): string[] {
+        // A queued input has a local id as well. It must still be delivered.
+        const rows = prepareCached(this.db, `
+            SELECT local_id FROM messages
+            WHERE session_id = ? AND invoked_at IS NOT NULL AND local_id IS NOT NULL AND local_id != ''
+            ORDER BY seq DESC LIMIT 30000
+        `).all(sessionId) as Array<{ local_id: string }>
+        return rows.map(row => row.local_id)
+    }
+
+    hasDesktopRollbackNotice(sessionId: string): boolean {
+        // Older workers recorded explicit thread/rolledBack or thread/reverted
+        // only as a session event (no local id). Decode compressed rows too.
+        const statement = this.db.prepare('SELECT content FROM messages WHERE session_id = ? AND local_id IS NULL ORDER BY seq DESC')
+        try {
+            for (const row of statement.iterate(sessionId) as Iterable<{ content: string | Uint8Array }>) {
+                const event = unwrapRoleWrappedRecordEnvelope(decodeMessageContent(row.content))
+                if (event?.role !== 'agent' || !isObject(event.content) || event.content.type !== 'event') continue
+                const data = event.content.data
+                if (isObject(data) && data.type === 'message'
+                    && data.message === 'Native history changed outside HAPI. This view is frozen; use hapi attach --new-view for a fresh projection.') return true
+            }
+            return false
+        } finally { statement.finalize() }
     }
 
     getFirstMessages(sessionId: string, limit: number = 50): StoredMessage[] {

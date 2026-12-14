@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { en, ja, ru, zhCN } from '@/lib/locales'
 
-it('uses the Inkite web name and preserves HAPI upstream and native app attribution in every locale', () => {
+it('uses the Inkite web name and keeps upstream attribution without app promotions in every locale', () => {
     for (const dict of [en, zhCN, ja, ru]) {
         expect(dict['login.title']).toBe('Inkite')
         for (const key of ['install.title', 'pwa.update.body', 'settings.hub.description', 'share.title', 'shareTurn.generated'] as const) {
             expect(dict[key]).toContain('Inkite')
         }
-        expect(dict['settings.about.website']).toContain('HAPI')
-        expect(dict['nativeAppPromo.title']).toContain('HAPI')
+        expect(dict['settings.about.upstream']).toContain('HAPI')
+        expect(Object.keys(dict).filter(key => /^(nativeAppPromo|settings\.about\.nativeApp)\./.test(key))).toEqual([])
+        expect(dict).not.toHaveProperty(['login.help'])
     }
 })
 

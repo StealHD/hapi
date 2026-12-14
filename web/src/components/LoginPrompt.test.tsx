@@ -38,6 +38,8 @@ describe('LoginPrompt', () => {
             />
         )
 
+        expect(screen.queryByRole('link')).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: /^Hub / })).toBeInTheDocument()
         fireEvent.change(screen.getByPlaceholderText('Access token'), { target: { value: 'token' } })
         fireEvent.click(screen.getByRole('button', { name: 'Sign In' }))
 

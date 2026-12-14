@@ -164,6 +164,18 @@ export class ApiClient {
         }
     }
 
+    /** Only durable rows can suppress native replay. Old hubs fall back to stable-ID deduplication. */
+    async desktopReplayIds(sessionId: string): Promise<Set<string>> {
+        try {
+            const { data } = await axios.get(
+                `${configuration.apiUrl}/cli/sessions/${encodeURIComponent(sessionId)}/desktop-replay-ids`,
+                { headers: this.authHeaders(), timeout: 3000 }
+            )
+            if (Array.isArray(data?.ids) && data.ids.every((id: unknown) => typeof id === 'string')) return new Set(data.ids)
+        } catch { /* Optional optimization; never infer delivery from a checkpoint alone. */ }
+        return new Set()
+    }
+
     async getSession(sessionId: string): Promise<Session> {
         const response = await axios.get(
             `${configuration.apiUrl}/cli/sessions/${encodeURIComponent(sessionId)}`,

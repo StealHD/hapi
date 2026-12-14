@@ -205,10 +205,20 @@ export const CodexDesktopSchema = z.object({
     projectIndex: z.literal(true).optional(),
     mode: z.enum(['view', 'desktop', 'background', 'queue']).optional()
 })
+const desktopHistoryBinding = {
+    sessionId: z.string().uuid(),
+    threadId: z.string().uuid(),
+    home: CodexHomeKeySchema,
+    attemptId: z.string().uuid(),
+    metadataVersion: z.number().int().nonnegative()
+}
+export const DesktopHistoryProofSchema = z.object({ verified: z.literal(true), ...desktopHistoryBinding }).strict()
+export type DesktopHistoryProof = z.infer<typeof DesktopHistoryProofSchema>
 export const CodexDesktopRequestSchema = z.discriminatedUnion('action', [
     z.object({ action: z.literal('index'), cursor: z.string().optional() }),
+    z.object({ action: z.literal('verify-history'), ...desktopHistoryBinding }).strict(),
     z.object({ action: z.literal('open'), sessionId: z.string().uuid(), threadId: z.string().uuid(),
-        home: CodexDesktopSchema.shape.home })
+        home: CodexHomeKeySchema, attemptId: z.string().uuid().optional() })
 ])
 export type CodexDesktopRequest = z.infer<typeof CodexDesktopRequestSchema>
 export const CodexProjectRequestSchema = z.discriminatedUnion('action', [
@@ -468,8 +478,11 @@ export const MetadataSchema = z.object({
         leafEntryId: z.string().nullable().optional(),
         error: z.string().optional()
     }).optional(),
-    // Set when native rewind succeeded but HAPI truncate/hydrate failed.
+    // Set on a failed rewind/hydration or a native history mismatch.
     conversationHistoryDiverged: z.boolean().optional(),
+    // Explicit rollback or a confirmed rewrite. Only older, unclassified
+    // desktop freezes can be checked for a late subAgentActivity append.
+    codexDesktopHistoryBlocked: z.literal(true).optional(),
     // Durable cold-fork reservation: retries reuse the same native/Hub child.
     codexArchivedFork: z.object({
         operationId: z.string().uuid(), childSessionId: z.string().uuid(),

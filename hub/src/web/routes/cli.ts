@@ -452,6 +452,27 @@ export function createCliRoutes(
         })
     })
 
+    app.get('/sessions/:id/desktop-replay-ids', (c) => {
+        const engine = getSyncEngine()
+        if (!engine) return c.json({ error: 'Not ready' }, 503)
+        const id = c.req.param('id')
+        const resolved = engine.resolveSessionAccess(id, c.get('namespace'))
+        if (!resolved.ok) {
+            return resolved.reason === 'access-denied'
+                ? c.json({ error: 'Session access denied' }, 403)
+                : c.json({ error: 'Session not found' }, 404)
+        }
+        const metadata = resolved.session.metadata
+        if (!matchesRunner(metadata, c.get('runnerMachineId'))) return c.json({ error: 'Machine access denied' }, 403)
+        if (resolved.sessionId !== id || metadata?.flavor !== 'codex' || !metadata.machineId || !metadata.codexSessionId
+            || !metadata.codexDesktop || metadata.codexDesktop.projectIndex || metadata.codexDesktop.missing
+            || metadata.codexRuntime || metadata.lifecycleState === 'archived') {
+            return c.json({ error: 'Codex desktop session unavailable' }, 409)
+        }
+        c.header('Cache-Control', 'no-store')
+        return c.json({ ids: engine.getDesktopReplayIds(id) })
+    })
+
     app.get('/sessions/:id/messages', (c) => {
         const engine = getSyncEngine()
         if (!engine) {

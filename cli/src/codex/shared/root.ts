@@ -20,6 +20,7 @@ import { parseReasoningEffortValue } from '../utils/reasoningEffort';
 import { SharedCodexPermissions } from './permissions';
 import { SharedCodexAsyncQuestions } from './asyncQuestions';
 import { DesktopAnswers, type DesktopWake } from './desktopAnswers';
+import { readNativeHistory, type Snapshot } from './desktopHistory';
 import { SharedCodexQueue } from './queue';
 import { SharedCodexProjection, inputText, userMessageDisplayText } from './projection';
 import { getCodexSystemPrompt } from '../utils/systemPrompt';
@@ -36,7 +37,8 @@ export type RootHost = {
     desktopWake?: DesktopWake;
     validateDesktopAnswer?(thread: Record<string, unknown>): Promise<void>;
     beforeSubscribe?(threadId: string): Promise<void>;
-    validateHistory?(threadId: string, thread: unknown): Promise<void>;
+    validateHistory?(threadId: string, thread: unknown): Promise<void | readonly (string | null)[]>;
+    desktopReplayIds?: ReadonlySet<string>;
     settingsFor(threadId: string): Record<string, unknown> | undefined;
     create(method: 'thread/start' | 'thread/fork', params: Record<string, unknown>, parent?: SharedCodexRoot): Promise<SharedCodexRoot>;
     end(root: SharedCodexRoot, nativeArchive?: boolean, reason?: 'unavailable' | 'history-changed' | 'archived'): Promise<void>;
@@ -334,7 +336,7 @@ export class SharedCodexRoot {
             skillLookup: { workingDirectory: this.bootstrap.workingDirectory, flavor: 'codex' } });
         await initializeSharedClient(this.client);
         this.asyncQuestions = new SharedCodexAsyncQuestions(this.session, (threadId, text, id) => this.submitQuestionAnswer(threadId, text, id),
-            this.bootstrap.sessionInfo.agentState?.completedRequests);
+            this.bootstrap.sessionInfo.agentState?.completedRequests, this.host.desktopReplayIds);
         this.registerPermissionHandlers(this.host.generation);
     }
     private registerPermissionHandlers(generation: string): void {
@@ -425,9 +427,9 @@ export class SharedCodexRoot {
         try { await operation; } finally { this.controls.delete(operation); }
     }
     private async projectHistory(projection: SharedCodexProjection, thread: unknown, replayChildLifecycle = true): Promise<void> {
-        await this.host.validateHistory?.(projection.threadId, thread);
+        const hashes = await this.host.validateHistory?.(projection.threadId, thread);
         this.asyncQuestions.history(projection.threadId, thread);
-        await projection.history(thread, replayChildLifecycle);
+        await projection.history(thread, replayChildLifecycle, hashes || undefined);
     }
     private async receiveRequest(request: { id: string | number; method: string; params: unknown }): Promise<void> {
         await this.bound;
@@ -465,7 +467,7 @@ export class SharedCodexRoot {
             'shell_environment_policy.set.HAPI_SESSION_ID': this.session.sessionId
         } };
     }
-    async bind(threadId: string, response: Record<string, unknown>, subscribe: boolean): Promise<void> {
+    async bind(threadId: string, response: Record<string, unknown>, subscribe: boolean, verified?: Map<string, Snapshot>): Promise<void> {
         if (this.threadId && this.threadId !== threadId) throw new Error('Cannot retarget a shared HAPI session');
         this.threadId = threadId;
         this.publishDesktopMode();
@@ -503,7 +505,7 @@ export class SharedCodexRoot {
         }
         this.projection = new SharedCodexProjection(this.session, threadId, (id, content) => this.queue.committed(id, content),
             undefined, async () => record(await this.client.request('thread/read', { threadId, includeTurns: false })).thread,
-            (threadId, item) => this.asyncQuestions.observeItem(threadId, item));
+            (threadId, item) => this.asyncQuestions.observeItem(threadId, item), this.host.desktopReplayIds);
         this.session.updateMetadata(metadata => ({ ...metadata, codexSessionId: threadId, capabilities: {
             ...metadata.capabilities, concurrentClients: true, terminal: !this.host.attached,
             // In-place rewind needs a native + hub commit barrier. Do not
@@ -522,7 +524,7 @@ export class SharedCodexRoot {
         this.acceptSettings(response); this.acceptSettings(this.host.settingsFor(threadId) ?? {});
         await this.captureLegacyTurns();
         if (!this.host.attached) await this.projectHistory(this.projection, response.thread);
-        await this.refresh(); await this.refreshChildren(this.desktopState !== 'view');
+        await this.refresh(verified?.get(threadId)); await this.refreshChildren(this.desktopState !== 'view', verified);
     }
     /**
      * The pre-shared launcher stored its rows without stable replay ids, so
@@ -675,6 +677,7 @@ export class SharedCodexRoot {
     private invalidateHistory(): void {
         this.stopAccepting();
         this.session.updateMetadata(metadata => ({ ...metadata, conversationHistoryDiverged: true,
+            ...(this.desktopState ? { codexDesktopHistoryBlocked: true as const } : {}),
             codexRuntime: this.desktopState ? metadata.codexRuntime : { kind: 'attached', bindingId: metadata.codexRuntime?.bindingId ?? this.session.sessionId, state: 'history-changed' } }));
         this.notice('Native history changed outside HAPI. This view is frozen; use hapi attach --new-view for a fresh projection.');
         void this.host.end(this, false, 'history-changed').catch(error => logger.debug('[Codex attached] history change', error));
@@ -690,35 +693,27 @@ export class SharedCodexRoot {
         return configured === '*' || configured.split(',').some(id => id.trim() === this.threadId);
     }
     async readThread(threadId = this.threadId, fullHistory = false): Promise<Record<string, unknown>> {
-        let thread = record(record(await this.client.request('thread/read', { threadId, includeTurns: false })).thread);
-        if (thread.historyMode === 'paginated') {
-            // 显式选择快速恢复时只回放最近一轮，原生上下文仍由 Codex 自己恢复。
-            if (this.lazyHistory() && !fullHistory && threadId === this.threadId) {
-                const page = record(await this.client.request('thread/turns/list', {
-                    threadId, sortDirection: 'desc', itemsView: 'full', limit: 1
-                }));
-                if (!Array.isArray(page.data)) throw new Error('Invalid Codex history');
-                thread.turns = [...page.data].reverse();
-                return thread;
-            }
-            const turns: unknown[] = []; let cursor: string | undefined;
-            do {
-                const page = record(await this.client.request('thread/turns/list', { threadId, cursor, sortDirection: 'asc', itemsView: 'full' }));
-                if (!Array.isArray(page.data)) throw new Error('Invalid Codex history');
-                turns.push(...page.data); cursor = string(page.nextCursor);
-            } while (cursor);
-            thread.turns = turns;
-        } else thread = record(record(await this.client.request('thread/read', { threadId, includeTurns: true })).thread);
-        return thread;
+        return readNativeHistory(this.client, threadId, this.lazyHistory() && !fullHistory && threadId === this.threadId);
     }
-    refresh(): Promise<void> {
-        return this.refreshing ??= this.refreshNow().catch(error => { this.failAttached(); throw error; })
+    private async initialHistory(threadId: string, verified?: Snapshot): Promise<Snapshot> {
+        if (!verified) return this.readThread(threadId);
+        // Proof and activation share a worker. Discard the snapshot on any change
+        // to the preview or to ownership. Later controls always read fresh data.
+        const head = record(record(await this.client.request('thread/read', { threadId, includeTurns: false })).thread);
+        if (head.id !== threadId || verified.id !== threadId || head.cwd !== verified.cwd || head.archived || head.archivedAt
+            || head.parentThreadId !== verified.parentThreadId) throw new Error('Desktop identity changed during verification');
+        if (this.desktopState === 'view' && typeof head.updatedAt === 'number' && head.updatedAt === verified.updatedAt
+            && head.preview === verified.preview && record(head.status).type === record(verified.status).type) return verified;
+        return readNativeHistory(this.client, threadId, false, head);
+    }
+    refresh(verified?: Snapshot): Promise<void> {
+        return this.refreshing ??= this.refreshNow(verified).catch(error => { this.failAttached(); throw error; })
             .finally(() => { this.refreshing = undefined; });
     }
-    private async refreshNow(): Promise<void> {
+    private async refreshNow(verified?: Snapshot): Promise<void> {
         if (!this.threadId || this.closed || !this.client.isInitialized()) return;
         const revision = this.turnRevision;
-        const thread = await this.readThread();
+        const thread = await this.initialHistory(this.threadId, verified);
         const turns = Array.isArray(thread.turns) ? thread.turns.map(record) : [];
         if (revision === this.turnRevision) {
             this.currentTurn = string(turns.find(turn => turn.status === 'inProgress')?.id);
@@ -754,13 +749,13 @@ export class SharedCodexRoot {
                 if (id && id !== this.threadId) this.ancestry.set(id, string(thread.parentThreadId) ?? null);
                 if (id && id !== this.threadId && await this.ownsThread(id) && !this.children.has(id)) {
                     this.children.set(id, new SharedCodexProjection(this.session, id, async () => {}, this.threadId, undefined,
-                        (threadId, item) => this.asyncQuestions.observeItem(threadId, item)));
+                        (threadId, item) => this.asyncQuestions.observeItem(threadId, item), this.host.desktopReplayIds));
                 }
             }
             cursor = string(page.nextCursor);
         } while (cursor);
     }
-    private async refreshChildren(subscribe: boolean): Promise<void> {
+    private async refreshChildren(subscribe: boolean, verified?: Map<string, Snapshot>): Promise<void> {
         // 历史回放可省略，子代理发现与实时订阅仍需在重连后恢复。
         const replayHistory = !this.lazyHistory();
         await this.discoverChildren();
@@ -778,7 +773,7 @@ export class SharedCodexRoot {
                     await this.client.request('thread/resume', { threadId: id, excludeTurns: true });
                 }
                 if (replayHistory) {
-                    projection.reset(); await this.projectHistory(projection, await this.readThread(id));
+                    projection.reset(); await this.projectHistory(projection, await this.initialHistory(id, verified?.get(id)));
                 }
             } catch (error) {
                 if (this.host.attached) throw error;
