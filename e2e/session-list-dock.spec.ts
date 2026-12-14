@@ -1402,6 +1402,70 @@ test('the dock creates the first session on the selected machine after confirmin
     await expect(page).toHaveURL(/\/sessions$/)
 })
 
+// Measure the text itself. An h1 can fill the viewport while its label hugs the back button.
+async function expectCenteredHeading(header: Locator) {
+    const heading = header.getByRole('heading', { level: 1 })
+    await expect(heading).toBeVisible()
+    await expect.poll(() => heading.evaluate(title => {
+        const label = title.querySelector('span') ?? title
+        const range = document.createRange()
+        range.selectNodeContents(label)
+        const text = range.getBoundingClientRect()
+        const { left, right } = label.scrollWidth > label.clientWidth ? label.getBoundingClientRect() : text
+        return Math.abs((left + right) / 2 - window.innerWidth / 2)
+    })).toBeLessThanOrEqual(1)
+    const bounds = await heading.evaluate(title => {
+        const label = title.querySelector('span') ?? title
+        const range = document.createRange()
+        range.selectNodeContents(label)
+        const text = range.getBoundingClientRect()
+        const box = label.getBoundingClientRect()
+        return { left: Math.max(box.left, text.left), right: Math.min(box.right, text.right) }
+    })
+    expect(bounds.right).toBeGreaterThan(bounds.left)
+    const controls = await header.getByRole('button').evaluateAll(buttons => buttons.map(button => {
+        const { left, right, width, height } = button.getBoundingClientRect()
+        return { left, right, width, height }
+    }).sort((a, b) => a.left - b.left))
+    let edge = 0
+    for (const control of controls) {
+        expect(control.width).toBeGreaterThanOrEqual(44)
+        expect(control.height).toBeGreaterThanOrEqual(44)
+        expect(control.left).toBeGreaterThanOrEqual(edge)
+        expect(control.right <= bounds.left || control.left >= bounds.right).toBe(true)
+        edge = control.right
+    }
+}
+
+test('standalone titles stay centered between tappable controls at 320px', async ({ page }) => {
+    await openList(page, { width: 320, displayMode: 'standalone' })
+    await expectCenteredHeading(page.locator('.session-list-pwa .session-list-heading'))
+    const header = page.locator('.workspace-page-bar')
+    await dock(page).getByRole('button', { name: '设置' }).tap()
+    await expectCenteredHeading(header)
+    await page.getByRole('navigation', { name: '设置' }).getByRole('button', { name: /^显示/ }).tap()
+    await expect(header.getByRole('heading', { name: '显示', exact: true })).toBeVisible()
+    await expectCenteredHeading(header)
+    await header.getByRole('button', { name: '返回', exact: true }).tap()
+    await expect(page).toHaveURL(/\/settings$/)
+    await dock(page).getByRole('button', { name: '创建项目' }).tap()
+    await expect(header.getByRole('heading', { name: '创建项目', exact: true })).toBeVisible()
+    await expectCenteredHeading(header)
+
+    // The plain route includes a two-button group beside the long picker title.
+    await page.goto('/sessions/new')
+    await expect(header.getByRole('button')).toHaveCount(3)
+    await expectCenteredHeading(header)
+    await page.addStyleTag({ content: 'html { --app-font-scale: 1.25 !important; }' })
+    await expectCenteredHeading(header)
+    await expect.poll(() => header.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+    await header.getByRole('button', { name: '创建项目', exact: true }).tap({ trial: true })
+    await header.getByRole('button', { name: '浏览目录' }).tap()
+    await expect(page).toHaveURL(/\/browse$/)
+    await expect(header.getByRole('heading', { name: '浏览', exact: true })).toBeVisible()
+    await expectCenteredHeading(header)
+})
+
 test('glass heading keeps the first row clear and the activity control clickable over scrolling sessions', async ({ page }) => {
     await openList(page, { layout: 'default', multipleMachines: true, archivedPerProject: 3 })
     const heading = page.locator('.session-list-pwa .session-list-heading')
@@ -1409,7 +1473,15 @@ test('glass heading keeps the first row clear and the activity control clickable
     const row = page.locator('.session-list-recent [data-session-row-id]').first()
     const scroll = page.locator('[data-scroll-restoration-id="session-list"]')
     await expect(row).toBeVisible()
-    await expect(heading).toHaveCSS('backdrop-filter', /blur/)
+    await expectCenteredHeading(heading)
+    const logo = heading.locator('svg:has(use[href$="#inkite"])')
+    await expect(logo).toBeVisible()
+    const mark = (await logo.boundingBox())!
+    expect(mark.x + mark.width).toBeLessThan((await heading.locator('h1 span').boundingBox())!.x)
+    await expect.poll(() => heading.evaluate(element => {
+        const layer = getComputedStyle(element, '::before')
+        return layer.getPropertyValue('backdrop-filter') || layer.getPropertyValue('-webkit-backdrop-filter')
+    })).toContain('blur(')
     const rect = (await heading.boundingBox())!
     expect((await row.boundingBox())!.y).toBeGreaterThanOrEqual(rect.y + rect.height - 1)
     expect((await scroll.boundingBox())!.y).toBeLessThan(rect.y + rect.height - 1)
@@ -1439,10 +1511,14 @@ test('project search stays above the list and remains editable while scrolled', 
     const scroll = page.locator('.workspace-page-content.app-scroll-y')
     const search = scroll.getByRole('searchbox')
     await expect(search).toBeVisible()
+    const restingTop = (await search.boundingBox())!.y
     await scroll.evaluate(node => { node.scrollTop = node.scrollHeight })
     await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeGreaterThan(0)
     const header = (await page.locator('.workspace-page-bar').boundingBox())!
     expect((await search.boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height - 1)
+    // The header's overlap is already reserved by scrollport padding.
+    expect((await search.boundingBox())!.y).toBeLessThanOrEqual(restingTop + 1)
+    expect(restingTop - header.y - header.height).toBeLessThanOrEqual(24)
     await search.tap()
     await search.fill('HAPI')
     await expect(search).toHaveValue('HAPI')

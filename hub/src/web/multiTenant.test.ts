@@ -177,6 +177,50 @@ describe('one hub, independent accounts', () => {
         await terminal.waitForFrame(f => f.startsWith('42/terminal,["terminal:error"'))
     })
 
+    it('routes desktop answers within the signed-in account and requires an explicit Runner status', async () => {
+        const a = await member('Alice')
+        const b = await member('Bob')
+        const questionId = JSON.stringify(['request_user_input_async', 'call-1', 0])
+        const id = 'codex-async-question:' + JSON.stringify(['thread', questionId])
+        const session = sync.getOrCreateSession('desktop', {
+            path: '/work', host: 'Mac', flavor: 'codex', codexSessionId: 'thread',
+            codexDesktop: { home: 'a'.repeat(64), createdAt: 1, updatedAt: 2, mode: 'view' }
+        }, { requests: { [id]: { tool: 'request_user_input', toolCallId: id, desktopAnswer: 'ready',
+            arguments: { isBlocking: false, questions: [{ id: questionId, question: 'Which option?' }] } } } }, a.namespace)
+        sync.handleSessionAlive({ sid: session.id, time: Date.now() })
+        const path = '/api/sessions/' + session.id + '/permissions/' + encodeURIComponent(id) + '/answer'
+        const answers = { [questionId]: { answers: ['A'] } }
+        expect((await request(path, 'invalid', { answers })).status).toBe(401)
+        for (const jwt of [owner, b.jwt]) expect((await request(path, jwt, { answers })).status).toBe(403)
+        expect((await request(path, a.jwt, { answers })).status).toBe(503)
+
+        const client = await connect('cli', { token: a.key, sessionId: session.id })
+        const method = session.id + ':answer-desktop-question'
+        client.send('42/cli,' + JSON.stringify(['rpc-register', { method }]))
+        client.send('42/cli,7["ping"]')
+        await client.waitForFrame(f => f.startsWith('43/cli,7'))
+        const send = async (reply: unknown) => {
+            const response = request(path, a.jwt, { answers })
+            const frame = await client.waitForFrame(f => f.includes('"rpc-request"'))
+            const [, ack, data] = frame.match(/^42\/cli,(\d+)(\[.*)$/)!
+            expect(JSON.parse(data)).toEqual(['rpc-request', { method, params: JSON.stringify({ id, answers }) }])
+            client.send('43/cli,' + ack + JSON.stringify([JSON.stringify(reply)]))
+            return response
+        }
+        for (const status of ['sending', 'queued', 'unconfirmed', 'resolved']) {
+            const result = { ok: true, status }
+            expect(await (await send(result)).json()).toEqual(result)
+        }
+        for (const invalid of [null, { ok: true }, { ok: true, status: 'accepted' }]) {
+            const response = await send(invalid)
+            expect(response.status).toBe(503)
+            expect(await response.json()).toMatchObject({ code: 'operation_unconfirmed' })
+        }
+        const stale = await send({ error: 'Already answered', code: 'permission_request_inactive' })
+        expect(stale.status).toBe(409)
+        expect(await stale.json()).toMatchObject({ code: 'permission_request_inactive' })
+    })
+
     it('rejects RPC hijacking and revokes live sockets, SSE, old JWTs and keys only for the affected account', async () => {
         const a = await member('Alice')
         const b = await member('Bob')

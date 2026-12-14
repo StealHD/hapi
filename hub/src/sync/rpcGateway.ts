@@ -1,3 +1,4 @@
+import { DesktopAnswerResultSchema, type DesktopAnswerRequest, type DesktopAnswerResult } from '@hapi/protocol/schemas'
 import type { AgentFlavor, CodexCollaborationMode, CopilotAgentMode, PermissionMode } from '@hapi/protocol/types'
 import { DEFAULT_RPC_TIMEOUT_MS, getSessionStopPreparationMethod, PERMISSION_REQUEST_NOT_FOUND_MESSAGE, RPC_METHODS, SESSION_CONTROL_ERRORS, SessionControlError, type SessionControlErrorCode, type SessionStopPreparationLease } from '@hapi/protocol/rpcMethods'
 import {
@@ -248,6 +249,13 @@ export class RpcGateway {
             decision
         }))
         assertPermissionResponseAccepted(response, requestId)
+    }
+
+    async answerDesktopQuestion(sessionId: string, request: DesktopAnswerRequest): Promise<DesktopAnswerResult> {
+        const reply = await this.controlSessionRpc(sessionId, RPC_METHODS.AnswerDesktopQuestion, request)
+        const result = DesktopAnswerResultSchema.safeParse(reply)
+        if (!result.success) throw new SessionControlError('operation_unconfirmed', 'The Runner did not confirm the answer status.')
+        return result.data
     }
 
     async checkPermissionControl(sessionId: string, requestId: string): Promise<void> {

@@ -137,3 +137,29 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   ]
 }
 ```
+
+```json
+{
+  "control_topics": [
+    "architecture",
+    "capabilities",
+    "decisions",
+    "interface",
+    "phase",
+    "verification"
+  ],
+  "recorded_on": "2026-12-09",
+  "result": "Windows 成员 Runner 自动使用已同步的 Codex 正式项目根目录和手动根目录，浏览、路径检查和启动共用同一授权。手机快捷创建页将浏览目录和创建项目放到标题栏，支持选择一个项目的多个目录。",
+  "status": "completed",
+  "task_id": "2026-12-09-hapi-windows-project-access",
+  "unresolved": [
+    "Windows 真机和手机真机尚待验收。",
+    "CLI 全量 4 项和 Web 全量 1 项失败在 d2dae931 基线复现。首轮 CLI macOS 进程用例超时及 Web Shiki 用例失败均在定向复跑中通过。"
+  ],
+  "validation": [
+    "在隔离的 macOS Hub 和 Runner 中模拟 Windows 项目清单，从 393 × 852 触屏 WebKit 在 StealGM 测试项目行启动真实 Codex 会话，并用操作系统进程信息核对实际工作目录。验证顶栏图标在列表滚动后可操作，浏览和完整创建表单均可打开。",
+    "同一个 Runner 验证了多个根、在线撤销、重叠根保留、读取失败退回手动范围、恢复以及关闭同步。验证浏览器自动更新，撤销范围后入口禁用。",
+    "Bun 1.4.4 全仓类型检查、Web 构建、Windows x64 成员客户端交叉构建、协议样本一致性通过。最终 CLI 定向 94 项、Web 定向 119 项通过。Hub 2508 项、Shared 648 项和 Relay 118 项通过。"
+  ]
+}
+```

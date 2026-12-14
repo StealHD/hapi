@@ -1,6 +1,6 @@
 import { isPermissionModeAllowedForFlavor } from '@hapi/protocol'
 import { SessionControlError } from '@hapi/protocol/rpcMethods'
-import { PermissionModeSchema } from '@hapi/protocol/schemas'
+import { DesktopAnswerRequestSchema, PermissionModeSchema } from '@hapi/protocol/schemas'
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import { PermissionRequestNotFoundError, PermissionResponseRejectedError, RpcTargetMissingError } from '../../sync/rpcGateway'
@@ -16,6 +16,12 @@ const answersSchema = z.union([
     z.record(z.string(), z.array(z.string())),
     z.record(z.string(), z.object({ answers: z.array(z.string()) }))
 ])
+
+const desktopAnswerBodySchema = DesktopAnswerRequestSchema.omit({ id: true })
+const desktopQuestionSchema = z.object({
+    isBlocking: z.literal(false),
+    questions: z.tuple([z.object({ id: z.string().min(1), question: z.string().min(1) })])
+})
 
 const approveBodySchema = z.object({
     mode: PermissionModeSchema.optional(),
@@ -58,6 +64,37 @@ function requirePendingRequest(c: Context<WebAppEnv>, engine: SyncEngine) {
 
 export function createPermissionsRoutes(getSyncEngine: () => SyncEngine | null): Hono<WebAppEnv> {
     const app = new Hono<WebAppEnv>()
+
+    app.post('/sessions/:id/permissions/:requestId/answer', async (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) return engine
+        const body = desktopAnswerBodySchema.safeParse(await c.req.json().catch(() => null))
+        if (!body.success) return c.json({ error: 'Invalid desktop answer' }, 400)
+
+        const request = requirePendingRequest(c, engine)
+        if (request instanceof Response) return request
+        const { sessionId, session, requestId } = request
+        const pending = session.agentState?.requests?.[requestId]
+        const metadata = session.metadata
+        const input = desktopQuestionSchema.safeParse(pending?.arguments)
+        // Bind the advertised ability to this exact root thread and question. A child
+        // or an ordinary permission must never be sent as a message to the root.
+        if (!pending?.desktopAnswer || pending.tool !== 'request_user_input' || pending.toolCallId !== requestId
+            || metadata?.flavor !== 'codex' || !metadata.codexSessionId || !metadata.codexDesktop?.mode
+            || metadata.codexDesktop.missing || metadata.conversationHistoryDiverged || metadata.lifecycleState === 'archived'
+            || !input.success
+            || requestId !== 'codex-async-question:' + JSON.stringify([metadata.codexSessionId, input.data.questions[0].id])) {
+            return c.json({ code: 'desktop_control_unavailable', error: 'Desktop answer unavailable for this request' }, 409)
+        }
+        if (!Object.hasOwn(body.data.answers, input.data.questions[0].id)) {
+            return c.json({ error: 'Answer does not match the pending question' }, 400)
+        }
+        try {
+            return c.json(await engine.answerDesktopQuestion(sessionId, { id: requestId, answers: body.data.answers }))
+        } catch (error) {
+            return permissionFailure(c, error)
+        }
+    })
 
     app.post('/sessions/:id/permissions/:requestId/approve', async (c) => {
         const engine = requireSyncEngine(c, getSyncEngine)

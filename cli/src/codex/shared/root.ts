@@ -19,6 +19,7 @@ import { resolveCodexSlashCommand } from '../utils/slashCommands';
 import { parseReasoningEffortValue } from '../utils/reasoningEffort';
 import { SharedCodexPermissions } from './permissions';
 import { SharedCodexAsyncQuestions } from './asyncQuestions';
+import { DesktopAnswers, type DesktopWake } from './desktopAnswers';
 import { SharedCodexQueue } from './queue';
 import { SharedCodexProjection, inputText, userMessageDisplayText } from './projection';
 import { getCodexSystemPrompt } from '../utils/systemPrompt';
@@ -32,6 +33,8 @@ export type RootHost = {
     directory: string; generation: string; endpoint: string; token?: string;
     attached?: boolean;
     desktop?: 'view' | 'desktop' | 'background';
+    desktopWake?: DesktopWake;
+    validateDesktopAnswer?(thread: Record<string, unknown>): Promise<void>;
     beforeSubscribe?(threadId: string): Promise<void>;
     validateHistory?(threadId: string, thread: unknown): Promise<void>;
     settingsFor(threadId: string): Record<string, unknown> | undefined;
@@ -64,6 +67,7 @@ export class SharedCodexRoot {
     threadId = '';
     private permissions!: SharedCodexPermissions;
     private asyncQuestions!: SharedCodexAsyncQuestions;
+    private desktopAnswers?: DesktopAnswers;
     private queue!: SharedCodexQueue;
     private projection!: SharedCodexProjection;
     private readonly children = new Map<string, SharedCodexProjection>();
@@ -79,6 +83,7 @@ export class SharedCodexRoot {
     private lastNativeUpdate?: number;
     private verifySameSecond = false;
     private lastWriterCheck = 0;
+    private answerCheck?: ReturnType<typeof setTimeout>;
     get desktopMode() { return this.desktopState; }
     get hasDesktopInput() { return this.lastInput > 0; }
     get desktopViewExpired() { return Date.now() - this.lastViewed >= 45_000; }
@@ -268,7 +273,7 @@ export class SharedCodexRoot {
         if (this.stopping || this.closed) return;
         const thread = record(record(await this.client.request('thread/read', { threadId: this.threadId, includeTurns: false })).thread);
         // Skip full replay for an unchanged preview. Pending inputs need positive proof of consumption.
-        if (!this.queue.hasUnsettled && !this.currentTurn && !this.verifySameSecond && this.lastNativeUpdate === thread.updatedAt) return;
+        if (!this.queue.hasAnswers && !this.queue.hasUnsettled && !this.currentTurn && !this.verifySameSecond && this.lastNativeUpdate === thread.updatedAt) return;
         await this.refresh();
         // An owner may exit after accepting an input but before dequeuing it.
         // Resume only an outstanding, positively identified mobile queue entry.
@@ -336,6 +341,7 @@ export class SharedCodexRoot {
         this.permissions = new SharedCodexPermissions(this.session, this.client, generation,
             reply => this.asyncQuestions.answer(reply), this.userWaitFor, {
                 pendingAsyncThread: id => this.asyncQuestions.pendingThread(id),
+                canDismiss: id => this.desktopAnswers?.isReady(id) ?? false,
                 verify: (threadId, allowAcquire, asyncQuestion) => this.host.attached
                     ? this.serializeSettings(() => this.preparePermissionControl(threadId, allowAcquire, asyncQuestion))
                     : this.preparePermissionControl(threadId, allowAcquire, asyncQuestion),
@@ -412,7 +418,7 @@ export class SharedCodexRoot {
         const operation = (async () => {
             const turnId = threadId === this.threadId ? this.currentTurn : inProgressTurnId(await this.readThread(threadId));
             this.assertPermissionConnection();
-            const params = { threadId, clientUserMessageId, input: buildUserInputFromMessage(text) };
+            const params = { threadId, clientUserMessageId, input: [{ type: 'text', text }] };
             await this.client.request(turnId ? 'turn/steer' : 'turn/start', { ...params, ...(turnId ? { expectedTurnId: turnId } : {}) });
         })();
         this.controls.add(operation);
@@ -472,6 +478,29 @@ export class SharedCodexRoot {
             (id, input) => this.session.syncNativeQueuedMessage(id, input === null ? null : inputText(input)),
             ids => this.session.setSteerDeliveryState(ids, 'queued'), Boolean(this.desktopState));
         await this.queue.load();
+        if (this.desktopState) {
+            this.desktopAnswers = new DesktopAnswers({
+                queue: this.queue, questions: this.asyncQuestions, client: this.client, wake: this.host.desktopWake,
+                ownsThread: () => this.desktopState === 'desktop' || this.desktopState === 'background',
+                assertActive: () => this.assertPermissionConnection(),
+                read: async () => {
+                    const revision = this.turnRevision;
+                    const thread = await this.readThread(threadId, true);
+                    if (thread.id !== threadId || (thread.cwd && thread.cwd !== this.bootstrap.workingDirectory)
+                        || thread.archived || thread.archivedAt || thread.parentThreadId || thread.attachedToThreadId
+                        || thread.ephemeral || (thread.threadSource != null && thread.threadSource !== 'user')) {
+                        this.permissionThreadUnavailable(threadId);
+                    }
+                    await this.host.validateDesktopAnswer?.(thread);
+                    await this.host.validateHistory?.(threadId, thread);
+                    this.assertPermissionConnection();
+                    this.asyncQuestions.history(threadId, thread);
+                    if (this.turnRevision === revision) this.currentTurn = inProgressTurnId(thread);
+                    return thread;
+                },
+                direct: (text, id) => this.submitQuestionAnswer(threadId, text, id)
+            });
+        }
         this.projection = new SharedCodexProjection(this.session, threadId, (id, content) => this.queue.committed(id, content),
             undefined, async () => record(await this.client.request('thread/read', { threadId, includeTurns: false })).thread,
             (threadId, item) => this.asyncQuestions.observeItem(threadId, item));
@@ -638,6 +667,8 @@ export class SharedCodexRoot {
         }
         if (this.host.attached && method === 'turn/started' && !this.stopping) await this.refresh();
         await this.projection.notification(method, params, modelAtReceipt, receivedAt);
+        if (method === 'item/completed' && (record(p.item).delivery === 'async'
+            || (record(p.item).type === 'userMessage' && this.queue.hasAnswers))) await this.desktopAnswers?.sync();
         if (this.host.attached && method === 'turn/completed' && !this.stopping) await this.refresh();
         this.publishCompaction(); this.alive();
     }
@@ -708,6 +739,7 @@ export class SharedCodexRoot {
             }));
         }
         await this.projectHistory(this.projection, thread); await this.queue.reconcile(); this.alive();
+        await this.desktopAnswers?.sync();
         if (typeof thread.updatedAt === 'number') this.lastNativeUpdate = thread.updatedAt;
         // A second write may share the timestamp. Recheck once after the native second ends.
         this.verifySameSecond = this.lastNativeUpdate === Math.floor(Date.now() / 1000);
@@ -963,7 +995,9 @@ export class SharedCodexRoot {
                 if (this.host.attached && ([RPC_METHODS.ClearConversation, RPC_METHODS.ForkConversation, RPC_METHODS.RewindConversation] as string[]).includes(method)) {
                     throw new Error('Create/fork/revert this external thread in its owning desktop; HAPI only attaches');
                 }
-                if (this.host.attached && method !== RPC_METHODS.KillSession && method !== RPC_METHODS.Abort) {
+                // AnswerDesktopQuestion validates a fresh snapshot under the queue lock.
+                if (this.host.attached && method !== RPC_METHODS.KillSession && method !== RPC_METHODS.Abort
+                    && method !== RPC_METHODS.AnswerDesktopQuestion) {
                     await this.refresh();
                     if (this.stopping) throw new Error('Codex execution is stopping');
                 }
@@ -1000,6 +1034,30 @@ export class SharedCodexRoot {
         }
         this.session.on('hub-archived', exitFromHubArchive);
         if (this.desktopState) {
+            rpc.registerHandler(RPC_METHODS.AnswerDesktopQuestion, raw => this.serializeSettings(async () => {
+                if (!this.desktopAnswers) this.permissionThreadUnavailable(this.threadId);
+                try {
+                    const result = await this.desktopAnswers.submit(raw);
+                    if (this.queue.hasAnswers && this.desktopState === 'view') {
+                        this.desktopState = 'queue';
+                        this.publishDesktopMode();
+                    }
+                    // Connected owners usually send item events immediately. Recheck
+                    // once in case a lost event would leave a card stuck on sending.
+                    if (this.queue.hasAnswers && (this.desktopState === 'background' || this.desktopState === 'desktop')) {
+                        clearTimeout(this.answerCheck);
+                        this.answerCheck = setTimeout(() => {
+                            if (this.queue.hasAnswers && !this.stopping && !this.closed) {
+                                void this.refresh().catch(() => {});
+                            }
+                        }, 8_100);
+                        this.answerCheck.unref?.();
+                    }
+                    return result;
+                } catch (error) {
+                    this.permissionFailure(this.threadId, error);
+                }
+            }));
             this.session.rpcHandlerManager.registerHandler(RPC_METHODS.WatchCodexDesktop, async () => {
                 if (this.stopping || this.closed) throw new Error('Desktop session is closing');
                 this.lastViewed = Date.now();
@@ -1229,6 +1287,7 @@ export class SharedCodexRoot {
         return slash.kind === 'replace' ? slash.text : null;
     }
     stopAccepting(): void {
+        clearTimeout(this.answerCheck);
         this.stopping = true; this.ready();
         this.publishSteering();
         this.publishPlan();

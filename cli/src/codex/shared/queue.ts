@@ -25,7 +25,15 @@ const BatchSchema = z.object({
     current: z.number().int().nonnegative().default(0), versions: z.array(VersionSchema)
 });
 const LedgerSchema = z.record(z.string(), EntrySchema);
+// Store intent before sending. Only a digest is needed to identify our exact
+// native submission on recovery. Never replay an answer as a composer message.
+const AnswerLedgerSchema = z.record(z.string(), z.object({
+    hash: z.string(), queued: z.boolean(), nativeId: z.string().optional(),
+    started: z.number(), wakes: z.number(), nextWake: z.number()
+}));
+export type AnswerLedger = z.infer<typeof AnswerLedgerSchema>;
 const LedgerV2Schema = z.object({
+    answers: AnswerLedgerSchema.optional(),
     version: z.literal(2), entries: LedgerSchema, batches: z.record(z.string(), BatchSchema)
 });
 export type QueueInput = z.infer<typeof InputSchema>;
@@ -72,6 +80,7 @@ function indeterminate(error: unknown): boolean {
 
 /** Native queue is the only drainer. The ledger records uncertainty, not a second queue. */
 export class SharedCodexQueue {
+    private answers: AnswerLedger = {};
     private entries: Record<string, Entry> = {};
     private batches: Record<string, Batch> = {};
     private operations: Promise<unknown> = Promise.resolve();
@@ -89,6 +98,7 @@ export class SharedCodexQueue {
         catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; return; }
         const current = LedgerV2Schema.safeParse(raw);
         if (current.success) {
+            this.answers = current.data.answers ?? {};
             this.entries = current.data.entries; this.batches = current.data.batches;
             // Earlier v2 ledgers recorded confirmed shrink versions but no detached flag.
             for (const batch of Object.values(this.batches)) {
@@ -104,7 +114,8 @@ export class SharedCodexQueue {
     }
 
     private save(): Promise<void> {
-        const snapshot = JSON.stringify({ version: 2, entries: this.entries, batches: this.batches });
+        const snapshot = JSON.stringify({ version: 2, entries: this.entries, batches: this.batches,
+            answers: Object.keys(this.answers).length ? this.answers : undefined });
         this.writes = this.writes.catch(() => {}).then(async () => {
             await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
             const temp = `${this.file}.${randomUUID()}.tmp`;
@@ -125,6 +136,13 @@ export class SharedCodexQueue {
     }
     private serial<T>(work: () => Promise<T>): Promise<T> {
         const next = this.operations.catch(() => {}).then(work); this.operations = next; return next;
+    }
+    withAnswers<T>(work: (answers: AnswerLedger, save: () => Promise<void>) => Promise<T>): Promise<T> {
+        return this.serial(() => work(this.answers, () => this.save()));
+    }
+    get hasAnswers(): boolean { return Object.keys(this.answers).length > 0; }
+    private isAnswer(id: string): boolean {
+        return this.desktop && id.startsWith('codex-async-question:') && id.endsWith(':answer');
     }
     get hasUnsettled(): boolean {
         return Object.values(this.entries).some(entry => entry.state === 'queued' || entry.state === 'unknown');
@@ -220,6 +238,7 @@ export class SharedCodexQueue {
     async committed(id: string): Promise<void>;
     async committed(id: string, actualContent: unknown): Promise<Array<{ id: string; input: QueueInput }> | undefined>;
     async committed(id: string, actualContent?: unknown): Promise<Array<{ id: string; input: QueueInput }> | undefined | void> {
+        if (this.isAnswer(id)) return undefined;
         const batch = this.batches[id];
         if (!batch) {
             if (this.desktop && !this.entries[id] && id.startsWith('codex:' + this.threadId + ':user:')) return undefined;
@@ -275,6 +294,7 @@ export class SharedCodexQueue {
         const presentMembers = new Set<string>();
         for (const item of await this.list()) {
             const id = item.clientUserMessageId; present.add(id);
+            if (this.isAnswer(id)) continue;
             const batch = this.batches[id];
             if (batch) { this.reconcileBatch(batch, item, presentMembers); continue; }
             const entry = this.entries[id] ??= { input: item.input, state: 'queued' };

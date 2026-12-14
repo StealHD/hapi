@@ -331,7 +331,7 @@ export function WorkspaceBrowser(props: {
     if (machines.length === 0 && !machinesLoading) {
         return (
             <div className="flex flex-col h-full">
-                <div className="mx-auto w-full max-w-content px-4 pt-2 pb-1 border-b border-[var(--app-divider)]">{machineSelector}</div>
+                <div className="workspace-browser-tools mx-auto w-full max-w-content px-4 pt-2 pb-1 border-b border-[var(--app-divider)]">{machineSelector}</div>
                 <div className="flex-1 flex flex-col items-center justify-center gap-3 px-6 text-center">
                     <div className="text-sm text-[var(--app-hint)]">{t('browse.noMachinesConnected')}</div>
                 </div>
@@ -343,7 +343,7 @@ export function WorkspaceBrowser(props: {
         const restricted = selectedMachine.metadata?.workspaceRootsRestricted
         return (
             <div className="flex flex-col h-full">
-                <div className="mx-auto w-full max-w-content px-4 pt-2 pb-1 border-b border-[var(--app-divider)]">{machineSelector}</div>
+                <div className="workspace-browser-tools mx-auto w-full max-w-content px-4 pt-2 pb-1 border-b border-[var(--app-divider)]">{machineSelector}</div>
                 <div className="flex-1 flex flex-col items-center justify-center gap-3 px-6 text-center">
                     <div className="text-sm text-[var(--app-fg)] font-medium">
                         {t(restricted ? 'browse.noAuthorizedRootTitle' : 'browse.noRootTitle')}
@@ -366,7 +366,7 @@ export function WorkspaceBrowser(props: {
 
     return (
         <div className="flex flex-col h-full">
-            <div className="mx-auto w-full max-w-content px-4 pt-2 pb-1 border-b border-[var(--app-divider)]">
+            <div className="workspace-browser-tools mx-auto w-full max-w-content px-4 pt-2 pb-1 border-b border-[var(--app-divider)]">
                 {machineSelector}
 
                 {workspaceRoots.length > 1 && (

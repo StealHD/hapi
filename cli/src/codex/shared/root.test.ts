@@ -70,9 +70,10 @@ afterEach(async () => {
 });
 
 async function fixture(opts?: { hubArchived?: boolean; end?: RootHost['end']; create?: RootHost['create'];
+    desktopWake?: RootHost['desktopWake']; directory?: string;
     attached?: boolean; beforeSubscribe?: RootHost['beforeSubscribe']; validateHistory?: RootHost['validateHistory']; initialState?: AgentState;
     desktop?: RootHost['desktop']; resumeSettings?: Record<string, unknown>; metadata?: Partial<Metadata>; turns?: NativeTurn[]; metadataFlushed?: boolean }) {
-    const directory = await mkdtemp(join(tmpdir(), 'hapi-shared-root-'));
+    const directory = opts?.directory ?? await mkdtemp(join(tmpdir(), 'hapi-shared-root-'));
     let state: AgentState = opts?.initialState ?? { steeringActive: true };
     let metadata: Metadata = { path: directory, host: 'test', flavor: 'codex', ...opts?.metadata };
     if (opts?.attached) metadata.codexRuntime = { kind: 'attached', bindingId: '11111111-1111-4111-8111-111111111111', state: 'attached' };
@@ -108,7 +109,7 @@ async function fixture(opts?: { hubArchived?: boolean; end?: RootHost['end']; cr
     const root = new SharedCodexRoot({ session, sessionInfo: { agentState: state }, workingDirectory: directory } as SessionBootstrapResult, {
         directory, generation: 'test', endpoint: 'mock', settingsFor: () => undefined,
         create: opts?.create ?? (async () => { throw new Error('Unexpected root creation'); }),
-        attached: opts?.attached, desktop: opts?.desktop, beforeSubscribe: opts?.beforeSubscribe, validateHistory: opts?.validateHistory,
+        attached: opts?.attached, desktop: opts?.desktop, desktopWake: opts?.desktopWake, beforeSubscribe: opts?.beforeSubscribe, validateHistory: opts?.validateHistory,
         end
     } satisfies RootHost);
     cleanups.push(async () => { await root.close(false); await rm(directory, { recursive: true, force: true }); });
@@ -269,6 +270,134 @@ describe('native readiness after Hub reconnect', () => {
 describe('async question delivery', () => {
     const item = { type: 'agentMessage', id: 'async_call', delivery: 'async', text: 'Which client?',
         questions: [{ title: 'Which client?', options: ['Web', 'Terminal'] }] };
+
+    const q = asyncQuestionsForItem('thread', item)[0];
+    const answer = { id: q.id, answers: { [q.questionItemId]: { answers: ['Web'] } } };
+    const desktop = async (mode: 'view' | 'desktop' = 'view', directory?: string) => {
+        const wake = { check: vi.fn(async () => true), wake: vi.fn(async () => {}) };
+        const f = await fixture({ attached: true, desktop: mode, desktopWake: wake, directory,
+            turns: [{ id: 'turn', status: 'completed', items: [item] }] });
+        await f.root.activate();
+        const request = vi.spyOn(f.root.client, 'request');
+        const submit = f.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!;
+        return { ...f, request, wake, submitAnswer: () => submit(answer) };
+    };
+
+    it('queues exactly once behind prior input and waits for matching native history without taking control', async () => {
+        const f = await desktop();
+        f.native.queue.push({ id: 'first', clientUserMessageId: 'first', input: [{ type: 'text', text: 'prior' }] });
+        expect(f.state().requests?.[q.id].desktopAnswer).toBe('ready');
+        const results = await Promise.all([f.submitAnswer(), f.submitAnswer()]);
+        expect(results).toEqual(Array(2).fill({ ok: true, status: 'queued' }));
+        expect(f.native.queue.map(i => i.clientUserMessageId)).toEqual(['first', q.id + ':answer']);
+        expect(f.wake.wake).toHaveBeenCalledOnce();
+        expect(f.state().requests?.[q.id].desktopAnswer).toBe('queued');
+        const queued = f.native.queue.pop()!;
+        await f.root.pollDesktop();
+        expect(f.state().requests?.[q.id].desktopAnswer).toBe('unconfirmed');
+        expect(f.state().completedRequests?.[q.id]).toBeUndefined();
+        await f.submitAnswer();
+        f.native.thread.turns.push({ id: 'next', status: 'inProgress', items: [
+            { type: 'userMessage', id: 'answer', clientId: queued.clientUserMessageId, content: queued.input }
+        ] });
+        await f.root.pollDesktop();
+        expect(f.state().completedRequests?.[q.id]).toMatchObject({ status: 'resolved', answers: answer.answers });
+        expect(f.state().requests?.[q.id]).toBeUndefined();
+        expect(f.request.mock.calls.filter(([m]) => m === 'thread/queue/add')).toHaveLength(1);
+        expect(f.request.mock.calls.some(([m]) => ['thread/resume', 'turn/start', 'turn/interrupt', 'thread/queue/start'].includes(m))).toBe(false);
+    });
+
+    it('recovers uncertain submissions after a restart and retries only wake for the unchanged queue item', async () => {
+        const f = await desktop();
+        f.wake.wake.mockRejectedValueOnce(new Error('Unavailable'));
+        expect(await f.submitAnswer()).toEqual({ ok: true, status: 'unconfirmed' });
+        const queued = structuredClone(f.native.queue);
+        await f.root.close(false);
+        const again = await desktop('view', f.metadata().path);
+        expect(again.state().requests?.[q.id].desktopAnswer).toBe('unconfirmed');
+        again.native.queue = queued;
+        vi.useFakeTimers();
+        vi.setSystemTime(Date.now() + 3000);
+        await again.root.pollDesktop();
+        expect(again.wake.wake).toHaveBeenCalledOnce();
+        expect(await again.submitAnswer()).toMatchObject({ status: 'queued' });
+        again.native.queue[0].input = [{ type: 'text', text: 'edited on desktop' }];
+        vi.setSystemTime(Date.now() + 10000);
+        await again.root.pollDesktop();
+        expect(again.state().requests?.[q.id].desktopAnswer).toBe('unconfirmed');
+        expect(again.wake.wake).toHaveBeenCalledOnce();
+        expect(again.request.mock.calls.some(([m]) => m === 'thread/queue/add')).toBe(false);
+    });
+
+    it('rejects changed owner, wrong question and forged approval payloads, and dismisses locally', async () => {
+        const f = await desktop();
+        const submit = f.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!;
+        await expect(submit({ ...answer, approved: true })).rejects.toThrow();
+        await expect(submit({ id: q.id, answers: { other: { answers: ['Web'] } } })).rejects.toMatchObject({ code: 'operation_rejected' });
+        f.wake.check.mockResolvedValue(false);
+        await expect(f.submitAnswer()).rejects.toMatchObject({ code: 'desktop_control_unavailable' });
+        expect(f.state().requests?.[q.id].desktopAnswer).toBeUndefined();
+        f.wake.check.mockResolvedValue(true);
+        await f.root.refresh();
+        f.request.mockClear();
+        await f.rpc.get(RPC_METHODS.Permission)!({ id: q.id, approved: false });
+        expect(f.state().completedRequests?.[q.id]).toMatchObject({ status: 'canceled', decision: 'denied' });
+        expect(f.request).not.toHaveBeenCalled();
+        expect(f.wake.wake).not.toHaveBeenCalled();
+    });
+
+    it('honors a competing desktop answer before queueing', async () => {
+        const f = await desktop();
+        f.native.thread.turns[0].items.push({ type: 'userMessage', id: 'native', content: [{ type: 'text',
+            text: '<send_user_message_question_reply>' + JSON.stringify([{ questionItemId: q.questionItemId, answer: 'Terminal' }])
+                + '</send_user_message_question_reply>' }] });
+        expect(await f.submitAnswer()).toMatchObject({ status: 'resolved' });
+        expect(f.state().completedRequests?.[q.id].answers).toEqual({ [q.questionItemId]: { answers: ['Terminal'] } });
+        expect(f.wake.wake).not.toHaveBeenCalled();
+        expect(f.native.queue).toHaveLength(0);
+    });
+
+    it('reconciles a lost queue ACK without submitting twice and bounds wake attempts', async () => {
+        const f = await desktop();
+        const real = CodexAppServerClient.prototype.request.bind(f.root.client);
+        f.request.mockImplementation(async (m, p) => {
+            const result = await real(m, p);
+            if (m === 'thread/queue/add') throw Object.assign(new Error('lost ACK'), { indeterminate: true });
+            return result;
+        });
+        expect(await f.submitAnswer()).toMatchObject({ status: 'unconfirmed' });
+        vi.useFakeTimers();
+        for (let i = 0; i < 5; i++) {
+            vi.setSystemTime(Date.now() + 9_000);
+            await f.root.pollDesktop();
+            await f.submitAnswer();
+        }
+        expect(f.native.queue).toHaveLength(1);
+        expect(f.wake.wake).toHaveBeenCalledTimes(3);
+        expect(f.state().requests?.[q.id].desktopAnswer).toBe('unconfirmed');
+    });
+
+    it('never wakes the Mac for a changed question or a missing binding', async () => {
+        const f = await desktop();
+        f.native.thread.turns[0].items = [{ ...item, questions: [{ title: 'New question?', options: ['Web'] }] }];
+        await expect(f.submitAnswer()).rejects.toMatchObject({ code: 'permission_request_inactive' });
+        f.native.thread.id = 'different';
+        await expect(f.submitAnswer()).rejects.toMatchObject({ code: 'permission_thread_unavailable' });
+        expect(f.wake.wake).not.toHaveBeenCalled();
+        expect(f.native.queue).toHaveLength(0);
+    });
+
+    it.each([true, false])('uses the connected owner directly (active: %s)', async active => {
+        const f = await desktop('desktop');
+        if (active) f.native.thread.turns[0].status = 'inProgress';
+        const method = active ? 'turn/steer' : 'turn/start';
+        const real = CodexAppServerClient.prototype.request.bind(f.root.client);
+        f.request.mockImplementation(async (m, p) => m === method ? {} as never : real(m, p));
+        expect(await f.submitAnswer()).toMatchObject({ status: 'sending' });
+        expect(f.request).toHaveBeenCalledWith(method, expect.objectContaining({ threadId: 'thread', clientUserMessageId: q.id + ':answer' }));
+        expect(f.wake.wake).not.toHaveBeenCalled();
+        expect(f.native.queue).toHaveLength(0);
+    });
 
     it('keeps Mac-owned requests read-only until explicit control check succeeds', async () => {
         const f = await fixture({ attached: true, desktop: 'view', turns: [{ id: 'turn', status: 'completed', items: [item] }] });

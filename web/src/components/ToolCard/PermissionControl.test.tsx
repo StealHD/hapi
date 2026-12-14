@@ -135,3 +135,122 @@ describe('permission control in chat', () => {
         expect(props.checkPermissionControl).not.toHaveBeenCalled()
     })
 })
+
+describe('native desktop answers', () => {
+    const choices = { isBlocking: false, questions: [{
+        id: 'choice', question: 'Choose', isOther: true, options: [{ label: 'Alpha' }, { label: 'Beta' }]
+    }] }
+
+    function setup(args: unknown = input, mode: 'queue' | 'view' = 'queue') {
+        const props = setupActions()
+        const answer = vi.fn().mockResolvedValue({ ok: true, status: 'queued' })
+        props.api.answerDesktopQuestion = answer
+        const done = vi.fn()
+        const tree = (desktopAnswer: 'ready' | 'sending' | 'queued' | 'unconfirmed', version = 1) => {
+            const requests = {
+                'request-a': { ...question, arguments: args, desktopAnswer },
+                'request-b': { ...question, arguments: { ...input, isBlocking: true }, desktopAnswer: 'ready' as const },
+            }
+            const other = { ...makeTool(question.tool, requests['request-b'].arguments), permission: { id: 'request-b', status: 'pending' as const } }
+            return (
+                <PermissionControlProvider {...props} active mode={mode} agentState={{ requests }} agentStateVersion={version}>
+                    <div data-testid="inline">
+                        <RequestUserInputFooter {...props} tool={makeTool(question.tool, args)} disabled={false} onDone={done} />
+                    </div>
+                    <div data-testid="blocking">
+                        <RequestUserInputFooter {...props} tool={other} disabled={false} onDone={done} />
+                    </div>
+                    <AsyncQuestionsPanel {...props} requests={requests} disabled={false} />
+                </PermissionControlProvider>
+            )
+        }
+        const { rerender } = render(tree('ready'))
+        fireEvent.click(screen.getByRole('button', { name: /chat.asyncQuestions.title/ }))
+        fireEvent.click(screen.getByRole('region').querySelector('summary')!)
+        return { ...props, answer, done, update: (...args: Parameters<typeof tree>) => rerender(tree(...args)),
+            inline: within(screen.getByTestId('inline')), inbox: within(screen.getByRole('region')),
+            blocking: within(screen.getByTestId('blocking')) }
+    }
+
+    it.each(['queue', 'view'] as const)('locks this question in both places without granting %s control', async mode => {
+        const { inline, inbox, blocking, answer, done, approvePermission, denyPermission, checkPermissionControl, update } = setup(input, mode)
+        let finish!: () => void
+        answer.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ ok: true, status: 'queued' }) }))
+        expect(blocking.getByRole('textbox')).toBeDisabled()
+        fireEvent.change(inline.getByRole('textbox'), { target: { value: 'keep' } })
+        fireEvent.click(inline.getByRole('button', { name: 'tool.submit' }))
+        expect(inbox.getByRole('button', { name: 'button.dismiss' })).toBeDisabled()
+        expect(inbox.getByRole('textbox')).toBeDisabled()
+        expect(inline.getByText('tool.permissionControl.sending')).toBeVisible()
+        update('ready', 2) // An unrelated state update arrived before the receipt.
+        expect(inbox.getByRole('textbox')).toBeDisabled()
+        await act(async () => finish())
+        update('ready', 2)
+        expect(inbox.getByText('tool.permissionControl.queued')).toBeVisible()
+        expect(inline.getByRole('textbox')).toHaveValue('keep')
+        expect(answer).toHaveBeenCalledExactlyOnceWith(sessionId, 'request-a', { answers: { answer: { answers: ['user_note: keep'] } } })
+        update('unconfirmed', 3)
+        expect(inbox.getByText('tool.permissionControl.unconfirmed')).toBeVisible()
+        fireEvent.click(inbox.getByRole('button', { name: 'tool.permissionControl.recheck' }))
+        expect(inline.getByRole('textbox')).toBeDisabled()
+        expect(blocking.getByRole('textbox')).toBeDisabled()
+        expect(done).not.toHaveBeenCalled()
+        expect(approvePermission).not.toHaveBeenCalled()
+        expect(denyPermission).not.toHaveBeenCalled()
+        expect(checkPermissionControl).not.toHaveBeenCalled()
+    })
+
+    it('retains a draft after rejection and locks an ambiguous retry until the Runner reports ready', async () => {
+        const { inline, inbox, answer, update } = setup()
+        answer.mockRejectedValueOnce(new ApiError('rejected', 409, 'operation_rejected', '{"error":"try again"}'))
+            .mockRejectedValueOnce(new TypeError('connection lost'))
+        fireEvent.change(inline.getByRole('textbox'), { target: { value: 'draft' } })
+        fireEvent.click(inline.getByRole('button', { name: 'tool.submit' }))
+        expect(await inline.findByText('try again')).toBeVisible()
+        expect(inline.getByRole('textbox')).toHaveValue('draft')
+        fireEvent.click(inline.getByRole('button', { name: 'tool.submit' }))
+        expect(await inbox.findByText('tool.permissionControl.unconfirmed')).toBeVisible()
+        update('ready')
+        expect(inline.getByRole('textbox')).toBeDisabled()
+        update('ready', 2)
+        expect(inline.getByRole('textbox')).toBeEnabled()
+        expect(inline.getByRole('textbox')).toHaveValue('draft')
+        expect(answer).toHaveBeenCalledTimes(2)
+    })
+
+    it('uses deny for an optional dismissal, even while the Mac owns the session', async () => {
+        const { inline, inbox, answer, done, denyPermission } = setup()
+        fireEvent.click(inline.getByRole('button', { name: 'button.dismiss' }))
+        await waitFor(() => expect(done).toHaveBeenCalledOnce())
+        expect(denyPermission).toHaveBeenCalledExactlyOnceWith(sessionId, 'request-a')
+        expect(answer).not.toHaveBeenCalled()
+        expect(inbox.getByRole('textbox')).toBeDisabled()
+    })
+
+    it.each([false, true])('keeps Other and multi-select manual in the PWA (multiple=%s)', async multiple => {
+        const original = Object.getOwnPropertyDescriptor(navigator, 'standalone')
+        Object.defineProperty(navigator, 'standalone', { configurable: true, value: true })
+        try {
+            const { inline, answer, done } = setup({ ...choices, questions: [{ ...choices.questions[0], multiple }] })
+            answer.mockResolvedValueOnce({ ok: true, status: 'resolved' })
+            if (multiple) {
+                fireEvent.click(inline.getByRole('checkbox', { name: 'Alpha' }))
+                fireEvent.click(inline.getByRole('checkbox', { name: 'Beta' }))
+            } else {
+                fireEvent.click(inline.getByRole('radio', { name: /otherLabel/ }))
+                fireEvent.click(inline.getByRole('button', { name: 'tool.submit' }))
+                fireEvent.change(inline.getByRole('textbox'), { target: { value: 'Gamma' } })
+            }
+            expect(answer).not.toHaveBeenCalled()
+            fireEvent.click(inline.getByRole('button', { name: 'tool.submit' }))
+            expect(await inline.findByText('tool.permissionControl.sending')).toBeVisible()
+            expect(answer).toHaveBeenCalledExactlyOnceWith(sessionId, 'request-a', {
+                answers: { choice: { answers: multiple ? ['Alpha', 'Beta'] : ['None of the above', 'user_note: Gamma'] } }
+            })
+            expect(done).not.toHaveBeenCalled()
+        } finally {
+            if (original) Object.defineProperty(navigator, 'standalone', original)
+            else Reflect.deleteProperty(navigator, 'standalone')
+        }
+    })
+})

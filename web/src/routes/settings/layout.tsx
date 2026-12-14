@@ -1,5 +1,5 @@
 import { GlassButton } from '@/components/liquid-glass/glass-button'
-import { headerLensOptics } from '@/components/ui/glass-optics'
+import { headerLensOptics, pwaHeaderLensOptics } from '@/components/ui/glass-optics'
 import { useContext } from 'react'
 import { WorkspaceBackContext } from '@/components/WorkspaceDock'
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router'
@@ -34,7 +34,7 @@ export default function SettingsLayout() {
         <div className="flex h-full min-h-0 flex-col bg-[var(--app-bg)]">
             <header data-glass-skip className="settings-page-header shrink-0 border-b border-[var(--app-border)] bg-[var(--app-bg)]">
                 <div className="workspace-page-bar mx-auto flex w-full max-w-content items-center gap-2 p-3 pt-[calc(0.75rem+var(--route-safe-area-top,env(safe-area-inset-top)))]">
-                    <GlassButton type="button" optics={headerLensOptics} onClick={() => {
+                    <GlassButton type="button" optics={workspaceBack ? pwaHeaderLensOptics : headerLensOptics} onClick={() => {
                         if (workspaceBack || !window.matchMedia('(min-width: 64rem)').matches) goBack()
                         else void navigate({ to: '/sessions' })
                     }} aria-label={t('common.back')} className="workspace-clear-button">

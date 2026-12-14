@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { ApiClient } from '@/api/client'
 import type { AgentState } from '@/types/api'
 import type { ChatToolCall } from '@/chat/types'
+import { useDesktopAnswerLabel } from '@/components/ToolCard/PermissionControl'
 import { RequestUserInputFooter } from '@/components/ToolCard/RequestUserInputFooter'
 import { isAsyncRequestUserInput, parseRequestUserInputInput } from '@/components/ToolCard/requestUserInput'
 import { useTranslation } from '@/lib/use-translation'
@@ -16,9 +17,12 @@ export function AsyncQuestionsPanel(props: {
     onRefresh: () => void
     targetRequestId?: string
     targetVersion?: number
+    toggleTarget?: boolean
     onTargetConsumed?: () => void
 }) {
     const { t } = useTranslation()
+    const answerLabel = useDesktopAnswerLabel()
+    const content = useRef<HTMLDivElement>(null)
     const [expanded, setExpanded] = useState(false)
     const [highlightedRequestId, setHighlightedRequestId] = useState<string | null>(null)
     const contentId = useId()
@@ -38,6 +42,14 @@ export function AsyncQuestionsPanel(props: {
     useEffect(() => {
         const targetRequestId = props.targetRequestId
         if (!targetRequestId || !requests.some(([id]) => id === targetRequestId)) return
+        // A route or menu selection always locates its question. Only the
+        // single status button toggles a question that is already visible.
+        if (props.toggleTarget && !content.current?.hidden && requestRefs.current.get(targetRequestId)?.open) {
+            setExpanded(false)
+            setHighlightedRequestId(null)
+            props.onTargetConsumed?.()
+            return
+        }
         setExpanded(true)
         setHighlightedRequestId(targetRequestId)
         const openTimer = window.setTimeout(() => {
@@ -58,9 +70,10 @@ export function AsyncQuestionsPanel(props: {
         return () => {
             window.clearTimeout(openTimer)
         }
-    }, [props.onTargetConsumed, props.targetRequestId, props.targetVersion, requestIds])
+    }, [props.onTargetConsumed, props.targetRequestId, props.targetVersion, props.toggleTarget, requestIds])
 
     if (requests.length === 0) return null
+    const singleLabel = requests.length === 1 ? answerLabel(requests[0]![0]) : null
 
     return (
         <section className="glass-panel mx-auto mb-2 w-full max-w-content rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)]" aria-label={t('chat.asyncQuestions.title')}>
@@ -72,13 +85,16 @@ export function AsyncQuestionsPanel(props: {
                 onClick={() => setExpanded((value) => !value)}
             >
                 <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>
-                <span className="min-w-0 flex-1 font-medium">{t('chat.asyncQuestions.title')}</span>
+                <span className="min-w-0 flex-1 font-medium">{singleLabel ?? t('chat.asyncQuestions.title')}</span>
                 <span className="rounded-full bg-[var(--app-subtle-bg)] px-2 text-xs tabular-nums">{requests.length}</span>
             </ControlButton>
             {/* Keep forms mounted so collapsing never discards a draft. */}
-            <div id={contentId} hidden={!expanded} className="max-h-[35dvh] overflow-y-auto overscroll-contain px-3 pb-3">
-                <p className="text-xs text-[var(--app-hint)]">{t('chat.asyncQuestions.hint')}</p>
+            <div ref={content} id={contentId} hidden={!expanded} className="max-h-[35dvh] overflow-y-auto overscroll-contain px-3 pb-3">
+                {requests.every(([, request]) => !request.desktopAnswer) ? (
+                    <p className="text-xs text-[var(--app-hint)]">{t('chat.asyncQuestions.hint')}</p>
+                ) : null}
                 {requests.map(([id, request]) => {
+                    const status = requests.length > 1 ? answerLabel(id) : null
                     const tool: ChatToolCall = {
                         id,
                         name: request.tool,
@@ -108,6 +124,7 @@ export function AsyncQuestionsPanel(props: {
                         >
                             <summary className="glass-row cursor-pointer break-words text-sm font-medium">
                                 {parseRequestUserInputInput(request.arguments).questions.map((question) => question.question).filter(Boolean).join(' · ') || t('tool.question')}
+                                {status ? <span className="ml-2 text-xs text-[var(--app-hint)]">{status}</span> : null}
                             </summary>
                             <RequestUserInputFooter
                                 api={props.api}

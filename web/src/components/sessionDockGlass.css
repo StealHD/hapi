@@ -152,39 +152,54 @@
     line-height: 1.5rem;
     letter-spacing: -0.015em;
     color: var(--app-fg);
+    text-align: center;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
+/* Reserve the same width on both sides, including when only Back is present.
+   The title can truncate without displacing any of the controls. */
 .workspace-pwa-dock .workspace-page-bar {
-    /* Match the centered list column without shortening the header divider. */
-    --page-gutter: max(0px, (100% - var(--content-max-w, 960px)) / 2);
+    --title-side: calc(var(--workspace-header-control-size) + 8px);
+    display: grid;
+    grid-template-columns: var(--title-side) minmax(0, 1fr) var(--title-side);
     max-width: none;
     padding-block: var(--workspace-top-edge) 8px;
-    padding-inline: calc(var(--page-gutter) + 6px) calc(var(--page-gutter) + 12px);
-    gap: 4px;
+    padding-inline: calc(max(0px, (100% - var(--content-max-w, 960px)) / 2) + 12px);
+    gap: 0;
 }
 
-.workspace-pwa-dock .workspace-page-bar > button {
-    flex: none;
-    width: var(--workspace-header-control-size);
-    height: var(--workspace-header-control-size);
+.workspace-pwa-dock .workspace-page-bar:has(.project-header-tools) {
+    --title-side: calc(2 * var(--workspace-header-control-size) + 6px);
 }
 
-.workspace-pwa-dock .workspace-page-bar > button {
-    color: var(--app-fg);
+.workspace-pwa-dock .workspace-page-bar > .project-header-tools {
+    justify-self: end;
 }
 
-:is(.session-list-pwa, .session-list-pwa-background) .session-list-heading {
+.workspace-pwa-dock .session-list-heading {
+    display: grid;
+    align-items: center;
     width: 100%;
     max-width: var(--content-max-w, 960px);
-    min-height: calc(var(--workspace-header-control-size) + 8px);
+    min-height: var(--workspace-glass-height);
     margin-inline: auto;
     padding: 0 16px 8px;
 }
 
+/* Keep the brand mark at the leading edge, outside the centered label. */
+.workspace-pwa-dock .session-list-heading .workspace-page-title {
+    --title-side: calc(var(--workspace-header-control-size) + 24px);
+    grid-area: 1 / 1;
+    display: grid;
+    grid-template-columns: var(--title-side) minmax(0, 1fr) var(--title-side);
+    gap: 0;
+}
+
 .workspace-pwa-dock .activity-view-toggle {
+    grid-area: 1 / 1;
+    justify-self: end;
     width: calc(var(--workspace-header-control-size) + 16px);
     height: var(--workspace-header-control-size);
 }

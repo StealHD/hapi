@@ -2,6 +2,7 @@ import './components/workspace-glass.css'
 import { GlassButton } from '@/components/liquid-glass/glass-button'
 import { GlassButtonGroup, GlassButtonGroupItem } from '@/components/liquid-glass/glass-button-group'
 import { ControlButton } from '@/components/ui/glass-controls'
+import { pwaHeaderLensOptics } from '@/components/ui/glass-optics'
 import { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { InkiteLogo } from '@/components/InkiteLogo'
 import { NativeAppPromoButton } from '@/components/NativeAppPromo'
@@ -1438,6 +1439,7 @@ function NewSessionPage() {
                         type="button"
                         onClick={goBack}
                         aria-label={t('common.back')}
+                        optics={workspaceBack ? pwaHeaderLensOptics : undefined}
                         className="workspace-clear-button"
                     >
                         <BackIcon />
@@ -1445,7 +1447,8 @@ function NewSessionPage() {
                 )}
                 <h1 className="workspace-page-title min-w-0 flex-1 truncate font-semibold">{t(title)}</h1>
                 {showPicker && quickProjectSession ? (
-                    <GlassButtonGroup material="clear" aria-label={t(title)} className="workspace-clear-group project-header-tools">
+                    <GlassButtonGroup material="clear" tint={workspaceBack ? 0.82 : undefined}
+                        aria-label={t(title)} className="workspace-clear-group project-header-tools">
                         <GlassButtonGroupItem
                             type="button"
                             onClick={() => void navigate({ to: '/browse' })}
@@ -1532,6 +1535,7 @@ function BrowsePage() {
                         type="button"
                         onClick={goBack}
                         aria-label={t('common.back')}
+                        optics={hasWorkspaceDock ? pwaHeaderLensOptics : undefined}
                         className="workspace-clear-button"
                     >
                         <BackIcon />

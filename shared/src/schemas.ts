@@ -519,8 +519,24 @@ export const MetadataSchema = z.object({
 
 export type Metadata = z.infer<typeof MetadataSchema>
 
+export const DesktopAnswerRequestSchema = z.object({
+    id: z.string().min(1),
+    answers: z.record(z.string().min(1), z.object({
+        answers: z.array(z.string().refine(value => value.trim().length > 0)).min(1)
+    }).strict()).refine(answers => Object.keys(answers).length === 1)
+}).strict()
+export type DesktopAnswerRequest = z.infer<typeof DesktopAnswerRequestSchema>
+
+export const DesktopAnswerResultSchema = z.object({
+    ok: z.literal(true),
+    status: z.enum(['sending', 'queued', 'unconfirmed', 'resolved'])
+}).strict()
+export type DesktopAnswerResult = z.infer<typeof DesktopAnswerResultSchema>
+
 export const AgentStateRequestSchema = z.object({
     tool: z.string(),
+    // Only a desktop Runner can offer this path for a native non-blocking question.
+    desktopAnswer: z.enum(['ready', 'sending', 'queued', 'unconfirmed']).optional(),
     // Correlation only; replies use the request map key, never this tool id.
     toolCallId: z.string().optional(),
     arguments: z.unknown(),

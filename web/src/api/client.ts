@@ -94,7 +94,13 @@ import { FOLLOW_SESSION_REDIRECTS_HEADER } from '@hapi/protocol'
 import type { SessionReadState, SessionReadStateRequest, AgentFlavor, MessageDeliveryMode } from '@hapi/protocol'
 import type { PasskeyListResponse, PasskeyBrowserStartRequest, PasskeyBrowserStartResponse, PasskeyBrowserExchangeResponse } from '@hapi/protocol'
 
-import type { CancelMessageResponse, SteerQueuedMessageResponse } from '@hapi/protocol/schemas'
+import {
+    DesktopAnswerResultSchema,
+    type DesktopAnswerRequest,
+    type DesktopAnswerResult,
+    type CancelMessageResponse,
+    type SteerQueuedMessageResponse
+} from '@hapi/protocol/schemas'
 import type { TranscriptionMode, TranscriptionProvider, TranscriptionProviderInfo } from '@hapi/protocol/voice'
 
 export type RetryIndeterminateMessageResponse =
@@ -1275,6 +1281,20 @@ export class ApiClient {
             { method: 'POST' }
         )
         if (result?.ok !== true) throw new Error('The Runner did not confirm control of this request.')
+    }
+
+    async answerDesktopQuestion(
+        sessionId: string,
+        requestId: string,
+        { answers }: Pick<DesktopAnswerRequest, 'answers'>
+    ): Promise<DesktopAnswerResult> {
+        const result = await this.request<unknown>(
+            `/api/sessions/${encodeURIComponent(sessionId)}/permissions/${encodeURIComponent(requestId)}/answer`,
+            { method: 'POST', body: JSON.stringify({ answers }) }
+        )
+        const receipt = DesktopAnswerResultSchema.safeParse(result)
+        if (!receipt.success) throw new ApiError('Invalid answer receipt', 200, 'operation_unconfirmed')
+        return receipt.data
     }
 
     async approvePermission(

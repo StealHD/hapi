@@ -4001,7 +4001,7 @@ export function SessionList(props: {
                         <InkiteLogo markOnly className="w-[27px] shrink-0" />
                         <span className="truncate">{t(recentLayout ? 'sessions.view.layout.recent' : 'sessions.heading')}</span>
                     </h1>
-                    {recentLayout && <ActivityViewToggle value={requestedView.activityGrouping}
+                    {recentLayout && <ActivityViewToggle pwa={mobileDock} value={requestedView.activityGrouping}
                         onChange={activityGrouping => setListView({ activityGrouping })} />}
                 </div>
             )}

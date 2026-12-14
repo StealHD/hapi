@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { MarkdownRenderer } from '@/components/MarkdownRenderer'
 import {
+    REQUEST_USER_INPUT_OTHER,
     isRequestUserInputToolName,
     isAsyncRequestUserInput,
     parseRequestUserInputInput,
@@ -19,6 +20,7 @@ import {
     type RequestUserInputQuestion
 } from '@/components/ToolCard/requestUserInput'
 import { cn } from '@/lib/utils'
+import { useStandaloneDisplayMode } from '@/hooks/useStandaloneDisplayMode'
 import { usePlatform } from '@/hooks/usePlatform'
 import { Spinner } from '@/components/Spinner'
 import { useTranslation } from '@/lib/use-translation'
@@ -44,10 +46,12 @@ export function RequestUserInputFooter(props: {
     const { t } = useTranslation()
     const { haptic } = usePlatform()
     const permission = props.tool.permission
-    const control = usePermissionControl(permission?.status === 'pending' ? permission.id : undefined, props.disabled)
+    const standalone = useStandaloneDisplayMode()
     const parsed = useMemo(() => parseRequestUserInputInput(props.tool.input), [props.tool.input])
     const questions = parsed.questions
     const isAsync = isAsyncRequestUserInput(props.tool.name, props.tool.input)
+    const control = usePermissionControl(permission?.status === 'pending' ? permission.id : undefined, props.disabled, isAsync)
+    const desktop = Boolean(control.desktopAction)
 
     const [step, setStep] = useState(0)
     const [stateByQuestion, setStateByQuestion] = useState<Record<string, QuestionState>>({})
@@ -72,7 +76,7 @@ export function RequestUserInputFooter(props: {
         setLoading(false)
         setError(null)
         shouldFocusNoteRef.current = false
-    }, [props.tool.id])
+    }, [props.sessionId, props.tool.id, permission?.id])
 
     useEffect(() => {
         if (!shouldFocusNoteRef.current || !noteRef.current) return
@@ -83,16 +87,26 @@ export function RequestUserInputFooter(props: {
     if (!permission || permission.status !== 'pending') return null
     if (!isRequestUserInputToolName(props.tool.name)) return null
 
-    const run = async (action: () => Promise<void>, hapticType: 'success' | 'error') => {
-        if (control.blocked) return
+    const run = async (answers?: ReturnType<typeof formatRequestUserInputAnswers>) => {
+        if (control.blocked || loading) return
+        setLoading(true)
         setError(null)
         try {
-            if (await (control.submit?.(action) ?? action()) === false) return
-            haptic.notification(hapticType)
+            if (control.desktopAction) {
+                if (!await control.desktopAction(answers)) return
+            } else {
+                const action = () => answers
+                    ? props.api.approvePermission(props.sessionId, permission.id, answers)
+                    : props.api.denyPermission(props.sessionId, permission.id)
+                if (await (control.submit?.(action) ?? action()) === false) return
+            }
+            haptic.notification('success')
             props.onDone()
         } catch (e) {
             haptic.notification('error')
             setError(apiErrorMessage(e, t('dialog.error.default')))
+        } finally {
+            setLoading(false)
         }
     }
 
@@ -100,17 +114,23 @@ export function RequestUserInputFooter(props: {
     const clampedStep = Math.min(Math.max(step, 0), total - 1)
     const currentQuestion = questions[clampedStep] as RequestUserInputQuestion | undefined
 
-    const validateQuestion = (question: RequestUserInputQuestion): boolean => {
-        return isRequestUserInputQuestionAnswered(question, stateByQuestion[question.id])
+    const validateQuestion = (question: RequestUserInputQuestion, drafts = stateByQuestion): boolean => {
+        return isRequestUserInputQuestionAnswered(question, drafts[question.id])
     }
 
-    const submit = async () => {
+    const submit = async (drafts = stateByQuestion) => {
         if (control.blocked || loading) return
 
         // Validate all questions
         for (let i = 0; i < questions.length; i += 1) {
             const q = questions[i]
-            if (!validateQuestion(q)) {
+            const draft = drafts[q.id]
+            if (desktop && q.isOther && draft?.selected.includes(REQUEST_USER_INPUT_OTHER) && !draft.userNote.trim()) {
+                setError(t('tool.requestUserInput.textPlaceholder'))
+                setStep(i)
+                return
+            }
+            if (!validateQuestion(q, drafts)) {
                 setError(t('tool.selectOption'))
                 setStep(i)
                 return
@@ -118,10 +138,10 @@ export function RequestUserInputFooter(props: {
         }
 
         // Format answers for submission
-        const formattedAnswers = formatRequestUserInputAnswers(stateByQuestion, questions)
+        const formattedAnswers = formatRequestUserInputAnswers(drafts, questions)
 
         if (parsed.url) {
-            if (!isRequestUserInputUrlConfirmed(parsed, stateByQuestion)) {
+            if (!isRequestUserInputUrlConfirmed(parsed, drafts)) {
                 setError(t('tool.selectOption'))
                 return
             }
@@ -132,9 +152,7 @@ export function RequestUserInputFooter(props: {
             }
         }
 
-        setLoading(true)
-        await run(() => props.api.approvePermission(props.sessionId, permission.id, formattedAnswers), 'success')
-        setLoading(false)
+        await run(formattedAnswers)
     }
 
     const next = () => {
@@ -150,9 +168,7 @@ export function RequestUserInputFooter(props: {
 
     const dismiss = async () => {
         if (!isAsync || control.blocked || loading) return
-        setLoading(true)
-        await run(() => props.api.denyPermission(props.sessionId, permission.id), 'success')
-        setLoading(false)
+        await run()
     }
 
     const prev = () => {
@@ -173,20 +189,18 @@ export function RequestUserInputFooter(props: {
     const selectOption = (question: RequestUserInputQuestion, option: RequestUserInputOption) => {
         haptic.selection()
         setError(null)
-        setStateByQuestion((prev) => {
-            const current = prev[question.id] ?? { selected: [], userNote: question.prefill ?? '', noteExpanded: false }
-            return {
-                ...prev,
-                [question.id]: {
-                    ...current,
-                    selected: selectRequestUserInputOption(question, current.selected, option),
-                    noteExpanded: current.noteExpanded || Boolean(option.isOther)
-                }
+        const current = stateByQuestion[question.id] ?? { selected: [], userNote: question.prefill ?? '', noteExpanded: false }
+        const drafts = {
+            ...stateByQuestion,
+            [question.id]: {
+                ...current,
+                selected: selectRequestUserInputOption(question, current.selected, option),
+                noteExpanded: current.noteExpanded || Boolean(option.isOther)
             }
-        })
-        if (option.isOther) {
-            requestNoteFocus()
         }
+        setStateByQuestion(drafts)
+        if (option.isOther) requestNoteFocus()
+        else if (oneTap) void submit(drafts)
     }
 
     const expandNote = (question: RequestUserInputQuestion) => {
@@ -221,25 +235,40 @@ export function RequestUserInputFooter(props: {
     const hasSelection = (currentState?.selected.length ?? 0) > 0
     const hasNoteContent = (currentState?.userNote.trim().length ?? 0) > 0
     const isNoteExpanded = Boolean(currentState?.noteExpanded) || hasNoteContent
-    const showAddNote = !isPureTextQuestion && hasSelection && !isNoteExpanded
+    const oneTap = desktop && standalone && questions.length === 1 && !parsed.url
+        && !isPureTextQuestion && !currentQuestion?.multiple && !isNoteExpanded
+    const showAddNote = !isPureTextQuestion && (hasSelection || oneTap) && !isNoteExpanded
+    const otherSelected = desktop && currentQuestion?.isOther && currentState?.selected.includes(REQUEST_USER_INPUT_OTHER)
+
+    const addNoteButton = showAddNote && currentQuestion ? (
+        <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={control.blocked || loading}
+            onClick={() => expandNote(currentQuestion)}
+            className={addNoteButtonClassName}
+        >
+            {t('tool.requestUserInput.addNote')}
+        </Button>
+    ) : null
 
     return (
         <div className="glass-row mt-3 rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] p-3">
-            <div className="mb-2 text-xs text-[var(--app-hint)]">
-                {t('tool.waitingForReply')}
-            </div>
-            <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                        <Badge variant="default">
-                            {t('tool.question')}
-                        </Badge>
-                        <span className="font-mono text-xs text-[var(--app-hint)]">
-                            [{clampedStep + 1}/{total}]
-                        </span>
-                    </div>
+            {!desktop || !control.blocked ? (
+                <div className="mb-2 flex items-center justify-between gap-2 text-xs text-[var(--app-hint)]">
+                    {t(oneTap ? 'tool.requestUserInput.oneTap' : 'tool.waitingForReply')}
+                    {oneTap ? addNoteButton : null}
                 </div>
-            </div>
+            ) : null}
+            {!desktop || questions.length > 1 ? (
+                <div className="flex items-center gap-2">
+                    <Badge variant="default">{t('tool.question')}</Badge>
+                    <span className="font-mono text-xs text-[var(--app-hint)]">
+                        [{clampedStep + 1}/{total}]
+                    </span>
+                </div>
+            ) : null}
 
             <PermissionControlNotice {...control} />
 
@@ -279,7 +308,9 @@ export function RequestUserInputFooter(props: {
                                             checked={isSelected}
                                             disabled={control.blocked || loading}
                                             title={opt.isOther ? t('tool.requestUserInput.otherLabel') : opt.label}
-                                            description={opt.isOther ? t('tool.requestUserInput.otherDescription') : opt.description}
+                                            description={opt.isOther
+                                                ? t(desktop ? 'tool.requestUserInput.textPlaceholder' : 'tool.requestUserInput.otherDescription')
+                                                : opt.description}
                                             markdown
                                             onClick={() => selectOption(currentQuestion, opt)}
                                         />
@@ -290,15 +321,15 @@ export function RequestUserInputFooter(props: {
                             {isNoteExpanded ? (
                                 <div className="mt-3">
                                     <div className="text-xs text-[var(--app-hint)] mb-1">
-                                        {t('tool.requestUserInput.noteLabel')}
+                                        {t(otherSelected ? 'tool.requestUserInput.otherLabel' : 'tool.requestUserInput.noteLabel')}
                                     </div>
                                     <ControlTextarea
                                         ref={noteRef}
-                                        aria-label={t('tool.requestUserInput.noteLabel')}
+                                        aria-label={t(otherSelected ? 'tool.requestUserInput.otherLabel' : 'tool.requestUserInput.noteLabel')}
                                         value={currentState?.userNote ?? ''}
                                         onChange={(e) => updateUserNote(currentQuestion, e.target.value)}
                                         disabled={control.blocked || loading}
-                                        placeholder={t('tool.requestUserInput.notePlaceholder')}
+                                        placeholder={t(otherSelected ? 'tool.requestUserInput.textPlaceholder' : 'tool.requestUserInput.notePlaceholder')}
                                         className="w-full min-h-[60px] resize-y rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2 text-sm text-[var(--app-fg)] placeholder:text-[var(--app-hint)] focus:outline-none focus:ring-2 focus:ring-[var(--app-button)] focus:border-transparent disabled:opacity-50"
                                     />
                                 </div>
@@ -313,18 +344,7 @@ export function RequestUserInputFooter(props: {
                 className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--app-border)] pt-3"
             >
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    {showAddNote && currentQuestion ? (
-                        <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            disabled={control.blocked || loading}
-                            onClick={() => expandNote(currentQuestion)}
-                            className={addNoteButtonClassName}
-                        >
-                            {t('tool.requestUserInput.addNote')}
-                        </Button>
-                    ) : null}
+                    {!oneTap ? addNoteButton : null}
                     {isAsync ? (
                         <Button
                             type="button"
@@ -364,13 +384,13 @@ export function RequestUserInputFooter(props: {
                         >
                             {t('tool.next')}
                         </Button>
-                    ) : (
+                    ) : oneTap ? null : (
                         <Button
                             type="button"
                             variant="outline"
                             size="sm"
                             disabled={control.blocked || loading}
-                            onClick={submit}
+                            onClick={() => void submit()}
                             aria-busy={loading}
                             className={cn(askUserQuestionNavButtonClassName, 'gap-2')}
                         >

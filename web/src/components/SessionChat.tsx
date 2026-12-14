@@ -1239,6 +1239,10 @@ function SessionChatInner(props: SessionChatProps) {
     const controlledByUser = props.session.agentState?.controlledByUser === true && !props.session.metadata?.capabilities?.concurrentClients
     const desktopMode = props.session.metadata?.codexDesktop?.mode
     const desktopControlUnavailable = props.session.active && desktopMode === 'queue'
+    const pendingRequests = Object.values(props.session.agentState?.requests ?? {})
+    const hideDesktopQueueNotice = standalone && !isTelegram && desktopControlUnavailable
+        && pendingRequests.length > 0 && pendingRequests.every(request =>
+            request.desktopAnswer && isAsyncRequestUserInput(request.tool, request.arguments))
     const canCheckDesktopTurn = props.session.active && (desktopMode === 'view' || desktopMode === 'queue')
     const codexTurnId = agentFlavor === 'codex' && props.session.active
         ? props.session.agentState?.codexActiveTurnId ?? undefined
@@ -2405,7 +2409,7 @@ function SessionChatInner(props: SessionChatProps) {
                 }}
             />
 
-            {props.session.metadata?.codexDesktop && <div role="status" className="px-3 py-1 text-center text-xs text-[var(--app-hint)]">
+            {props.session.metadata?.codexDesktop && !hideDesktopQueueNotice && <div role="status" className="px-3 py-1 text-center text-xs text-[var(--app-hint)]">
                 {props.session.active
                     ? t(('sessions.desktop.' + (props.session.metadata.codexDesktop.mode ?? 'view')) as 'sessions.desktop.view')
                     : t('sessions.desktop.idle')}
@@ -2445,6 +2449,8 @@ function SessionChatInner(props: SessionChatProps) {
                 enabled={Boolean(props.session.metadata?.codexDesktop)
                     || (agentFlavor === 'codex' && props.session.metadata?.capabilities?.concurrentClients === true)}
                 active={props.session.active}
+                agentState={props.session.agentState}
+                agentStateVersion={props.session.agentStateVersion}
                 onRefresh={props.onRefresh}
             >
                 <ShareSeedConsumer sessionId={props.session.id} sessionActive={props.session.active} />
@@ -2632,6 +2638,8 @@ function SessionChatInner(props: SessionChatProps) {
                                 onRefresh={props.onRefresh}
                                 targetRequestId={pendingAsyncTarget?.requestId}
                                 targetVersion={pendingAsyncTarget?.version}
+                                toggleTarget={pendingAsyncTarget?.fromRoute === false
+                                    && pendingRequests.length === 1}
                                 onTargetConsumed={consumeAsyncPendingRequestTarget}
                             />
                             {/*

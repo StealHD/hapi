@@ -15,7 +15,7 @@ import {
 import type { AbortChunkedUploadResponse, CursorChatStoreStatus, CursorMigrateOutcome, CursorMigrateToAcpRequest, InitChunkedUploadRequest, InitChunkedUploadResponse, MessageContextResponse, MessageDeliveryMode, MessagesResponse, QueuedStateResponse, RewindConversationErrorCode, SlashCommandsResponse, UploadChunkResponse } from '@hapi/protocol/apiTypes'
 import { FORK_PREVIEW_TAIL_ROWS, type ForkBoundary, type ForkBoundaryErrorCode, type ForkPreviewRequest, type ForkPreviewResponse, type ForkPreviewRow } from '@hapi/protocol/forkBoundary'
 import type { UsageQueryAgent, UsageQueryAgentSettings, UsageQueryResult, UsageQuerySettingsResponse, UsageQueryTemplate } from '@hapi/protocol/usageQuery'
-import type { SteerQueuedMessageResponse } from '@hapi/protocol/schemas'
+import type { DesktopAnswerRequest, DesktopAnswerResult, SteerQueuedMessageResponse } from '@hapi/protocol/schemas'
 import { RPC_METHODS, RPC_TARGET_MISSING_ERROR_CODE, SessionControlError, type SessionControlErrorCode, type SessionStopPreparationLease } from '@hapi/protocol/rpcMethods'
 import type { ListLocalSessionsRpcResponse, LocalSessionFlavor } from '@hapi/protocol/localTranscript'
 import type { CopilotReasoningEffortResponse, ImplementCodexPlanResult, KimiReasoningEffortResponse } from '@hapi/protocol/apiTypes'
@@ -2458,6 +2458,11 @@ export class SyncEngine {
         decision?: 'approved' | 'approved_for_session' | 'denied' | 'abort'
     ): Promise<void> {
         await this.rpcGateway.denyPermission(sessionId, requestId, decision)
+    }
+
+    async answerDesktopQuestion(sessionId: string, request: DesktopAnswerRequest): Promise<DesktopAnswerResult> {
+        // Only the Runner can settle a question from the native transcript.
+        return this.rpcGateway.answerDesktopQuestion(sessionId, request)
     }
 
     async checkPermissionControl(sessionId: string, requestId: string): Promise<void> {
