@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ApiClient } from '@/api/client'
 import type { Session } from '@/types/api'
 import { readSessionWithLiveUpdates } from '@/lib/sessionDetailRead'
+import { preserveNewerAgentState } from '@/lib/sessionPatch'
 import { queryKeys } from '@/lib/query-keys'
 
 export function isSessionNotFoundError(error: unknown): boolean {
@@ -40,6 +41,7 @@ export function useSession(api: ApiClient | null, sessionId: string | null): {
             const response = await readSessionWithLiveUpdates(queryClient, sessionId, () => api.getSession(sessionId))
             const current = queryClient.getQueryData<{ session: Session }>(queryKeys.session(sessionId))?.session
             return { ...response, session: { ...response.session,
+                ...preserveNewerAgentState(current, response.session),
                 ...(current && current.metadataVersion > response.session.metadataVersion
                     ? { metadata: current.metadata, metadataVersion: current.metadataVersion } : {}),
                 contentRevision: Math.max(current?.contentRevision ?? 0, response.session.contentRevision ?? 0),

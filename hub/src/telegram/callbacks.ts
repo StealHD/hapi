@@ -6,6 +6,8 @@
  */
 
 import { InlineKeyboard } from 'grammy'
+import { getPendingRequestMap } from '@hapi/protocol'
+import { isInputRequestTool } from '../notifications/inputRequest'
 import type { Session, SyncEngine } from '../sync/syncEngine'
 import { parseCallbackData, findSessionByPrefix } from './renderer'
 
@@ -108,16 +110,9 @@ export async function handleCallback(
  * Find request ID by prefix
  */
 function findRequestByPrefix(session: Session, prefix: string): string | undefined {
-    const requests = session.agentState?.requests
-    if (!requests) return undefined
-
-    for (const reqId of Object.keys(requests)) {
-        if (reqId.startsWith(prefix)) {
-            return reqId
-        }
-    }
-
-    // If no prefix match, return the first request
-    const keys = Object.keys(requests)
-    return keys.length > 0 ? keys[0] : undefined
+    if (!prefix) return undefined
+    const requests = getPendingRequestMap(session.agentState)
+    const matches = Object.keys(requests).filter(id => id.startsWith(prefix))
+    if (matches.length !== 1 || isInputRequestTool(requests[matches[0]!]!.tool)) return undefined
+    return matches[0]
 }

@@ -6,6 +6,7 @@ type AppContextValue = {
     token: string
     baseUrl: string
     trustedDevice?: boolean
+    sseDisconnected?: boolean
     titleSuggestionAvailable?: boolean
     signOut?: () => void
 }

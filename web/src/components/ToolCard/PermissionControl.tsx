@@ -47,7 +47,7 @@ function responsePhase(error: unknown): Phase | undefined {
     }
 }
 
-export function PermissionControlProvider({ api, sessionId, mode, active, enabled = true, agentState, agentStateVersion = 0, onRefresh, children }: {
+export function PermissionControlProvider({ api, sessionId, mode, active, enabled = true, agentState, agentStateVersion = 0, onRefresh, onRequestInactive, children }: {
     api: ApiClient
     sessionId: string
     mode: DesktopMode
@@ -56,6 +56,7 @@ export function PermissionControlProvider({ api, sessionId, mode, active, enable
     agentState?: AgentState | null
     agentStateVersion?: number
     onRefresh: () => void
+    onRequestInactive?: (id: string) => void
     children: ReactNode
 }) {
     const [snapshot, setSnapshot] = useState<Snapshot>({ mode, active, revision: 0, requests: new Map() })
@@ -113,6 +114,7 @@ export function PermissionControlProvider({ api, sessionId, mode, active, enable
                 const hadUnconfirmedAnswer = snapshot.requests.get(id)?.phase === 'unconfirmed'
                 const result = phase === 'unconfirmed' && !hadUnconfirmedAnswer ? 'checkingFailed' : phase ?? 'checkingFailed'
                 update(id, result)
+                if (result === 'requestInactive') onRequestInactive?.(id)
                 if (result === 'requestInactive' || result === 'locked') onRefresh()
             } finally {
                 inFlight.current.delete(id)
@@ -132,6 +134,7 @@ export function PermissionControlProvider({ api, sessionId, mode, active, enable
                 const result = responsePhase(error)
                 update(id, result ?? prior?.phase)
                 if (!result) throw error
+                if (result === 'requestInactive') onRequestInactive?.(id)
                 if (result === 'requestInactive' || result === 'locked') onRefresh()
                 return false
             } finally {
@@ -173,8 +176,10 @@ export function PermissionControlProvider({ api, sessionId, mode, active, enable
                 remember(status === 'resolved' ? 'sending' : status)
             } catch (error) {
                 const result = responsePhase(error)
-                if (result === 'requestInactive') remember('requestInactive')
-                else if (result === 'unconfirmed' || (error instanceof ApiError && error.status >= 500
+                if (result === 'requestInactive') {
+                    remember('requestInactive')
+                    onRequestInactive?.(id)
+                } else if (result === 'unconfirmed' || (error instanceof ApiError && error.status >= 500
                     && error.code !== 'rpc_target_missing')) remember('unconfirmed')
                 else {
                     remember()
@@ -189,7 +194,7 @@ export function PermissionControlProvider({ api, sessionId, mode, active, enable
         }
 
         return { phase, check, submit, desktopPhase, desktopAction, refresh: onRefresh }
-    }, [active, agentState, agentStateVersion, answers, api, mode, onRefresh, sessionId, snapshot])
+    }, [active, agentState, agentStateVersion, answers, api, mode, onRefresh, onRequestInactive, sessionId, snapshot])
 
     return <PermissionControlContext.Provider value={enabled ? control : null}>
         {children}

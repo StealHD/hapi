@@ -139,10 +139,12 @@ it.skipIf(process.env.HAPI_RUN_SHARED_CODEX_TESTS !== '1' || process.platform ==
         onTestFinished(() => owner.disconnect());
         const completed: unknown[] = [];
         const actions: unknown[] = [];
+        let actionTime = 0;
         owner.setNotificationHandler((method, params) => {
             if (method === 'turn/completed') completed.push(params);
         });
         owner.setServerRequestHandler(request => {
+            actionTime = performance.now();
             actions.push(request);
             const allowed = request.method === 'item/tool/call' && record(request.params).tool === 'select_color';
             owner.respond(request.id, { success: allowed, contentItems: [{ type: 'inputText', text: allowed ? 'Color selected' : 'Unexpected request' }] });
@@ -177,6 +179,7 @@ it.skipIf(process.env.HAPI_RUN_SHARED_CODEX_TESTS !== '1' || process.platform ==
         const questionItemId = JSON.stringify(['request_user_input_async', 'mock_q', 0]);
         const answers = { [questionItemId]: { answers: ['Blue'] } };
         const submit = view.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!;
+        const submittedAt = performance.now();
         await expect(submit({ id, answers })).resolves.toEqual({ ok: true, status: 'queued' });
         expect(view.state().requests?.[id]?.desktopAnswer).toBe('queued');
         expect(view.state().completedRequests?.[id]).toBeUndefined();
@@ -188,6 +191,7 @@ it.skipIf(process.env.HAPI_RUN_SHARED_CODEX_TESTS !== '1' || process.platform ==
         ]), { timeout: 15_000 });
         const turnId = record(record(completed[1]).turn).id;
         expect(turnId).not.toBe(record(record(completed[0]).turn).id);
+        console.log('Isolated desktop answer to next action (ms)', Math.round(actionTime - submittedAt));
         expect(actions).toMatchObject([{ method: 'item/tool/call', params: { threadId, turnId,
             tool: 'select_color', arguments: { color: 'Blue' } } }]);
         await vi.waitFor(async () => {

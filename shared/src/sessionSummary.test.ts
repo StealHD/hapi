@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import type { Session } from './schemas'
+import { isExpiredCodexQuestion, getPendingRequestMap } from './permissions'
 import {
     PENDING_REQUEST_SUMMARY_CAP,
     computePendingRequestKinds,
@@ -33,6 +34,25 @@ function makeSession(overrides: Partial<Session> = {}): Session {
 }
 
 describe('getPendingRequestKinds', () => {
+    it('excludes only explicitly expired asynchronous questions from every summary field', () => {
+        const id = 'codex-async-question:old'
+        const input = { tool: 'request_user_input', arguments: { isBlocking: false } }
+        const expired = { ...input, status: 'canceled' as const, reason: 'expired' }
+        const approval = { tool: 'Bash', arguments: {} }
+        const state = { requests: { [id]: input, approval }, completedRequests: { [id]: expired } }
+        const summary = toSessionSummary(makeSession({ agentState: state }))
+        expect(isExpiredCodexQuestion(state, id)).toBe(true)
+        expect(getPendingRequestMap(state)).toEqual({ approval })
+        expect(summary.pendingRequestsCount).toBe(1)
+        expect(summary.pendingRequestKinds).toEqual(['permission'])
+        expect(summary.pendingRequests.map(item => item.id)).toEqual(['approval'])
+        expect(state.requests[id]).toBe(input)
+        for (const change of [{ reason: undefined }, { arguments: { isBlocking: true } }, { tool: 'Bash' }]) {
+            expect(getPendingRequestMap({ ...state, completedRequests: { [id]: { ...expired, ...change } } })).toBe(state.requests)
+        }
+        expect(getPendingRequestMap({ ...state, requests: { [id]: approval } })).toEqual({ [id]: approval })
+    })
+
     it('classifies ask-user tools as input', () => {
         const kinds = getPendingRequestKinds(makeSession({
             agentState: {

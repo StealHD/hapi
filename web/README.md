@@ -93,7 +93,9 @@ The Hub persists and enforces the lock across clients, restarts, and resume.
 - Concise view (header toggle or `/settings/chat`, per device): shows only user input and each round's final reply (`src/chat/conciseView.ts`). Permission requests, questions, plan proposals, user shell commands, and errors stay visible; the full thread returns while a search target is active.
 - Composer for sending messages.
 - Composer send shortcut: Alt+S (independent of the Enter behavior setting).
-- A collapsible **Awaiting your reply** section above the composer collects all live non-blocking `request_user_input` questions, including those outside the loaded transcript. Answer there or dismiss individual questions without sending an answer or stopping the agent. Collapsing preserves drafts; blocking permissions retain their existing controls.
+- A collapsible **Awaiting your reply** section above the composer collects all live non-blocking `request_user_input` questions, including those outside the loaded transcript. Answer there or dismiss individual questions without sending an answer or stopping the agent. Collapsing preserves drafts. Blocking permissions retain their existing controls.
+- Expired Codex questions keep their original text in the transcript. An old notification locates that text without opening a reply form. Queued answers and answers awaiting confirmation stay locked until Codex reports their outcome. Only a confirmed native answer appears in history.
+- Opening an inactive Codex desktop chat shows the cached transcript or requests the latest 20 messages while the Hub connects. Sending and approvals stay disabled during recovery. A connection failure offers a retry in the chat, and a network or Mac reconnection can trigger one retry. A confirmed history mismatch keeps the chat read-only.
 - Permission mode and model selection for supported agents.
   Cursor Auto uses CLI Auto for new/resumed sessions configured with Auto. Switching a live session to Auto when ACP does not advertise a literal Auto option relaunches the Cursor ACP process in place under `--model auto` while preserving the hub session id.
 - Session abort and handoff controls.

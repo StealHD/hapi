@@ -1,4 +1,4 @@
-import { isObject, type AgentStateRequest } from '@hapi/protocol'
+import { getPendingRequestMap, isObject, type AgentStateRequest } from '@hapi/protocol'
 import type { Session } from '../sync/syncEngine'
 import { getAgentName, getSessionName } from './sessionInfo'
 
@@ -18,7 +18,7 @@ export type PendingNotificationRequest = { requestId: string; request: AgentStat
 
 /** Keep the existing first-pending selection; text and actions must use the same request. */
 export function getFirstPendingRequest(session: Session): PendingNotificationRequest | null {
-    const entry = Object.entries(session.agentState?.requests ?? {})[0]
+    const entry = Object.entries(getPendingRequestMap(session.agentState))[0]
     return entry ? { requestId: entry[0], request: entry[1] } : null
 }
 
@@ -78,7 +78,8 @@ export function composeInputRequestNotification(
         tag: `input-request-${session.id}`,
         sessionId: session.id,
         sessionName,
-        url: `/sessions/${session.id}`,
+        url: `/sessions/${session.id}` + (pending.requestId.startsWith('codex-async-question:')
+            ? '?pendingRequestId=' + encodeURIComponent(pending.requestId) : ''),
         // Correlation only: this type never offers approve/deny or ordinary message Reply.
         requestId: pending.requestId,
         severity: 'info' as const

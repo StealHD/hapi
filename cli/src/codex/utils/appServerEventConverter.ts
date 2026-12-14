@@ -1240,7 +1240,10 @@ export class AppServerEventConverter {
             }
         }
 
-        logger.debug('[AppServerEventConverter] Unhandled notification', sanitizeUnhandledNotificationLogValue({ method, params }));
+        // Projected by the shared transcript layer. Do not dump these payloads on replay.
+        if ((method === 'item/started' || method === 'item/completed')
+            && ['subAgentActivity', 'userMessage'].includes(String(asRecord(paramsRecord.item)?.type))) return events;
+        logger.debug('[AppServerEventConverter] Unhandled notification', { method });
         return events;
     }
 

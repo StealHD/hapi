@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { compareSessionSummaries, indexCodexProjects, mergeReadState } from '@hapi/protocol'
 import type { ApiClient } from '@/api/client'
 import type { SessionsResponse, SessionSummary } from '@/types/api'
+import { preserveNewerPendingRequests } from '@/lib/sessionPatch'
 import { queryKeys } from '@/lib/query-keys'
 import { RetainedSessionListContext } from '@/lib/app-context'
 import { reconcileAttachedJobsFromCache } from './reconcileAttachedJobs'
@@ -66,6 +67,7 @@ export function useSessions(api: ApiClient | null, options: UseSessionsOptions =
                 sessions: response.sessions.map(session => {
                     const prior = cached.get(session.id)
                     return { ...session,
+                        ...preserveNewerPendingRequests(prior, session.agentStateVersion),
                         lastUserMessageAt: Math.max(prior?.lastUserMessageAt ?? 0, session.lastUserMessageAt ?? 0) || undefined,
                         contentRevision: Math.max(prior?.contentRevision ?? 0, session.contentRevision ?? 0),
                         readState: mergeReadState(prior?.readState, session.readState)

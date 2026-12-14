@@ -1,3 +1,4 @@
+import { CodexQuestionHistory, isHistoricalCodexQuestion } from './CodexQuestionHistory'
 import { ControlButton } from '@/components/ui/glass-controls'
 import type { ChatBlock, ChatToolCall, ToolCallBlock } from '@/chat/types'
 import type { ApiClient } from '@/api/client'
@@ -677,4 +678,8 @@ function ToolCardInner(props: ToolCardProps) {
     )
 }
 
-export const ToolCard = memo(ToolCardInner)
+export const ToolCard = memo(function ToolCard(props: ToolCardProps) {
+    return isHistoricalCodexQuestion(props.block.tool)
+        ? <CodexQuestionHistory tool={props.block.tool} />
+        : <ToolCardInner {...props} />
+})

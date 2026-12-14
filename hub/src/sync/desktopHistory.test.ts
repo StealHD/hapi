@@ -64,7 +64,6 @@ describe('Codex desktop history recovery', () => {
                         home, attemptId: expect.any(String), metadataVersion: source.metadataVersion })
                     expect(CodexDesktopRequestSchema.safeParse({ ...request, force: true }).success).toBe(false)
                     expect(store.sessions.getSession(source.id)).toEqual(before)
-                    await expect(check()).rejects.toThrow()
                     await expect(engine.sendMessage(source.id, { text: 'blocked' })).rejects.toThrow()
                     expect((await engine.resumeSession(source.id, namespace)).type).toBe('error')
                     return proof(request)
@@ -80,11 +79,89 @@ describe('Codex desktop history recovery', () => {
                 ready()
                 return true
             }
-            await check()
+            await Promise.all([check(), check(), engine.watchCodexDesktop(source.id, namespace)])
             expect(calls.map(call => call.action)).toEqual(['verify-history', 'open'])
             expect(engine.getSession(source.id)?.active).toBe(true)
             expect(engine.getSession(other.id)?.metadata?.conversationHistoryDiverged).toBe(true)
             expect(store.messages.countMessages(source.id)).toBe(0)
+        } finally { store.close() }
+    })
+
+    it('joins opens across the CAS and retries ordinary startup only once after a verified worker exit', async () => {
+        const { store, engine, source, rpc, check, ready } = fixture()
+        try {
+            const calls: CodexDesktopRequest[] = []
+            const concurrent: Promise<void>[] = []
+            rpc.codexDesktop = async (_, request) => {
+                calls.push(request)
+                if (request.action === 'verify-history') return proof(request)
+                if (request.action !== 'open') throw new Error('Unexpected operation')
+                if (request.attemptId) {
+                    concurrent.push(check(), engine.watchCodexDesktop(source.id, namespace))
+                    await expect(engine.watchCodexDesktop(source.id, 'other', true)).rejects.toThrow()
+                    return { ok: false, code: 'desktop_startup_transient', retryable: true, exited: true, attemptId: request.attemptId }
+                }
+                expect((await engine.resumeSession(source.id, namespace)).type).toBe('error')
+                await expect(engine.sendMessage(source.id, { text: 'blocked' })).rejects.toThrow()
+                ready()
+                return true
+            }
+            await check()
+            await Promise.all(concurrent)
+            expect(calls.map(call => call.action)).toEqual(['verify-history', 'open', 'open'])
+            expect(calls[2]).toEqual({ action: 'open', sessionId: source.id, home, threadId: source.metadata!.codexSessionId! })
+            expect(store.messages.countMessages(source.id)).toBe(0)
+            expect(store.sessions.getSession(source.id)?.metadataVersion).toBe(source.metadataVersion + 1)
+        } finally { store.close() }
+    })
+
+    it.each(['timeout', 'alive', 'no exit', 'bad attempt', 'extra field', 'binding changed', 'refrozen', 'approval', 'queued input', 'offline', 'repeated'] as const)(
+        'does not repeat activation or bypass protection after %s', async reason => {
+            const { store, engine, rpc, source, check, ready } = fixture()
+            try {
+                let opens = 0
+                rpc.codexDesktop = async (_, request) => {
+                    if (request.action !== 'open') return proof(request)
+                    opens++
+                    if (reason === 'timeout') throw new Error('RPC timeout')
+                    if (reason === 'alive') ready()
+                    if (reason === 'offline') engine.getMachine(machineId)!.active = false
+                    if (reason === 'queued input') store.messages.addMessage(source.id, { role: 'user', content: 'pending' }, 'queued')
+                    if (reason === 'approval') {
+                        store.sessions.updateSessionAgentState(source.id, { requests: { cmd: { tool: 'Bash', arguments: {} } } },
+                            source.agentStateVersion, namespace)
+                        engine.handleRealtimeEvent({ type: 'session-updated', sessionId: source.id })
+                    }
+                    if (reason === 'binding changed' || reason === 'refrozen') {
+                        const row = store.sessions.getSession(source.id)!
+                        const change = reason === 'refrozen' ? { conversationHistoryDiverged: true } : { path: '/other' }
+                        store.sessions.updateSessionMetadata(source.id, { ...source.metadata, conversationHistoryDiverged: false, ...change },
+                            row.metadataVersion, namespace)
+                        engine.handleRealtimeEvent({ type: 'session-updated', sessionId: source.id })
+                    }
+                    return { ok: false, code: 'desktop_startup_transient', retryable: true, exited: reason !== 'no exit',
+                        attemptId: reason === 'bad attempt' ? randomUUID() : request.attemptId, ...(reason === 'extra field' ? { force: true } : {}) }
+                }
+                await expect(check()).rejects.toMatchObject({ code: reason === 'refrozen' ? 'desktop_control_unavailable' : 'operation_unconfirmed' })
+                expect(opens).toBe(reason === 'repeated' ? 2 : 1)
+                if (reason === 'refrozen') expect(engine.getSession(source.id)?.metadata?.conversationHistoryDiverged).toBe(true)
+            } finally { store.close() }
+        })
+
+    it('coalesces normal inactive opens without running verification', async () => {
+        const { store, engine, rpc, create } = fixture()
+        try {
+            const ordinary = create({ conversationHistoryDiverged: undefined })
+            let opens = 0
+            rpc.codexDesktop = async (_, request) => {
+                expect(request.action).toBe('open')
+                opens++
+                engine.handleSessionAlive({ sid: ordinary.id, time: Date.now() })
+                engine.handleSessionReady({ sid: ordinary.id, time: Date.now() })
+                return true
+            }
+            await Promise.all([1, 2, 3].map(() => engine.watchCodexDesktop(ordinary.id, namespace)))
+            expect(opens).toBe(1)
         } finally { store.close() }
     })
 

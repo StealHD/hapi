@@ -407,10 +407,10 @@ function findScrollableAncestor(element: HTMLElement): HTMLElement | null {
     return null
 }
 
-function scrollSearchTargetIntoView(target: HTMLElement, preferredViewport?: HTMLElement | null): void {
+function scrollSearchTargetIntoView(target: HTMLElement, preferredViewport?: HTMLElement | null, behavior: ScrollBehavior = 'smooth'): void {
     const viewport = preferredViewport ?? findScrollableAncestor(target)
     if (!viewport) {
-        target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        target.scrollIntoView({ block: 'center', behavior })
         return
     }
 
@@ -423,7 +423,7 @@ function scrollSearchTargetIntoView(target: HTMLElement, preferredViewport?: HTM
         maxScrollTop,
         Math.max(0, viewport.scrollTop + targetCenter - viewportCenter)
     )
-    viewport.scrollTo({ top: nextScrollTop, behavior: 'smooth' })
+    viewport.scrollTo({ top: nextScrollTop, behavior })
 }
 
 function removeSearchMatchMarker(marker: HTMLElement, target: HTMLElement): void {
@@ -2106,7 +2106,13 @@ export function HappyThread(props: {
                     collapsed = collapsed.parentElement?.closest<HTMLDetailsElement>('details') ?? null
                 }
             }
-            scrollSearchTargetIntoView(matchMarker ?? target, viewportRef.current)
+            // An old notification opens a historical entry, sometimes on
+            // the first render. Do not let initial tail settlement reclaim
+            // the viewport when the route consumes its request id.
+            const historyQuestion = props.targetHighlightKind === 'pending-request'
+                && targetMessageId.startsWith('tool-call:codex-async-question:')
+            if (historyQuestion) initialScrollSessionRef.current = props.sessionId
+            scrollSearchTargetIntoView(matchMarker ?? target, viewportRef.current, historyQuestion ? 'instant' : 'smooth')
             scheduleSearchTargetScroll(targetMessageId, targetSearchQuery, target)
             if (!matchMarker) {
                 if (props.targetHighlightKind === 'pending-request') {

@@ -16,6 +16,17 @@ function session(args: unknown, tool = 'request_user_input', name = '查看 PR #
 }
 
 describe('input request notifications', () => {
+    it('keeps the exact question target in its link and never substitutes an expired input for a live approval', () => {
+        const id = 'codex-async-question:' + JSON.stringify(['thread', 'question/1'])
+        const input = { tool: 'request_user_input', arguments: { isBlocking: false, questions: [{ question: 'Which?' }] } }
+        const row = session({})
+        row.agentState = { requests: { [id]: input, approval: { tool: 'Bash', arguments: {} } } }
+        expect(composeInputRequestNotification(row)?.url).toBe('/sessions/session-1?pendingRequestId=' + encodeURIComponent(id))
+        row.agentState.completedRequests = { [id]: { ...input, status: 'canceled', reason: 'expired' } }
+        expect(getFirstPendingRequest(row)?.requestId).toBe('approval')
+        expect(composeInputRequestNotification(row)).toBeNull()
+    })
+
     it.each(['request_user_input', 'AskUserQuestion', 'ask_user_question', 'CursorAskQuestion', 'functions.request_user_input'])(
         'recognizes %s as a question, not approval', (tool) => {
             expect(isInputRequestTool(tool)).toBe(true)

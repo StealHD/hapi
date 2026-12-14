@@ -1,3 +1,5 @@
+import { ControlButton } from '@/components/ui/glass-controls'
+import { getPendingRequestMap } from '@hapi/protocol'
 import { useSessionFilesPanel } from '@/components/SessionFilesPanel'
 import { BranchConversationDialog } from '@/components/BranchConversationDialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -690,6 +692,7 @@ type PendingRequestTarget = {
 type SessionChatProps = {
     checkingSession?: boolean
     desktopHistory?: DesktopHistoryStatus
+    onDesktopRetry?: () => void
     readThroughRevision?: number
     api: ApiClient
     titleSuggestionAvailable?: boolean
@@ -859,6 +862,20 @@ function SessionChatInner(props: SessionChatProps) {
         forkFlow.openFork(localId)
     }, [forkFlow, rewindForkFallback])
     const readOnly = Boolean(props.desktopHistory)
+    // The panel, status bar, timeline, deep links and voice assistant must
+    // all see the same set. A 409 withdraws the form even before REST or SSE
+    // delivers the terminal state (which may include a real native answer).
+    const [inactiveQuestions, setInactiveQuestions] = useState<ReadonlySet<string>>(() => new Set())
+    const agentState = useMemo(() => {
+        const state = props.session.agentState
+        if (!state?.requests) return state
+        let requests = getPendingRequestMap(state)
+        if (inactiveQuestions.size) {
+            requests = { ...requests }
+            for (const id of inactiveQuestions) delete requests[id]
+        }
+        return requests === state.requests ? state : { ...state, requests }
+    }, [props.session.agentState, inactiveQuestions])
     const sessionInactive = !props.session.active || readOnly
     const inactiveCanResume = !readOnly && inactiveSessionCanResume(
         props.session,
@@ -895,7 +912,11 @@ function SessionChatInner(props: SessionChatProps) {
             : null
     )
     const [livePendingRequestId, setLivePendingRequestId] = useState<string | null>(props.initialPendingRequestId ?? null)
-    const [pendingMessageTarget, setPendingMessageTarget] = useState<PendingRequestTarget | null>(null)
+    const [pendingMessageTarget, setPendingMessageTarget] = useState<PendingRequestTarget | null>(() => {
+        const id = props.initialPendingRequestId
+        return id?.startsWith('codex-async-question:') && !agentState?.requests?.[id]
+            ? { messageId: `tool-call:${id}`, fromRoute: true, version: 1 } : null
+    })
     const [pendingAsyncTarget, setPendingAsyncTarget] = useState<PendingRequestNavigation | null>(null)
     useEffect(() => {
         if (!props.initialOutlineOpen) {
@@ -960,10 +981,18 @@ function SessionChatInner(props: SessionChatProps) {
 
     useEffect(() => {
         if (!pendingRequestNavigation) return
-        const request = props.session.agentState?.requests?.[pendingRequestNavigation.requestId]
+        const request = agentState?.requests?.[pendingRequestNavigation.requestId]
         if (!request) {
             setLivePendingRequestId(null)
-            consumePendingRequestNavigation(pendingRequestNavigation.fromRoute)
+            const { requestId, version, fromRoute } = pendingRequestNavigation
+            if (fromRoute && requestId.startsWith('codex-async-question:')) {
+                // A stale notification may only locate its original transcript
+                // entry. Never synthesize an answer form or select another id.
+                setPendingAsyncTarget(null)
+                setPendingMessageTarget({ messageId: `tool-call:${requestId}`, version, fromRoute })
+                return
+            }
+            consumePendingRequestNavigation(fromRoute)
             return
         }
         const target = getPendingRequestNavigationTarget(
@@ -982,12 +1011,12 @@ function SessionChatInner(props: SessionChatProps) {
             version: pendingRequestNavigation.version,
             fromRoute: pendingRequestNavigation.fromRoute,
         })
-    }, [consumePendingRequestNavigation, pendingRequestNavigation, props.session.agentState?.requests])
+    }, [consumePendingRequestNavigation, pendingRequestNavigation, agentState?.requests])
     useEffect(() => {
-        if (livePendingRequestId && !props.session.agentState?.requests?.[livePendingRequestId]) {
+        if (livePendingRequestId && !agentState?.requests?.[livePendingRequestId]) {
             setLivePendingRequestId(null)
         }
-    }, [livePendingRequestId, props.session.agentState?.requests])
+    }, [livePendingRequestId, agentState?.requests])
     const [cursorSelectedBase, setCursorSelectedBase] = useState('auto')
     // Serialize Cursor setModel RPCs so drill-down default apply cannot finish
     // after a later explicit variant click and overwrite it.
@@ -995,6 +1024,11 @@ function SessionChatInner(props: SessionChatProps) {
     const lastSyncedCursorModelRef = useRef<string | null | undefined>(undefined)
     const scratchlist = useHubScratchlist(props.session.id, props.api)
     const queryClient = useQueryClient()
+    const withdrawQuestion = useCallback((id: string) => {
+        if (!id.startsWith('codex-async-question:')) return
+        setInactiveQuestions(current => new Set(current).add(id))
+        void queryClient.invalidateQueries({ queryKey: queryKeys.sessions })
+    }, [queryClient])
     const { sessions: allSessions } = useSessions(props.api)
     const resolveSessionMentionTooltip = useCallback((id: string, title: string) => {
         const hit = allSessions.find((s) => s.id === id) ?? null
@@ -1242,7 +1276,7 @@ function SessionChatInner(props: SessionChatProps) {
     const controlledByUser = props.session.agentState?.controlledByUser === true && !props.session.metadata?.capabilities?.concurrentClients
     const desktopMode = props.session.metadata?.codexDesktop?.mode
     const desktopControlUnavailable = props.session.active && desktopMode === 'queue'
-    const pendingRequests = Object.values(props.session.agentState?.requests ?? {})
+    const pendingRequests = Object.values(agentState?.requests ?? {})
     const hideDesktopQueueNotice = standalone && !isTelegram && desktopControlUnavailable
         && pendingRequests.length > 0 && pendingRequests.every(request =>
             request.desktopAnswer && isAsyncRequestUserInput(request.tool, request.arguments))
@@ -1712,14 +1746,14 @@ function SessionChatInner(props: SessionChatProps) {
                 }
             },
             approvePermission: async (sessionId: string, requestId: string) => {
-                if (sessionId === props.session.id && readOnly) throw new Error(t('sessions.desktop.historyReadOnly'))
+                if (sessionId === props.session.id && readOnly) throw new Error(t('sessions.desktop.connection.readOnly'))
                 await props.api.approvePermission(sessionId, requestId)
                 if (sessionId === props.session.id) {
                     props.onRefresh()
                 }
             },
             denyPermission: async (sessionId: string, requestId: string) => {
-                if (sessionId === props.session.id && readOnly) throw new Error(t('sessions.desktop.historyReadOnly'))
+                if (sessionId === props.session.id && readOnly) throw new Error(t('sessions.desktop.connection.readOnly'))
                 await props.api.denyPermission(sessionId, requestId)
                 if (sessionId === props.session.id) {
                     props.onRefresh()
@@ -1768,7 +1802,7 @@ function SessionChatInner(props: SessionChatProps) {
     const prevRequestIdsRef = useRef<Set<string>>(new Set())
 
     useEffect(() => {
-        const requests = props.session.agentState?.requests ?? {}
+        const requests = agentState?.requests ?? {}
         const currentIds = new Set(Object.keys(requests))
 
         for (const [requestId, request] of Object.entries(requests)) {
@@ -1783,7 +1817,7 @@ function SessionChatInner(props: SessionChatProps) {
         }
 
         prevRequestIdsRef.current = currentIds
-    }, [props.session.agentState?.requests, props.session.id])
+    }, [agentState?.requests, props.session.id])
 
     const handleVoiceToggle = useCallback(async () => {
         if (!voice) return
@@ -1867,11 +1901,11 @@ function SessionChatInner(props: SessionChatProps) {
     }, [goalStateSourceMessages])
 
     const reduced = useMemo(
-        () => reduceChatBlocks(normalizedMessages, props.session.agentState, {
+        () => reduceChatBlocks(normalizedMessages, agentState, {
             goalStateMessages: normalizedGoalStateMessages,
             pendingRequestTargetId: livePendingRequestId ?? undefined
         }),
-        [normalizedMessages, normalizedGoalStateMessages, props.session.agentState, livePendingRequestId]
+        [normalizedMessages, normalizedGoalStateMessages, agentState, livePendingRequestId]
     )
     const reconciled = useMemo(
         () => reconcileChatBlocks(reduced.blocks, blocksByIdRef.current),
@@ -2416,9 +2450,11 @@ function SessionChatInner(props: SessionChatProps) {
 
             {props.desktopHistory ? (
                 <div role="status" className="bg-[var(--app-subtle-bg)] px-3 py-2 text-center text-sm text-[var(--app-hint)]">
-                    {t(props.desktopHistory === 'checking' ? 'sessions.desktop.checkingHistory'
-                        : props.desktopHistory === 'runnerUnavailable' ? 'sessions.desktop.runnerUnavailable'
-                        : 'sessions.desktop.historyReadOnly')}
+                    {props.onDesktopRetry ? (
+                        <ControlButton type="button" className="text-[var(--app-link)]" onClick={props.onDesktopRetry}>
+                            {t(`sessions.desktop.connection.${props.desktopHistory}`)}
+                        </ControlButton>
+                    ) : t(`sessions.desktop.connection.${props.desktopHistory}`)}
                 </div>
             ) : props.session.metadata?.codexDesktop && !hideDesktopQueueNotice && (
                 <div role="status" className="px-3 py-1 text-center text-xs text-[var(--app-hint)]">
@@ -2462,8 +2498,9 @@ function SessionChatInner(props: SessionChatProps) {
                 enabled={Boolean(props.session.metadata?.codexDesktop)
                     || (agentFlavor === 'codex' && props.session.metadata?.capabilities?.concurrentClients === true)}
                 active={!sessionInactive}
-                agentState={props.session.agentState}
+                agentState={agentState}
                 agentStateVersion={props.session.agentStateVersion}
+                onRequestInactive={withdrawQuestion}
                 onRefresh={props.onRefresh}
             >
                 <ShareSeedConsumer sessionId={props.session.id} sessionActive={props.session.active} />
@@ -2646,7 +2683,7 @@ function SessionChatInner(props: SessionChatProps) {
                                 key={`questions-${props.session.id}`}
                                 api={props.api}
                                 sessionId={props.session.id}
-                                requests={props.session.agentState?.requests}
+                                requests={agentState?.requests}
                                 disabled={sessionInactive}
                                 onRefresh={props.onRefresh}
                                 targetRequestId={pendingAsyncTarget?.requestId}
@@ -2781,11 +2818,12 @@ function SessionChatInner(props: SessionChatProps) {
                         }
                         active={!sessionInactive}
                         allowSendWhenInactive={!readOnly}
+                        hideConnectionStatus={readOnly}
                         resolveSessionIdForVoice={props.resolveSessionIdForVoice}
                         onVoiceSessionResolved={props.onVoiceSessionResolved}
                         onResumeStoredDraft={() => handleSend('', undefined, null)}
                         thinking={props.session.thinking}
-                        agentState={props.session.agentState}
+                        agentState={agentState}
                         onPendingRequestClick={locatePendingRequest}
                         backgroundTaskCount={props.session.backgroundTaskCount}
                         contextSize={reduced.latestUsage?.contextSize}

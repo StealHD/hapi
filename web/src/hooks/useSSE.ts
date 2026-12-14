@@ -28,6 +28,8 @@ import { applyAgyCatalogAnnouncement } from '@/lib/agyCatalogAnnouncement'
 import { clearMessageWindow, getMessageWindowState, ingestIncomingMessages, markMessagesConsumed, markMessagesIndeterminate, markMessagesDispatching, markMessagesRequeued, removeOptimisticMessage, updateMessageStatus } from '@/lib/message-window-store'
 import {
     applySessionDetailPatch,
+    preserveNewerAgentState,
+    preserveNewerPendingRequests,
     isNewerVersionedPatch,
     isRenderIrrelevantSessionPatch
 } from '@/lib/sessionPatch'
@@ -492,6 +494,7 @@ export function useSSE(options: {
                 const existing = existingIndex >= 0 ? previous.sessions[existingIndex] : undefined
                 const summary = {
                     ...toSessionSummary(session),
+                    ...preserveNewerPendingRequests(existing, session.agentStateVersion),
                     attachedJob: existing?.attachedJob ?? null,
                     attachedJobUpdatedAt: existing?.attachedJobUpdatedAt ?? 0,
                     contentRevision: Math.max(existing?.contentRevision ?? 0, session.contentRevision ?? 0),
@@ -779,6 +782,7 @@ export function useSSE(options: {
                     observeSessionDetail(queryClient, event.sessionId, incoming)
                     queryClient.setQueryData<SessionResponse>(queryKeys.session(event.sessionId), previous => ({ session: {
                         ...incoming,
+                        ...preserveNewerAgentState(previous?.session, incoming),
                         contentRevision: Math.max(previous?.session.contentRevision ?? 0, incoming.contentRevision ?? 0),
                         readState: mergeReadState(previous?.session.readState, incoming.readState)
                     } }))

@@ -151,3 +151,59 @@ describe('Codex queued follow-up questions', () => {
         expect(f.state().requests).toEqual({});
     });
 });
+
+describe('native question turn lifetime', () => {
+    const question = questions[0];
+    const next = { type: 'userMessage', id: 'follow-up', content: [{ type: 'text', text: 'Continue' }] };
+    const turn = (id: string, ...items: unknown[]) => ({ id, status: 'completed', items });
+
+    it('does not close other questions in the same turn, or advance for background activity', () => {
+        const f = fixture();
+        f.manager.history('thread', { turns: [turn('first', item)] });
+        f.manager.observeItem('thread', item, 'first', true);
+        f.manager.observeItem('thread', nativeReply(question.questionItemId, 'Web'), 'first');
+        const sibling = questions[1].id;
+        f.manager.observeTurn('thread', turn('empty'));
+        f.manager.observeItem('thread', { type: 'subAgentActivity' }, 'progress');
+        f.manager.observeTurn('thread', turn('compact', { type: 'contextCompaction' }));
+        f.manager.history('thread', { turns: [turn('first', item), turn('compact', { type: 'contextCompaction' })] });
+        expect(f.manager.current(sibling)).toBe(true);
+        f.manager.observeItem('thread', next, 'second');
+        expect(f.manager.current(sibling)).toBe(false);
+        expect(f.state().completedRequests?.[sibling].reason).toBe('expired');
+        expect(f.state().completedRequests?.[question.id].status).toBe('resolved');
+    });
+    it('cannot resurrect a stale snapshot, even on restart, and accepts a genuine late receipt', () => {
+        const f = fixture();
+        const stale = { turns: [turn('first', item)] };
+        f.manager.history('thread', { turns: [...stale.turns, turn('later', next)] });
+        f.manager.observeItem('thread', item, 'first', true);
+        f.manager.history('thread', stale);
+        f.manager.observeItem('thread', item, 'first');
+        expect(f.manager.hasPending).toBe(false);
+        const restored = fixture(f.state());
+        restored.manager.history('thread', stale);
+        restored.manager.observeItem('thread', item, 'first', true);
+        expect(restored.manager.hasPending).toBe(false);
+        restored.manager.observeItem('thread', { ...nativeReply(question.questionItemId, 'Web'), type: 'steeringUserMessage', status: 'pending' }, 'later');
+        expect(restored.manager.isExpired(question.id)).toBe(true);
+        restored.manager.observeItem('thread', { ...nativeReply(question.questionItemId, 'Web'), type: 'steeringUserMessage', status: 'accepted' }, 'later');
+        expect(restored.manager.isResolved(question.id)).toBe(true);
+        expect(restored.manager.isExpired(questions[1].id)).toBe(true);
+    });
+    it('isolates identical item ids between parent and child threads', () => {
+        const f = fixture();
+        f.manager.observeItem('thread', item, 'parent-turn');
+        f.manager.observeItem('child', item, 'child-turn');
+        f.manager.observeItem('child', next, 'next-child');
+        expect(f.manager.isExpired(asyncQuestionsForItem('child', item)[0].id)).toBe(true);
+        expect(f.manager.current(question.id)).toBe(true);
+    });
+    it('never treats an aborted real turn as holding an open question', () => {
+        const f = fixture();
+        f.manager.observeItem('thread', item, 'first');
+        f.manager.observeTurn('thread', { ...turn('first', item), status: 'interrupted', completedAt: 12 });
+        expect(f.manager.hasPending).toBe(false);
+        expect(f.manager.isExpired(question.id)).toBe(true);
+    });
+});

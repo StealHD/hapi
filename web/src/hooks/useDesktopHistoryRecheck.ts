@@ -1,24 +1,25 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { RPC_TARGET_MISSING_ERROR_CODE } from '@hapi/protocol/rpcMethods'
 import { ApiError, type ApiClient } from '@/api/client'
 import type { Session } from '@/types/api'
+import { useOnlineStatus } from './useOnlineStatus'
 
-// A chat can remount while the same Hub is still validating its history.
-// Never share the request across authenticated clients.
-const checks = new WeakMap<ApiClient, Map<string, Promise<void>>>()
+// Route remounts can join a pending open. The Hub owns process retries and
+// serializes different browsers. Never share a request across authenticated clients.
+const opens = new WeakMap<ApiClient, Map<string, Promise<void>>>()
 
-function recheck(api: ApiClient, sessionId: string): Promise<void> {
-    const pending = checks.get(api) ?? new Map<string, Promise<void>>()
+function openDesktop(api: ApiClient, sessionId: string, recheck: boolean): Promise<void> {
+    const pending = opens.get(api) ?? new Map<string, Promise<void>>()
     const existing = pending.get(sessionId)
     if (existing) return existing
-    checks.set(api, pending)
-    const request = api.watchCodexDesktop(sessionId, { recheck: true })
+    opens.set(api, pending)
+    const request = (recheck ? api.watchCodexDesktop(sessionId, { recheck: true }) : api.watchCodexDesktop(sessionId))
         .finally(() => pending.delete(sessionId))
     pending.set(sessionId, request)
     return request
 }
 
-export type DesktopHistoryStatus = 'checking' | 'readOnly' | 'runnerUnavailable' | null
+export type DesktopHistoryStatus = 'connecting' | 'checking' | 'reconnecting' | 'readOnly' | 'runnerUnavailable' | 'failed' | null
 
 export function useDesktopHistoryRecheck(
     api: ApiClient | null,
@@ -26,38 +27,88 @@ export function useDesktopHistoryRecheck(
     session: Session | null,
     refetchSession: () => Promise<unknown>,
     refetchMessages: () => Promise<void>,
-): DesktopHistoryStatus {
+    machineOnline?: boolean,
+    disconnected = false,
+) {
     const metadata = session?.metadata
     const desktop = metadata?.codexDesktop
     const diverged = Boolean(desktop && metadata?.conversationHistoryDiverged === true)
-    const eligible = diverged && metadata?.flavor === 'codex' && session?.id === sessionId && session.active === false
-        && !desktop?.missing && !desktop?.projectIndex && !metadata.codexDesktopHistoryBlocked && !metadata.codexRuntime
-        && metadata.lifecycleState !== 'archived'
-    const [attempt, setAttempt] = useState<{ id: string; state: DesktopHistoryStatus } | null>(null)
-    const current = attempt?.id === sessionId ? attempt : null
-    useEffect(() => { setAttempt(null) }, [api, sessionId])
-
-    // The Hub can clear the divergence flag via SSE before the worker is ready.
-    // Hold off normal watch and writes until open and the refresh have settled.
-    const checking = current ? current.state === 'checking' : eligible || Boolean(api && checks.get(api)?.has(sessionId))
+    const blocked = Boolean(desktop && metadata?.codexDesktopHistoryBlocked)
+    const eligible = Boolean(desktop && metadata?.flavor === 'codex' && session?.id === sessionId
+        && !desktop.missing && !desktop.projectIndex && !metadata.codexDesktopHistoryBlocked && !metadata.codexRuntime
+        && metadata.lifecycleState !== 'archived')
+    const key = JSON.stringify([sessionId, metadata?.machineId, metadata?.codexSessionId, desktop?.home])
+    const [attempt, setAttempt] = useState<{ api: ApiClient | null; key: string; state: DesktopHistoryStatus } | null>(null)
+    const current = attempt?.key === key && attempt.api === api ? attempt : null
+    const online = useOnlineStatus()
+    const busy = current?.state === 'connecting' || current?.state === 'checking' || current?.state === 'reconnecting'
+    const recovered = Boolean(session?.active && !diverged && !blocked)
     useEffect(() => {
-        if (!api || !checking) return
+        if (!current || (!busy && recovered)) setAttempt(null)
+    }, [current, busy, recovered])
+
+    // An SSE patch can clear the freeze before the original worker is ready.
+    // Keep controls locked until the open and the detail refresh have settled.
+    const opening = busy || (!current && eligible && (session?.active === false || Boolean(api && opens.get(api)?.has(sessionId))))
+    let status: DesktopHistoryStatus = null
+    if (opening) status = current?.state ?? (diverged ? 'checking' : 'connecting')
+    else if (blocked || (diverged && !eligible)) status = 'readOnly'
+    else if (eligible && !recovered) {
+        status = current?.state ?? (diverged ? 'readOnly' : 'failed')
+        if (status === 'readOnly' && !diverged) status = 'failed'
+    }
+    const retryable = eligible && (status === 'runnerUnavailable' || status === 'failed')
+    const retry = useCallback(() => {
+        if (retryable) setAttempt({ api, key, state: 'reconnecting' })
+    }, [retryable, api, key])
+
+    // Only a real recovery edge can trigger a retry. Focus changes, repeated
+    // heartbeats, failed refreshes and ordinary watch ticks cannot start one.
+    const previous = useRef({ key, online, machineOnline, disconnected })
+    useEffect(() => {
+        const before = previous.current
+        previous.current = { key, online, machineOnline, disconnected }
+        if (before.key === key && online && (
+            (!before.online && !disconnected) || (before.disconnected && !disconnected)
+            || (before.machineOnline === false && machineOnline === true)
+        )) retry()
+    }, [key, online, machineOnline, disconnected, retry])
+
+    // A parked PWA can receive SSE changes while it is hidden. Select the
+    // request body on becoming visible, without restarting a running check.
+    const latest = useEffectEvent(() => ({ diverged, status, eligible }))
+    const refresh = useEffectEvent((withMessages: boolean) =>
+        Promise.all([refetchSession(), withMessages ? refetchMessages() : undefined]))
+    useEffect(() => {
+        if (!api || !opening) return
         let cancelled = false
         const open = async () => {
             if (document.hidden) return
             document.removeEventListener('visibilitychange', open)
-            setAttempt({ id: sessionId, state: 'checking' })
-            try {
-                await recheck(api, sessionId)
-                if (cancelled) return
-                await Promise.all([refetchSession(), refetchMessages()])
-                if (!cancelled) setAttempt({ id: sessionId, state: null })
-            } catch (error) {
-                // Keep the cached transcript readable. Re-entering the chat
-                // can try again, but watch ticks and visibility changes cannot.
-                const unavailable = error instanceof ApiError && error.code === RPC_TARGET_MISSING_ERROR_CODE
-                if (!cancelled) setAttempt({ id: sessionId, state: unavailable ? 'runnerUnavailable' : 'readOnly' })
+            const { diverged, status, eligible } = latest()
+            if (!eligible) {
+                setAttempt(null)
+                return
             }
+            setAttempt({ api, key, state: status })
+            let outcome: DesktopHistoryStatus = null
+            try {
+                await openDesktop(api, sessionId, diverged)
+            } catch (error) {
+                const code = error instanceof ApiError ? error.code : undefined
+                outcome = code === RPC_TARGET_MISSING_ERROR_CODE ? 'runnerUnavailable'
+                    : code === 'desktop_control_unavailable' && diverged ? 'readOnly' : 'failed'
+            }
+            if (cancelled) return
+            try {
+                // Even a failed open may have verified the history or lost
+                // its reply after activation. Refresh once before deciding
+                // whether the next attempt needs recheck or ordinary open.
+                await refresh(!outcome)
+            } catch {
+                outcome ??= 'failed'
+            }
+            if (!cancelled) setAttempt({ api, key, state: outcome })
         }
         document.addEventListener('visibilitychange', open)
         void open()
@@ -65,9 +116,7 @@ export function useDesktopHistoryRecheck(
             cancelled = true
             document.removeEventListener('visibilitychange', open)
         }
-    }, [api, sessionId, checking, refetchSession, refetchMessages])
+    }, [api, key, sessionId, opening])
 
-    if (checking) return 'checking'
-    if (current?.state && !session?.active) return current.state
-    return diverged ? 'readOnly' : null
+    return { status, retry: retryable ? retry : undefined, opening }
 }

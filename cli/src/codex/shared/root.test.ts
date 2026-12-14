@@ -283,6 +283,77 @@ describe('async question delivery', () => {
         return { ...f, request, wake, submitAnswer: () => submit(answer) };
     };
 
+    const nextUserTurn = () => ({ id: 'next', status: 'completed', items: [
+        { type: 'userMessage', id: 'new-input', content: [{ type: 'text', text: 'Move on' }] }
+    ] });
+
+    it.each(['card', 'approve', 'dismiss', 'check'])('rejects a stale %s before any native side effect', async path => {
+        const f = await desktop();
+        f.native.thread.turns.push(nextUserTurn());
+        const send = path === 'card' ? f.submitAnswer() : path === 'check'
+            ? f.rpc.get(RPC_METHODS.CheckPermissionControl)!({ id: q.id })
+            : f.rpc.get(RPC_METHODS.Permission)!({ ...answer, approved: path !== 'dismiss' });
+        await expect(send).rejects.toMatchObject({ code: 'permission_request_inactive' });
+        expect(f.state().requests?.[q.id]).toBeUndefined();
+        expect(f.state().completedRequests?.[q.id]).toMatchObject({ status: 'canceled', reason: 'expired' });
+        expect(f.state().completedRequests?.[q.id].decision).toBeUndefined();
+        expect(f.wake.wake).not.toHaveBeenCalled();
+        expect(f.request.mock.calls.every(([m]) => ['thread/read', 'thread/queue/list'].includes(m))).toBe(true);
+    });
+
+    it('honors a newer turn during persistence and does not queue a stale answer', async () => {
+        const f = await desktop();
+        const real = CodexAppServerClient.prototype.request.bind(f.root.client);
+        let reads = 0;
+        f.request.mockImplementation(async (method, params) => {
+            if (method === 'thread/read' && ++reads === 3) f.native.thread.turns.push(nextUserTurn());
+            return real(method, params);
+        });
+        await expect(f.submitAnswer()).rejects.toMatchObject({ code: 'permission_request_inactive' });
+        expect(f.native.queue).toHaveLength(0);
+        expect(f.wake.wake).not.toHaveBeenCalled();
+    });
+
+    it('keeps a previously admitted native queued answer and reconciles a later receipt', async () => {
+        const f = await desktop();
+        f.native.queue.push({ id: 'first', clientUserMessageId: 'first', input: [{ type: 'text', text: 'Move on' }] });
+        await f.submitAnswer();
+        const queued = f.native.queue[1];
+        f.native.queue.shift();
+        f.native.thread.turns.push(nextUserTurn());
+        await f.root.pollDesktop();
+        expect(f.native.queue).toEqual([queued]);
+        expect(f.state().requests?.[q.id]).toBeUndefined();
+        expect(f.state().completedRequests?.[q.id].reason).toBe('expired');
+        await expect(f.submitAnswer()).rejects.toMatchObject({ code: 'permission_request_inactive' });
+        expect(f.request.mock.calls.filter(([m]) => m === 'thread/queue/add')).toHaveLength(1);
+        expect(f.request.mock.calls.filter(([m]) => m === 'thread/queue/delete')).toHaveLength(0);
+        expect(f.wake.wake).toHaveBeenCalledOnce();
+        f.native.queue.length = 0;
+        f.native.thread.turns.push({ id: 'ack', status: 'inProgress', items: [
+            { type: 'userMessage', id: 'answer', clientId: queued.clientUserMessageId, content: queued.input }
+        ] });
+        await f.root.refresh();
+        expect(f.state().completedRequests?.[q.id]).toMatchObject({ status: 'resolved', answers: answer.answers });
+        expect((await f.ledger()).answers).toBeUndefined();
+    });
+
+    it('does not revive two historical questions during initial projection or reconnect', async () => {
+        const f = await fixture({ attached: true, desktop: 'view', turns: [
+            { id: 'old', status: 'completed', items: [item] },
+            { id: 'later', status: 'completed', items: [{ ...item, id: 'other' }] },
+            nextUserTurn()
+        ] });
+        await f.root.activate();
+        for (const id of [q.id, asyncQuestionsForItem('thread', { ...item, id: 'other' })[0].id]) {
+            expect(f.state().completedRequests?.[id]).toMatchObject({ reason: 'expired' });
+            expect(f.state().requests?.[id]).toBeUndefined();
+        }
+        f.native.notify('item/completed', { threadId: 'thread', turnId: 'old', item });
+        await f.drain(); await f.root.refresh();
+        expect(Object.keys(f.state().requests ?? {})).toHaveLength(0);
+    });
+
     it('queues exactly once behind prior input and waits for matching native history without taking control', async () => {
         const f = await desktop();
         f.native.queue.push({ id: 'first', clientUserMessageId: 'first', input: [{ type: 'text', text: 'prior' }] });
@@ -342,7 +413,7 @@ describe('async question delivery', () => {
         f.request.mockClear();
         await f.rpc.get(RPC_METHODS.Permission)!({ id: q.id, approved: false });
         expect(f.state().completedRequests?.[q.id]).toMatchObject({ status: 'canceled', decision: 'denied' });
-        expect(f.request).not.toHaveBeenCalled();
+        expect(f.request.mock.calls.map(([method]) => method)).toEqual(['thread/read', 'thread/read']);
         expect(f.wake.wake).not.toHaveBeenCalled();
     });
 
@@ -479,6 +550,7 @@ describe('async question delivery', () => {
 
     it.each([false, true])('routes question answers through native user input (active: %s)', async active => {
         const f = await fixture(); await f.root.activate();
+        f.native.thread.turns = [{ id: 'turn', status: active ? 'inProgress' : 'completed', items: [item] }];
         if (active) f.native.notify('turn/started', { threadId: 'thread', turn: { id: 'turn', status: 'inProgress' } });
         f.native.notify('item/completed', { threadId: 'thread', turnId: 'turn', item });
         await f.drain();
@@ -507,6 +579,7 @@ describe('async question delivery', () => {
 
     it('preserves an explicit dismissal when a new root replays the same native thread', async () => {
         const before = await fixture(); await before.root.activate();
+        before.native.thread.turns = [{ id: 'turn', status: 'completed', items: [item] }];
         before.native.notify('item/completed', { threadId: 'thread', turnId: 'turn', item });
         await before.drain();
         const q = asyncQuestionsForItem('thread', item)[0];

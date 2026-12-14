@@ -344,9 +344,9 @@ export class SharedCodexRoot {
             reply => this.asyncQuestions.answer(reply), this.userWaitFor, {
                 pendingAsyncThread: id => this.asyncQuestions.pendingThread(id),
                 canDismiss: id => this.desktopAnswers?.isReady(id) ?? false,
-                verify: (threadId, allowAcquire, asyncQuestion) => this.host.attached
-                    ? this.serializeSettings(() => this.preparePermissionControl(threadId, allowAcquire, asyncQuestion))
-                    : this.preparePermissionControl(threadId, allowAcquire, asyncQuestion),
+                verify: (threadId, allowAcquire, asyncQuestion, id, dismiss) => this.host.attached
+                    ? this.serializeSettings(() => this.preparePermissionControl(threadId, allowAcquire, asyncQuestion, id, dismiss))
+                    : this.preparePermissionControl(threadId, allowAcquire, asyncQuestion, id, dismiss),
                 reportError: (threadId, error) => this.permissionFailure(threadId, error)
             });
         this.client.setServerRequestHandler(request => { void this.receiveRequest(request); });
@@ -379,8 +379,14 @@ export class SharedCodexRoot {
         }
         throw error;
     }
-    private async preparePermissionControl(threadId: string, allowAcquire: boolean, asyncQuestion: boolean): Promise<void> {
+    private async preparePermissionControl(threadId: string, allowAcquire: boolean, asyncQuestion: boolean,
+        id: string, dismiss = false): Promise<void> {
         this.assertPermissionConnection();
+        if (asyncQuestion && (this.desktopState === 'view' || this.desktopState === 'queue')) {
+            // Recheck the read-only snapshot before acquiring control or dismissing a card.
+            await this.verifyAsyncQuestion(threadId, id, true);
+            if (dismiss) return;
+        }
         if (this.desktopState === 'view' || this.desktopState === 'queue') {
             if (!allowAcquire) {
                 if (this.desktopState === 'queue') {
@@ -397,23 +403,29 @@ export class SharedCodexRoot {
         }
         // A native approval belongs to this connection's pending callback. An
         // async question is transcript data and can have been answered elsewhere.
-        if (this.host.attached && asyncQuestion) {
-            const revision = this.turnRevision;
-            try {
-                const thread = await this.readThread(threadId);
-                if (thread.id !== threadId || record(thread.status).type === 'notLoaded') {
-                    this.permissionThreadUnavailable(threadId);
-                }
-                await this.host.validateHistory?.(threadId, thread);
-                this.asyncQuestions.history(threadId, thread);
-                if (threadId === this.threadId && revision === this.turnRevision) {
-                    this.currentTurn = inProgressTurnId(thread);
-                }
-            } catch (error) {
-                this.permissionFailure(threadId, error);
-            }
-        }
+        if (asyncQuestion) await this.verifyAsyncQuestion(threadId, id, false);
         this.assertPermissionConnection();
+    }
+
+    private async verifyAsyncQuestion(threadId: string, id: string, readOnly: boolean): Promise<void> {
+        const revision = this.turnRevision;
+        try {
+            const thread = await this.readThread(threadId, true);
+            if (thread.id !== threadId || (!readOnly && record(thread.status).type === 'notLoaded')) {
+                this.permissionThreadUnavailable(threadId);
+            }
+            if (threadId === this.threadId) await this.host.validateDesktopAnswer?.(thread);
+            await this.host.validateHistory?.(threadId, thread);
+            this.assertPermissionConnection();
+            const fresh = threadId !== this.threadId || revision === this.turnRevision;
+            this.asyncQuestions.history(threadId, thread, fresh);
+            if (!fresh || !this.asyncQuestions.current(id, thread)) {
+                throw new SessionControlError('permission_request_inactive', 'Question is no longer current.');
+            }
+            if (threadId === this.threadId) this.currentTurn = inProgressTurnId(thread);
+        } catch (error) {
+            this.permissionFailure(threadId, error);
+        }
     }
     private async submitQuestionAnswer(threadId: string, text: string, clientUserMessageId: string): Promise<void> {
         this.assertPermissionConnection();
@@ -426,9 +438,9 @@ export class SharedCodexRoot {
         this.controls.add(operation);
         try { await operation; } finally { this.controls.delete(operation); }
     }
-    private async projectHistory(projection: SharedCodexProjection, thread: unknown, replayChildLifecycle = true): Promise<void> {
+    private async projectHistory(projection: SharedCodexProjection, thread: unknown, replayChildLifecycle = true, revision = this.turnRevision): Promise<void> {
         const hashes = await this.host.validateHistory?.(projection.threadId, thread);
-        this.asyncQuestions.history(projection.threadId, thread);
+        this.asyncQuestions.history(projection.threadId, thread, projection.threadId !== this.threadId || revision === this.turnRevision);
         await projection.history(thread, replayChildLifecycle, hashes || undefined);
     }
     private async receiveRequest(request: { id: string | number; method: string; params: unknown }): Promise<void> {
@@ -496,7 +508,8 @@ export class SharedCodexRoot {
                     await this.host.validateDesktopAnswer?.(thread);
                     await this.host.validateHistory?.(threadId, thread);
                     this.assertPermissionConnection();
-                    this.asyncQuestions.history(threadId, thread);
+                    this.asyncQuestions.history(threadId, thread, revision === this.turnRevision);
+                    if (this.turnRevision !== revision) throw new SessionControlError('permission_request_inactive', 'Turn changed during verification.');
                     if (this.turnRevision === revision) this.currentTurn = inProgressTurnId(thread);
                     return thread;
                 },
@@ -505,7 +518,7 @@ export class SharedCodexRoot {
         }
         this.projection = new SharedCodexProjection(this.session, threadId, (id, content) => this.queue.committed(id, content),
             undefined, async () => record(await this.client.request('thread/read', { threadId, includeTurns: false })).thread,
-            (threadId, item) => this.asyncQuestions.observeItem(threadId, item), this.host.desktopReplayIds);
+            (threadId, item, turnId, replay) => this.asyncQuestions.observeItem(threadId, item, turnId, replay), this.host.desktopReplayIds);
         this.session.updateMetadata(metadata => ({ ...metadata, codexSessionId: threadId, capabilities: {
             ...metadata.capabilities, concurrentClients: true, terminal: !this.host.attached,
             // In-place rewind needs a native + hub commit barrier. Do not
@@ -627,11 +640,12 @@ export class SharedCodexRoot {
             && eventThread && await this.ownsThread(eventThread)) { this.invalidateHistory(); return; }
         if (eventThread && eventThread !== this.threadId) {
             if (!await this.ownsThread(eventThread)) return;
+            if (method === 'turn/started' || method === 'turn/completed') this.asyncQuestions.observeTurn(eventThread, p.turn);
             let projection = this.children.get(eventThread);
             if (!projection) {
                 projection = new SharedCodexProjection(this.session, eventThread, async () => {}, this.threadId,
                     async () => record(await this.client.request('thread/read', { threadId: eventThread, includeTurns: false })).thread,
-                    (threadId, item) => this.asyncQuestions.observeItem(threadId, item));
+                    (threadId, item, turnId, replay) => this.asyncQuestions.observeItem(threadId, item, turnId, replay));
                 this.children.set(eventThread, projection);
             }
             if (this.host.attached && ['turn/started', 'turn/completed'].includes(method)) {
@@ -641,6 +655,7 @@ export class SharedCodexRoot {
             }
             await projection.notification(method, params); return;
         }
+        if (method === 'turn/started' || method === 'turn/completed') this.asyncQuestions.observeTurn(this.threadId, p.turn);
         if (method === 'turn/completed') this.session.sendSessionEvent({ type: 'ready' });
         if (method === 'thread/name/updated' && (typeof p.threadName === 'string' || p.threadName === null)) {
             const name = p.threadName ?? undefined; this.session.updateMetadata(metadata => ({ ...metadata, name }));
@@ -733,7 +748,7 @@ export class SharedCodexRoot {
                     conversationHistory: { ...metadata.capabilities?.conversationHistory, forkLatestCompleted: canForkLatest } }
             }));
         }
-        await this.projectHistory(this.projection, thread); await this.queue.reconcile(); this.alive();
+        await this.projectHistory(this.projection, thread, true, revision); await this.queue.reconcile(); this.alive();
         await this.desktopAnswers?.sync();
         if (typeof thread.updatedAt === 'number') this.lastNativeUpdate = thread.updatedAt;
         // A second write may share the timestamp. Recheck once after the native second ends.
@@ -749,7 +764,7 @@ export class SharedCodexRoot {
                 if (id && id !== this.threadId) this.ancestry.set(id, string(thread.parentThreadId) ?? null);
                 if (id && id !== this.threadId && await this.ownsThread(id) && !this.children.has(id)) {
                     this.children.set(id, new SharedCodexProjection(this.session, id, async () => {}, this.threadId, undefined,
-                        (threadId, item) => this.asyncQuestions.observeItem(threadId, item), this.host.desktopReplayIds));
+                        (threadId, item, turnId, replay) => this.asyncQuestions.observeItem(threadId, item, turnId, replay), this.host.desktopReplayIds));
                 }
             }
             cursor = string(page.nextCursor);

@@ -1,6 +1,25 @@
 import { describe, expect, it } from 'bun:test'
 import type { Machine, Session } from '../sync/syncEngine'
 import { formatReadyNotification, formatSessionNotification } from './sessionView'
+import { handleCallback } from './callbacks'
+import { createCallbackData } from './renderer'
+
+it('never applies stale or ambiguous permission buttons to a different pending request', async () => {
+    const permission = { tool: 'Bash', arguments: {} }
+    const session = createSession({ agentState: { requests: { new: permission, repeated1: permission, repeated2: permission } } })
+    const sent: string[] = []
+    const engine = {
+        getSessionsByNamespace: () => [session],
+        approvePermission: async (_: string, id: string) => { sent.push(id) },
+        denyPermission: async (_: string, id: string) => { sent.push(id) }
+    }
+    for (const id of ['codex-as', 'repeated', '', 'new']) {
+        await handleCallback(createCallbackData('ap', session.id, id), {
+            syncEngine: engine as never, namespace: 'default', answerCallback: async () => {}, editMessage: async () => {}
+        })
+    }
+    expect(sent).toEqual(['new'])
+})
 
 function createSession(overrides: Partial<Session> = {}): Session {
     return {

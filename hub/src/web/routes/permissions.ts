@@ -1,4 +1,4 @@
-import { isPermissionModeAllowedForFlavor } from '@hapi/protocol'
+import { getPendingRequestMap, isExpiredCodexQuestion, isPermissionModeAllowedForFlavor } from '@hapi/protocol'
 import { SessionControlError } from '@hapi/protocol/rpcMethods'
 import { DesktopAnswerRequestSchema, PermissionModeSchema } from '@hapi/protocol/schemas'
 import { Hono, type Context } from 'hono'
@@ -48,11 +48,15 @@ function permissionFailure(c: Context<WebAppEnv>, error: unknown): Response {
 }
 
 function requirePendingRequest(c: Context<WebAppEnv>, engine: SyncEngine) {
-    const access = requireSessionFromParam(c, engine, { requireActive: true })
+    const access = requireSessionFromParam(c, engine)
     if (access instanceof Response) return access
     const requestId = c.req.param('requestId') ?? ''
-    const requests = access.session.agentState?.requests
-    if (!requests || !Object.hasOwn(requests, requestId)) {
+    const requests = getPendingRequestMap(access.session.agentState)
+    if (!Object.hasOwn(requests, requestId) && isExpiredCodexQuestion(access.session.agentState, requestId)) {
+        return permissionFailure(c, new PermissionRequestNotFoundError(requestId))
+    }
+    if (!access.session.active) return c.json({ error: 'Session is inactive', code: 'session_inactive' }, 409)
+    if (!Object.hasOwn(requests, requestId)) {
         const completed = access.session.agentState?.completedRequests
         if (completed && Object.hasOwn(completed, requestId)) {
             return permissionFailure(c, new PermissionRequestNotFoundError(requestId))

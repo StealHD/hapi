@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { SessionControlError } from '@hapi/protocol/rpcMethods';
 import { DesktopAnswerRequestSchema, type DesktopAnswerResult } from '@hapi/protocol/schemas';
 import { isIndeterminateError, type CodexAppServerClient } from '../codexAppServerClient';
-import { asyncQuestionReplies, asyncQuestionsForItem, questionAnswerText, type SharedCodexAsyncQuestions } from './asyncQuestions';
+import { asyncQuestionReplies, questionEvent, questionAnswerText, type SharedCodexAsyncQuestions } from './asyncQuestions';
 import { record } from './gateway';
 import { SubmissionSchema, type AnswerLedger, type SharedCodexQueue } from './queue';
 
@@ -69,11 +69,7 @@ export class DesktopAnswers {
             const list = await queue.list();
             const thread = await read();
             if (questions.isResolved(id)) return { ok: true, status: 'resolved' };
-            if (!this.isReady(id) || !Array.isArray(thread.turns) || !thread.turns.some(turn => {
-                const items = record(turn).items;
-                return Array.isArray(items) && items.some(item => asyncQuestionsForItem(threadId, item).some(q =>
-                    q.id === id && q.title === question.title && JSON.stringify(q.options) === JSON.stringify(question.options)));
-            })) throw inactive();
+            if (!this.isReady(id) || !questions.current(id, thread)) throw inactive();
 
             const previous = list.some(item => item.clientUserMessageId === clientId || item.input.some(part =>
                 typeof part.text === 'string' && asyncQuestionReplies(part.text).some(r => r.questionItemId === question.questionItemId)));
@@ -92,11 +88,22 @@ export class DesktopAnswers {
                     delete ledger[clientId]; await save();
                     return { ok: true, status: 'resolved' };
                 }
-                if (!queued) await direct(text, clientId);
-                else {
+                // fsync can span a concurrent native turn. Never reuse the earlier admission check.
+                const latest = await read();
+                if (!questions.current(id, latest)) {
+                    delete ledger[clientId]; await save();
+                    if (questions.isResolved(id)) return { ok: true, status: 'resolved' };
+                    throw inactive();
+                }
+                assertActive();
+                if (!queued) {
+                    await direct(text, clientId);
+                    questionEvent('sent', id);
+                } else {
                     const result = record(await client.request('thread/queue/add', {
                         threadId, input: [{ type: 'text', text }], clientUserMessageId: clientId
                     }));
+                    questionEvent('queue-ack', id);
                     const parsed = SubmissionSchema.safeParse(result.queuedSubmission);
                     if (parsed.success && parsed.data.clientUserMessageId === clientId) entry.nativeId = parsed.data.id;
                 }
@@ -126,7 +133,7 @@ export class DesktopAnswers {
     /** Called only after projecting validated native history. */
     async sync(): Promise<void> {
         const { queue, questions } = this.options;
-        if (!queue.hasAnswers && !this.pending().length) return;
+        if (!queue.hasAnswerLedger && !this.pending().length) return;
         await queue.withAnswers(async (ledger, save) => {
             for (const [clientId, entry] of Object.entries(ledger)) {
                 const id = clientId.slice(0, -':answer'.length);
@@ -145,6 +152,12 @@ export class DesktopAnswers {
         const clientId = id + ':answer';
         // Recheck the binding and the history before late retries, including on
         // restart. A concurrent desktop reply always wins over a queued copy.
+        // A different queued message can legitimately open the next turn
+        // first. Retire the controls, keep our delivery record until a receipt.
+        if (questions.isExpired(id)) {
+            if (!entry.retired) { entry.retired = true; await save(); }
+            return 'unconfirmed';
+        }
         const items = entry.queued ? await queue.list() : [];
         const matches = items.filter(item => item.clientUserMessageId === clientId);
         const item = matches.length === 1 ? matches[0] : undefined;
@@ -162,7 +175,7 @@ export class DesktopAnswers {
         }
         const now = Date.now();
         if (!entry.queued) return now - entry.started < 8_000 ? 'sending' : 'unconfirmed';
-        if (!exact || !item || !this.pending().some(p => p.question.id === id)) return 'unconfirmed';
+        if (!exact || !item || !questions.current(id)) return 'unconfirmed';
         if (now < entry.nextWake) return 'queued';
         if (entry.wakes >= wakeDelays.length || now - entry.started > 60_000) return items[0] === item ? 'unconfirmed' : 'queued';
         entry.nativeId = item.id;
@@ -170,6 +183,7 @@ export class DesktopAnswers {
         await save();
         assertActive();
         if (questions.isResolved(id)) return 'resolved';
+        if (!questions.current(id)) return 'unconfirmed';
         // The owner drains the queue in order. Never issue another add or take over the writer.
         if (ownsThread()) await client.request('thread/resume', { threadId: queue.threadId, excludeTurns: true });
         else if (wake) await wake.wake();

@@ -17,7 +17,7 @@ type Pending = { nativeId: string | number; threadId: string; turnId?: string; t
 type PermissionControl = {
     pendingAsyncThread(id: string): string | undefined;
     canDismiss?(id: string): boolean;
-    verify(threadId: string, allowAcquire: boolean, asyncQuestion: boolean): Promise<void>;
+    verify(threadId: string, allowAcquire: boolean, asyncQuestion: boolean, id: string, dismiss?: boolean): Promise<void>;
     reportError(threadId: string, error: unknown): never;
 };
 const RequestIdSchema = ReplySchema.pick({ id: true });
@@ -51,6 +51,7 @@ export class SharedCodexPermissions {
             const reply = ReplySchema.parse(raw);
             // Dismiss only the optional local card. Native callbacks still require control.
             if (!reply.approved && this.control?.canDismiss?.(reply.id)) {
+                await this.verifyControl(reply.id, false, true);
                 if (await this.answerAsyncQuestion?.(reply)) return;
                 throw new SessionControlError('permission_request_inactive', 'The question is no longer pending.');
             }
@@ -75,10 +76,10 @@ export class SharedCodexPermissions {
         return request;
     }
 
-    private async verifyControl(id: string, allowAcquire: boolean): Promise<string> {
+    private async verifyControl(id: string, allowAcquire: boolean, dismiss = false): Promise<string> {
         const asyncThread = this.control?.pendingAsyncThread(id);
         const threadId = asyncThread ?? this.requirePending(id).threadId;
-        await this.control?.verify(threadId, allowAcquire, asyncThread !== undefined);
+        await this.control?.verify(threadId, allowAcquire, asyncThread !== undefined, id, dismiss);
         // A desktop answer or reconnect can retire a request while we check its thread.
         if (!this.control?.pendingAsyncThread(id)) this.requirePending(id);
         return threadId;

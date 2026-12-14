@@ -70,7 +70,7 @@ export class SharedCodexProjection {
     constructor(private readonly session: ApiSessionClient, readonly threadId: string,
         private readonly committed: (id: string, content?: unknown) => Promise<void | Array<{ id: string; input: unknown }>>,
         private readonly parentThreadId?: string, private readonly readSummaryThread?: () => Promise<unknown>,
-        private readonly observeItem?: (threadId: string, item: unknown) => void,
+        private readonly observeItem?: (threadId: string, item: unknown, turnId?: string, fromHistory?: boolean) => void,
         private readonly replayIds?: ReadonlySet<string>) {
         this.compactionSummaries = new CodexCompactionSummaryLookup(threadId);
         if (!parentThreadId) for (const [id, turn] of Object.entries(session.getMetadata()?.conversationHistoryTurns ?? {})) this.turns.set(id, turn);
@@ -173,7 +173,8 @@ export class SharedCodexProjection {
         }
     }
 
-    private async project(method: string, params: unknown, modelAtReceipt?: string, fromHistory = false, receivedAt = Date.now()): Promise<void> {
+    private async project(method: string, params: unknown, modelAtReceipt?: string, fromHistory = false, receivedAt = Date.now(),
+        replay?: { changed: boolean; points: Record<string, true> }): Promise<void> {
         if (method.startsWith('codex/event/')) return;
         const p = record(params);
         const item = record(p.item);
@@ -187,11 +188,11 @@ export class SharedCodexProjection {
                 for (const question of asyncQuestions) {
                     send({ type: 'tool-call', name: 'request_user_input', callId: question.id, input: question.input }, question.id);
                 }
-                this.observeItem?.(this.threadId, item);
+                this.observeItem?.(this.threadId, item, turnId, fromHistory);
             }
             return;
         }
-        if (method === 'item/completed') this.observeItem?.(this.threadId, item);
+        if (method === 'item/completed' || (!fromHistory && method === 'item/started' && item.type === 'userMessage')) this.observeItem?.(this.threadId, item, turnId, fromHistory);
         // Settings may already describe the next turn by the time queued
         // notifications are projected. Never attribute usage to that model.
         if (turnId && method === 'turn/started' && modelAtReceipt && !this.turnModels.has(turnId)) {
@@ -201,7 +202,7 @@ export class SharedCodexProjection {
             this.turnModels.set(turnId, string(p.toModel)!);
         }
         const itemId = string(item.id) ?? string(p.itemId);
-        if (!this.parentThreadId && (method === 'item/started' || method === 'item/completed') && item.type === 'userMessage') {
+        if (!this.parentThreadId && (method === 'item/completed' || (!fromHistory && method === 'item/started')) && item.type === 'userMessage') {
             const id = string(item.clientId ?? item.clientUserMessageId) ?? (itemId ? `codex:${this.threadId}:user:${itemId}` : undefined);
             if (id) {
                 const aliases = await this.committed(id, item.content);
@@ -214,6 +215,11 @@ export class SharedCodexProjection {
                     const replies = asyncQuestionReplies(text);
                     const displayText = replies.length ? replies.map(reply => [reply.question, reply.answer].filter(Boolean).join('\n')).join('\n\n') : text;
                     if (displayText && !known) this.session.sendUserMessage(displayText, undefined, member.id);
+                    if (replay) {
+                        replay.changed = true;
+                        if (turnId && (!firstInTurn || firstInTurn === member.id)) replay.points[member.id] = true;
+                        continue;
+                    }
                     this.session.updateMetadata(metadata => ({ ...metadata, conversationHistoryTurns: Object.fromEntries(this.turns),
                         ...(turnId && (!firstInTurn || firstInTurn === member.id) ? {
                             conversationHistoryPoints: { ...metadata.conversationHistoryPoints, [member.id]: true }
@@ -390,6 +396,7 @@ export class SharedCodexProjection {
         // Until bind captures the legacy turns, any replay (e.g. a hub reconnect) would re-insert them (#2086).
         if (legacy && !legacy[this.parentThreadId ?? this.threadId]) return;
         const stored = legacy?.[this.threadId];
+        const replay = { changed: false, points: {} as Record<string, true> };
         for (const [index, value] of turns.entries()) {
             const turn = record(value);
             if (!Array.isArray(turn.items)) continue;
@@ -420,10 +427,17 @@ export class SharedCodexProjection {
                         }
                         this.pendingTitles.delete(titleKey);
                     }
-                    await this.project('item/completed', params, undefined, true);
+                    await this.project('item/completed', params, undefined, true, undefined, replay);
                 }
             }
             if (id && fingerprint) this.projected.set(id, fingerprint);
+        }
+        if (replay.changed) {
+            this.session.updateMetadata(metadata => ({
+                ...metadata,
+                conversationHistoryTurns: Object.fromEntries(this.turns),
+                conversationHistoryPoints: { ...metadata.conversationHistoryPoints, ...replay.points }
+            }));
         }
         // Trace replay creates an agent card even when its engine is unloaded.
         // Restore the latest active/terminal state without overriding newer live events.

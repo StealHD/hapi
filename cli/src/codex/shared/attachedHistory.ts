@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { z } from 'zod';
 import { record, string } from './gateway';
+import { logger } from '@/ui/logger';
 
 const SnapshotSchema = z.array(z.strictObject({
     id: z.string().min(1),
@@ -70,6 +71,7 @@ function compareHistory(thread: unknown, previous: Snapshot, desktopReader: bool
     if (!Array.isArray(turns)) throw new Error('Cannot verify attached native history');
     if (turns.length < previous.length) throw new AttachedHistoryChangedError();
     let lateAppend = false;
+    let additions = 0;
     const current: Snapshot = turns.map((value, index) => {
         const turn = record(value);
         const id = string(turn.id);
@@ -95,6 +97,7 @@ function compareHistory(thread: unknown, previous: Snapshot, desktopReader: bool
                     throw new AttachedHistoryChangedError();
                 }
                 lateAppend = true;
+                additions++;
             } else if (before.itemCount !== undefined && before.itemCount !== items.length) {
                 throw new AttachedHistoryChangedError();
             }
@@ -111,14 +114,15 @@ function compareHistory(thread: unknown, previous: Snapshot, desktopReader: bool
         return { id, hash: hashItems(items), ...(desktopReader ? { itemCount: items.length } : {}) };
     });
     if (new Set(current.map(turn => turn.id)).size !== current.length) throw new Error('Ambiguous native turn IDs');
-    return { current, lateAppend };
+    return { current, lateAppend, additions };
 }
 
 /** Read-only recovery proof. Never establish a new baseline for a frozen view. */
 export async function verifyDesktopHistory(file: string, thread: unknown): Promise<{ lateAppend: boolean }> {
     const previous = await readSnapshot(file);
     if (!previous?.length || previous.some(row => row.hash === null)) throw new Error('Cannot verify desktop history checkpoint');
-    const { lateAppend } = compareHistory(thread, previous, true);
+    const { lateAppend, additions } = compareHistory(thread, previous, true);
+    logger.debug('[Codex history] proof', { sealedTurns: previous.length, lateTurns: additions });
     return { lateAppend };
 }
 
@@ -128,7 +132,8 @@ export function validateAttachedHistory(file: string, thread: unknown, options?:
 export async function validateAttachedHistory(file: string, thread: unknown, options?: { desktopReader: boolean }):
     Promise<void | readonly (string | null)[]> {
     const previous = await readSnapshot(file);
-    const { current } = compareHistory(thread, previous ?? [], !!options?.desktopReader);
+    const { current, additions } = compareHistory(thread, previous ?? [], !!options?.desktopReader);
+    if (additions || previous?.length !== current.length) logger.debug('[Codex history] verified', { turns: current.length, lateTurns: additions });
     // Populate missing legacy counts with the next real change, without rewriting on each poll.
     if (!previous || current.length !== previous.length || current.some((row, i) =>
         row.hash !== previous[i].hash || row.prefixLength !== previous[i].prefixLength)) {

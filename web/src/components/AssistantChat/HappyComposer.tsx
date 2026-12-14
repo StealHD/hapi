@@ -298,6 +298,7 @@ export function HappyComposer(props: {
     effort?: string | null
     active?: boolean
     allowSendWhenInactive?: boolean
+    hideConnectionStatus?: boolean
     thinking?: boolean
     agentState?: AgentState | null
     onPendingRequestClick?: (requestId: string) => void
@@ -2220,6 +2221,7 @@ export function HappyComposer(props: {
                         />
                     ) : null}
                     <StatusBar
+                        hideConnectionStatus={props.hideConnectionStatus}
                         active={active}
                         machineId={machineId}
                         thinking={thinking}

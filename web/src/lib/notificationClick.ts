@@ -10,9 +10,16 @@ export type NotificationClickAck = {
     type: typeof NOTIFICATION_CLICK_ACK_TYPE
 }
 
-export function resolveNotificationTarget(rawUrl: string | undefined, appScope: string): string {
+export function resolveNotificationTarget(rawUrl: string | undefined, appScope: string, requestId?: string): string {
     const route = (rawUrl ?? '/').replace(/^\/+/, '')
-    return new URL(route, appScope).toString()
+    const target = new URL(route, appScope)
+    // Older push payloads sent a bare session URL and the id separately.
+    if (typeof requestId === 'string' && requestId.startsWith('codex-async-question:')
+        && target.origin === new URL(appScope).origin && /\/sessions\/[^/]+\/?$/.test(target.pathname)
+        && !target.searchParams.has('pendingRequestId')) {
+        target.searchParams.set('pendingRequestId', requestId)
+    }
+    return target.toString()
 }
 
 export function getNotificationClickHref(message: unknown, origin: string): string | null {

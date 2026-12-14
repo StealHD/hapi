@@ -33,6 +33,32 @@ describe('getOrCreateSession: active_at', () => {
     })
 })
 
+describe('Codex question expiration', () => {
+    it('atomically removes stale input and preserves its expiration across late replay until a native receipt', () => {
+        const store = makeStore()
+        try {
+            const id = 'codex-async-question:old'
+            const old = { tool: 'request_user_input', toolCallId: id, arguments: { isBlocking: false } }
+            const approval = { tool: 'Bash', arguments: {} }
+            const expired = { ...old, status: 'canceled', reason: 'expired' }
+            const requests = { [id]: old, approval }
+            const created = store.sessions.getOrCreateSession('questions', { flavor: 'codex' }, { requests }, 'default')
+            const update = (expectedVersion: number, value: unknown) =>
+                store.sessions.updateSessionAgentState(created.id, value, expectedVersion, 'default')
+            const initial = created.agentStateVersion
+            const expected = { requests: { approval }, completedRequests: { [id]: expired } }
+            expect(update(initial, { requests, completedRequests: { [id]: expired } })).toMatchObject({ result: 'success', value: expected })
+            expect(update(initial, { requests })).toMatchObject({ result: 'version-mismatch', value: expected })
+            expect(update(initial + 1, { requests, completedRequests: {} })).toMatchObject({ result: 'success', value: expected })
+            expect(store.sessions.getSession(created.id)?.agentState).toEqual(expected)
+            const resolved = { ...old, status: 'resolved', answers: { q: { answers: ['A'] } } }
+            const confirmed = { requests: { approval }, completedRequests: { [id]: resolved } }
+            expect(update(initial + 2, confirmed)).toMatchObject({ result: 'success', value: confirmed })
+            expect(store.sessions.getSession(created.id)?.agentState).toEqual(confirmed)
+        } finally { store.close() }
+    })
+})
+
 describe('session pinning', () => {
     it('persists project and global pin modes without changing session recency', () => {
         const store = makeStore()

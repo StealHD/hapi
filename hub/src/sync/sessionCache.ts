@@ -1,4 +1,4 @@
-import { mergeClaudeSessionIdHistory, mergeReadState } from '@hapi/protocol'
+import { getPendingRequestMap, mergeClaudeSessionIdHistory, mergeReadState } from '@hapi/protocol'
 import { SESSION_LIFECYCLE_IDLE, SESSION_LIFECYCLE_RUNNING } from '@hapi/protocol'
 import { AgentStateSchema, ExternalRefsSchema, MetadataSchema, SessionPatchSchema, TeamStateSchema } from '@hapi/protocol/schemas'
 import type { BackgroundTask, CodexCollaborationMode, CopilotAgentMode, ExternalRef, PermissionMode, Session, SessionPatch } from '@hapi/protocol/types'
@@ -451,7 +451,9 @@ export class SessionCache {
 
         const agentState = (() => {
             const parsed = AgentStateSchema.safeParse(stored.agentState)
-            return parsed.success ? parsed.data : null
+            if (!parsed.success) return null
+            if (parsed.data.requests) parsed.data.requests = getPendingRequestMap(parsed.data)
+            return parsed.data
         })()
 
         const todos = (() => {
@@ -648,8 +650,9 @@ export class SessionCache {
             session.metadata = patch.metadata.value
             session.metadataVersion = patch.metadata.version
         }
-        if (patch.agentState !== undefined) {
+        if (patch.agentState !== undefined && patch.agentState.version >= session.agentStateVersion) {
             session.agentState = patch.agentState.value
+            if (session.agentState?.requests) session.agentState.requests = getPendingRequestMap(session.agentState)
             session.agentStateVersion = patch.agentState.version
         }
         if (patch.thinking === false) this.forgetInterruptedTurn(session.id)

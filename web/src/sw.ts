@@ -27,6 +27,7 @@ type PushPayload = {
     data?: {
         type?: string
         sessionId?: string
+        requestId?: string
         url?: string
     }
 }
@@ -111,8 +112,8 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
     event.notification.close()
-    const data = event.notification.data as { url?: string } | undefined
-    const url = resolveNotificationTarget(data?.url, self.registration.scope)
+    const data = event.notification.data as PushPayload['data']
+    const url = resolveNotificationTarget(data?.url, self.registration.scope, data?.requestId)
     event.waitUntil(focusOrOpenNotificationClient(self.clients, url, self.registration.scope))
 })
 

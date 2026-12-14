@@ -4,9 +4,10 @@ import { realpath, stat } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import { indexCodexProjects, isCodexWorktreePath } from '@hapi/protocol'
-import { CodexDesktopRequestSchema, type CodexDesktopPage, type CodexDesktopRequest, type DesktopHistoryProof } from '@hapi/protocol/schemas'
+import { CodexDesktopRequestSchema, type CodexDesktopPage, type CodexDesktopRequest, type DesktopHistoryProof, type DesktopStartupRetry } from '@hapi/protocol/schemas'
 import { bootstrapExistingSession } from '@/agent/sessionFactory'
 import { ApiClient } from '@/api/api'
+import type { ApiSessionClient, SessionFlushStage } from '@/api/apiSession'
 import { readSettings } from '@/persistence'
 import { spawnHappyCLI } from '@/utils/spawnHappyCLI'
 import { initializeToken } from '@/ui/tokenInit'
@@ -24,7 +25,7 @@ import { SharedCodexRoot } from './root'
 import { createDesktopWake } from './desktopWake'
 import { SessionControlError } from '@hapi/protocol/rpcMethods'
 import { checkpointPath, readNativeHistory, verifyDesktopTree, type Snapshot } from './desktopHistory'
-import { awaitDesktopActivation, DesktopWorkerGate } from './desktopWorkerGate'
+import { awaitDesktopActivation, desktopTrace, DesktopWorkerGate, READY, RETRY, RETRY_EXIT } from './desktopWorkerGate'
 
 type DesktopOpen = Exclude<CodexDesktopRequest, { action: 'index' }>
 const historyDirectory = () => join(runtimeDirectory(), 'desktop-history')
@@ -120,7 +121,7 @@ async function readIndex(cursor: string | undefined, allowed: (cwd: string) => P
 
 const workers = new DesktopWorkerGate()
 
-export async function desktopRequest(raw: unknown, allowed: (cwd: string) => Promise<boolean>): Promise<CodexDesktopPage | boolean | DesktopHistoryProof> {
+export async function desktopRequest(raw: unknown, allowed: (cwd: string) => Promise<boolean>): Promise<CodexDesktopPage | boolean | DesktopHistoryProof | DesktopStartupRetry> {
     if (!desktopEnabled()) throw new Error('Desktop cooperation is disabled')
     const request = CodexDesktopRequestSchema.parse(raw)
     if (request.action === 'index') return readIndex(request.cursor, allowed)
@@ -129,7 +130,7 @@ export async function desktopRequest(raw: unknown, allowed: (cwd: string) => Pro
         const cwd = await checkBinding(request)
         if (!await allowed(cwd)) throw new Error('Outside workspace roots')
         return cwd
-    }, cwd => spawnHappyCLI(['__desktop-worker', JSON.stringify(request)], {
+    }, (cwd, deadline) => spawnHappyCLI(['__desktop-worker', JSON.stringify(request), String(deadline)], {
         cwd, stdio: [request.action === 'verify-history' ? 'pipe' : 'ignore', 'pipe', 'ignore'],
         env: { HAPI_CODEX_APP_SERVER_BIN: desktopBinary }
     }))
@@ -179,10 +180,80 @@ async function loadedEndpoint(threadId: string): Promise<string | undefined> {
     } finally { await client.disconnect() }
 }
 
-export async function runDesktopWorker(raw: string): Promise<void> {
-    const request = CodexDesktopRequestSchema.parse(JSON.parse(raw))
-    if (request.action === 'index' || !desktopEnabled()) throw new Error('Invalid desktop worker request')
+// Never log arbitrary error messages, stacks, RPC data, workspace paths or credentials.
+function failureReason(error: unknown): string {
+    if (error instanceof AttachedHistoryChangedError) return 'history-changed'
+    if (error instanceof SessionControlError) return error.code
+    if (error instanceof z.ZodError) return 'invalid-data'
+    if (error instanceof Error && [
+        'Desktop binding mismatch', 'Native identity or project changed', 'Workspace changed',
+        'Cannot resume an automated Codex thread', 'Desktop verification was not committed',
+        'No provable late desktop activity', 'Cannot verify desktop history checkpoint',
+        'Cannot confirm desktop worker readiness', 'Desktop startup expired', 'Desktop worker stopping'
+    ].includes(error.message)) return error.message
+    const status = record(record(error).response).status
+    if (status === 401 || status === 403) return 'unauthorized'
+    if (status === 429) return 'rate-limited'
+    if (typeof status === 'number' && status >= 500 && status < 600) return 'server-error'
+    const code = record(error).code
+    if (typeof code === 'string' && ['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'ENOENT', 'EACCES'].includes(code)) return code
+    return 'unexpected-error'
+}
+
+// Only repeat the drain/ack, never prepare, bind, activate or deliver input again.
+// False is reserved for two bounded timeouts on a still-connected session.
+async function confirmDesktopReadiness(session: Pick<ApiSessionClient, 'flush' | 'isConnected'>,
+    deadline: number, stopping: () => boolean): Promise<boolean> {
+    for (const limit of [5_000, 15_000]) {
+        const start = Date.now()
+        const timeoutMs = Math.min(limit, deadline - start)
+        if (timeoutMs <= 0) throw new Error('Desktop startup expired')
+        if (stopping()) throw new Error('Desktop worker stopping')
+        let stage: SessionFlushStage | undefined
+        const ready = await session.flush({ timeoutMs, onFailure: value => { stage = value } })
+        const elapsedMs = Date.now() - start
+        const connected = session.isConnected()
+        logger.debug('[Codex desktop] readiness flush', { timeoutMs, elapsedMs, ready, connected, stage })
+        if (stopping()) throw new Error('Desktop worker stopping')
+        if (Date.now() >= deadline) throw new Error('Desktop startup expired')
+        if (!connected) throw new Error('Cannot confirm desktop worker readiness')
+        if (ready) return true
+        if (elapsedMs < timeoutMs || !stage || !['metadata', 'agent-state', 'ping'].includes(stage)) {
+            throw new Error('Cannot confirm desktop worker readiness')
+        }
+    }
+    return false
+}
+
+export async function runDesktopWorker(raw: string, deadline: number, started: number): Promise<number> {
+    let stage = 'load'
+    let since = started
+    const enter = (next: string) => {
+        const now = Date.now()
+        logger.debug('[Codex desktop] worker stage', { stage, elapsedMs: now - since, next })
+        stage = next
+        since = now
+    }
+    try {
+        enter('request')
+        const request = CodexDesktopRequestSchema.parse(JSON.parse(raw))
+        if (request.action === 'index' || !desktopEnabled()) throw new Error('Invalid desktop worker request')
+        logger.debug('[Codex desktop] worker request', { trace: desktopTrace(request.sessionId), action: request.action })
+        return await startWorker(request, deadline, enter)
+    } catch (error) {
+        logger.warn('[Codex desktop] worker stopped', { stage, reason: failureReason(error), elapsedMs: Date.now() - since })
+        return 1
+    }
+}
+
+async function startWorker(request: DesktopOpen, deadline: number, enter: (stage: string) => void): Promise<number> {
+    const checkDeadline = () => {
+        if (!Number.isSafeInteger(deadline) || Date.now() >= deadline) throw new Error('Desktop startup expired')
+    }
+    checkDeadline()
+    enter('auth')
     await initializeToken()
+    enter('binding')
     const { sessionId, threadId } = request
     const cwd = await checkBinding(request)
     const launchDirectory = await realpath(process.env.HAPI_INVOKED_CWD ?? process.cwd())
@@ -190,15 +261,23 @@ export async function runDesktopWorker(raw: string): Promise<void> {
         || !(await stat(cwd)).isDirectory()) throw new Error('Workspace changed')
     let verified: Map<string, Snapshot> | undefined
     if (request.action === 'verify-history') {
+        enter('verify-history')
         verified = await prepareRecovery(request, cwd)
-        await awaitDesktopActivation(request.attemptId)
+        checkDeadline()
+        enter('wait-for-commit')
+        deadline = await awaitDesktopActivation(request.attemptId)
+        enter('confirm-binding')
         const confirmed = await checkBinding({ action: 'open', threadId, sessionId, home: request.home, attemptId: request.attemptId },
             request.metadataVersion + 1)
         if (confirmed !== cwd || await realpath(confirmed) !== launchDirectory) throw new Error('Workspace changed')
     }
+    checkDeadline()
+    enter('endpoint-and-replay')
     const [endpoint, replayIds] = await Promise.all([
         loadedEndpoint(threadId), ApiClient.create().then(api => api.desktopReplayIds(sessionId))
     ])
+    checkDeadline()
+    enter('bootstrap')
     const bootstrap = await bootstrapExistingSession({ sessionId, flavor: 'codex', startedBy: 'runner',
         workingDirectory: cwd, reportStarted: false, exportSessionEnv: false })
     let stopping = false
@@ -237,18 +316,31 @@ export async function runDesktopWorker(raw: string): Promise<void> {
     })
     process.once('SIGINT', stop)
     process.once('SIGTERM', stop)
+    let ready = false
     try {
+        checkDeadline()
+        enter('prepare')
         await root.prepare()
+        enter('native-identity')
         const thread = record(await root.client.request('thread/read', { threadId, includeTurns: false })).thread
         await checkNative(thread, threadId, cwd)
+        checkDeadline()
+        enter('bind')
         await root.bind(threadId, { thread }, !!endpoint, verified)
         verified?.clear()
+        checkDeadline()
+        if (stopping) throw new Error('Desktop worker stopping')
+        enter('activate')
         await root.activate()
-        if (!await root.session.flush()) throw new Error('Cannot confirm desktop worker readiness')
-        process.stdout.write('HAPI_DESKTOP_READY\n')
+        enter('flush')
+        ready = await confirmDesktopReadiness(root.session, deadline, () => stopping)
+        if (ready) {
+            process.stdout.write(READY + '\n')
+            enter('watch')
+        }
         let poll = 0
         let failedIdleCheck = false
-        while (!stopping) {
+        while (ready && !stopping) {
             await delay(750)
             if (stopping) break
             if (root.desktopMode === 'queue' || root.desktopMode === 'view') {
@@ -264,7 +356,7 @@ export async function runDesktopWorker(raw: string): Promise<void> {
                     failedIdleCheck = false
                 } catch (error) {
                     // An unavailable status or queue is not evidence that a child has finished.
-                    if (!failedIdleCheck) logger.warn('[Codex desktop] cannot confirm idle state', error)
+                    if (!failedIdleCheck) logger.warn('[Codex desktop] cannot confirm idle state', { reason: failureReason(error) })
                     failedIdleCheck = true
                     if (!root.client.isInitialized()) break
                     await delay(3000)
@@ -272,8 +364,24 @@ export async function runDesktopWorker(raw: string): Promise<void> {
             }
         }
     } finally {
-        await root.close(false)
-        process.off('SIGINT', stop)
-        process.off('SIGTERM', stop)
+        const closing = Date.now()
+        try { await root.close(false) }
+        catch (error) {
+            enter('cleanup')
+            throw error
+        } finally {
+            process.off('SIGINT', stop)
+            process.off('SIGTERM', stop)
+            logger.debug('[Codex desktop] cleanup', { elapsedMs: Date.now() - closing })
+        }
     }
+    if (ready) return 0
+    // Only an activated recovery worker can certify this specific failure.
+    // Shutdown must itself have confirmed the Hub connection before closing.
+    if (request.action === 'verify-history' && !stopping && root.session.closedWithoutInputAfterFlush && Date.now() < deadline) {
+        logger.warn('[Codex desktop] worker stopped', { stage: 'flush', reason: 'transient-timeout', retry: true })
+        process.stdout.write(RETRY + '\n')
+        return RETRY_EXIT
+    }
+    throw new Error('Cannot confirm desktop worker readiness')
 }

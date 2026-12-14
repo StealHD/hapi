@@ -32,9 +32,12 @@ export function ToastContainer() {
                     onClick={() => {
                         removeToast(toast.id)
                         if (toast.sessionId) {
+                            const query = new URLSearchParams(toast.url?.split('?')[1])
+                            const pendingRequestId = query.get('pendingRequestId')
                             void navigate({
                                 to: '/sessions/$sessionId',
                                 params: { sessionId: toast.sessionId },
+                                ...(pendingRequestId ? { search: { pendingRequestId } } : {}),
                                 ...PRESERVE_SESSION_SIDEBAR_SCROLL,
                             })
                             return

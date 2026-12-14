@@ -214,6 +214,11 @@ const desktopHistoryBinding = {
 }
 export const DesktopHistoryProofSchema = z.object({ verified: z.literal(true), ...desktopHistoryBinding }).strict()
 export type DesktopHistoryProof = z.infer<typeof DesktopHistoryProofSchema>
+export const DesktopStartupRetrySchema = z.object({
+    ok: z.literal(false), code: z.literal('desktop_startup_transient'),
+    retryable: z.literal(true), exited: z.literal(true), attemptId: z.string().uuid()
+}).strict()
+export type DesktopStartupRetry = z.infer<typeof DesktopStartupRetrySchema>
 export const CodexDesktopRequestSchema = z.discriminatedUnion('action', [
     z.object({ action: z.literal('index'), cursor: z.string().optional() }),
     z.object({ action: z.literal('verify-history'), ...desktopHistoryBinding }).strict(),

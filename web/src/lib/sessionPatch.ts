@@ -1,5 +1,21 @@
 import { mergeReadState } from '@hapi/protocol'
-import type { Session, SessionPatch } from '@/types/api'
+import type { Session, SessionPatch, SessionSummary } from '@/types/api'
+
+// REST snapshots and full SSE records can arrive after a newer terminal
+// request patch. Retain the same version gate used by incremental updates.
+export function preserveNewerAgentState(previous: Session | undefined, incoming: Session): Partial<Session> {
+    return previous && previous.agentStateVersion > incoming.agentStateVersion
+        ? { agentState: previous.agentState, agentStateVersion: previous.agentStateVersion } : {}
+}
+
+export function preserveNewerPendingRequests(previous: SessionSummary | undefined, version: number): Partial<SessionSummary> {
+    return previous && previous.agentStateVersion > version ? {
+        agentStateVersion: previous.agentStateVersion,
+        pendingRequests: previous.pendingRequests,
+        pendingRequestsCount: previous.pendingRequestsCount,
+        pendingRequestKinds: previous.pendingRequestKinds,
+    } : {}
+}
 
 // Pure session-patch application logic, extracted from useSSE.ts so the rules
 // are importable without React (unit tests, fixture generation, native-client

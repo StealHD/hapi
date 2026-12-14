@@ -50,7 +50,7 @@ export class PushNotificationChannel implements NotificationChannel {
             data: {
                 type: inputNotification?.type ?? 'permission-request',
                 sessionId: session.id,
-                url: this.buildSessionPath(session.id),
+                url: inputNotification?.url ?? this.buildSessionPath(session.id),
                 requestId
             }
         }

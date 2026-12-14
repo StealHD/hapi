@@ -2,6 +2,7 @@
  * TraceSection — shows child tool calls inside a Task/Agent tool dialog.
  * Placed between Input and Result sections.
  */
+import { CodexQuestionHistory, isHistoricalCodexQuestion } from './CodexQuestionHistory'
 import { ControlButton } from '@/components/ui/glass-controls'
 import { useState } from 'react'
 import { isObject, safeStringify } from '@hapi/protocol'
@@ -301,6 +302,7 @@ function TraceChildRow({ child, metadata, expanded, onToggle, mode }: TraceChild
         return null
     }
 
+    if (isHistoricalCodexQuestion(child.tool)) return <CodexQuestionHistory tool={child.tool} />
     const label = formatTaskChildLabel(child, metadata, t)
     const FullInputView = getToolFullViewComponent(child.tool.name)
     const ResultView = getToolResultViewComponent(child.tool.name, child)

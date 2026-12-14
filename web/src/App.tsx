@@ -506,8 +506,11 @@ function AppInner({ children }: { children: ReactNode }) {
 
     // List rows read the Hub clock from this context. A route change alone
     // should not invalidate every row in the retained phone list.
+    // A short outage may recover before the debounced global banner ever
+    // appears. Desktop recovery listens to the actual stream transition.
+    const streamDropped = !streamConnected && !isFirstConnectRef.current
     const appContext = useMemo(() => api && token ? {
-        api, token, baseUrl, trustedDevice: authSource?.type === 'device', titleSuggestionAvailable: isOwner && titleSuggestionAvailable,
+        api, token, baseUrl, sseDisconnected: streamDropped, trustedDevice: authSource?.type === 'device', titleSuggestionAvailable: isOwner && titleSuggestionAvailable,
         signOut: authSource?.type === 'telegram' ? undefined : async () => {
             // Snapshot the JWT before local sign-out. keepalive lets the
             // revocation finish while the app reloads, even on a slow link.
@@ -518,7 +521,7 @@ function AppInner({ children }: { children: ReactNode }) {
             if (isOwner) await detachOwnerPush()
             resetAccountDocument()
         }
-    } : null, [api, token, baseUrl, isOwner, titleSuggestionAvailable, authSource?.type, cancelRecovery, clearAuth, clearSignInUrl])
+    } : null, [api, token, baseUrl, streamDropped, isOwner, titleSuggestionAvailable, authSource?.type, cancelRecovery, clearAuth, clearSignInUrl])
 
     // Loading auth source
     if (isAuthSourceLoading) {

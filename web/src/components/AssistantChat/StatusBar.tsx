@@ -184,6 +184,7 @@ function InputTranslationChip(props: StatusBarInputTranslation) {
 }
 
 export function StatusBar(props: {
+    hideConnectionStatus?: boolean
     inputTranslation?: StatusBarInputTranslation
     active: boolean
     /** Session machine for the plan-quota readout. */
@@ -262,7 +263,7 @@ export function StatusBar(props: {
     return (
         <div className="chat-composer-status flex min-w-0 flex-wrap items-baseline has-[.composer-collaboration]:items-center justify-between gap-x-2 gap-y-1 px-2 pb-1">
             <div className="flex min-w-0 max-w-full flex-wrap items-baseline gap-2">
-                {connectionStatus.hasPendingRequests && props.onPendingRequestClick ? (
+                {props.hideConnectionStatus ? null : connectionStatus.hasPendingRequests && props.onPendingRequestClick ? (
                     pendingRequests.length === 1 ? (
                         <ControlButton
                             type="button"

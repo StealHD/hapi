@@ -1322,7 +1322,7 @@ describe('AppServerEventConverter', () => {
         })).toEqual([{ type: 'viewed_image', call_id: 'call-view-2', path: '/tmp/a b.png' }]);
     });
 
-    it('truncates large unhandled notification payloads before logging', () => {
+    it('logs only the notification method, never unknown payloads or known transcript events', () => {
         const converter = new AppServerEventConverter();
         const debug = vi.spyOn(logger, 'debug').mockImplementation(() => undefined);
         const largeResult = 'a'.repeat(4096);
@@ -1338,11 +1338,13 @@ describe('AppServerEventConverter', () => {
 
         expect(events).toEqual([]);
         expect(debug).toHaveBeenCalledTimes(1);
-        const logged = debug.mock.calls[0]?.[1] as { params?: { item?: { result?: string; savedPath?: string } } };
-        expect(logged.params?.item?.result).not.toBe(largeResult);
-        expect(logged.params?.item?.result).toContain('[truncated 3584 chars for logs]');
-        expect(logged.params?.item?.savedPath).toBe('/tmp/image.png');
-
+        expect(debug.mock.calls[0]?.[1]).toEqual({ method: 'item/completed' });
+        for (const type of ['subAgentActivity', 'userMessage']) {
+            for (const method of ['item/started', 'item/completed']) {
+                converter.handleNotification(method, { item: { id: 'only', type, text: 'private' } });
+            }
+        }
+        expect(debug).toHaveBeenCalledOnce();
         debug.mockRestore();
     });
 

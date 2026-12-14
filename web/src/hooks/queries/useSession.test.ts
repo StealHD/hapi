@@ -129,3 +129,30 @@ it('verifies a connected idle snapshot after a delayed queued-turn patch, even o
     expect(read).toHaveBeenCalledTimes(2)
     expect(result.session).toMatchObject({ active: true, thinking: false, activeTurnStartedAt: null })
 })
+
+it('preserves an expired native request over an older detail read', async () => {
+    const client = new QueryClient()
+    const key = queryKeys.session('question-race')
+    const id = 'codex-async-question:old'
+    const request = { tool: 'request_user_input', arguments: { isBlocking: false } }
+    const old: Session = {
+        id: 'question-race', namespace: 'fixture', createdAt: 1, updatedAt: 1, seq: 1, active: false,
+        activeAt: 10, thinking: false, thinkingAt: 0, metadata: null, metadataVersion: 1,
+        agentStateVersion: 1, agentState: { requests: { [id]: request } },
+        model: null, modelReasoningEffort: null, effort: null, serviceTier: null,
+    }
+    client.setQueryData(key, { session: old })
+    let resolve!: (value: { session: Session }) => void
+    const api = { getSession: () => new Promise(done => { resolve = done }) } as unknown as ApiClient
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children)
+    const view = renderHook(() => useSession(api, old.id), { wrapper })
+    const agentState = { requests: {}, completedRequests: { [id]: { ...request, status: 'canceled', reason: 'expired' } } }
+    await act(async () => {
+        client.setQueryData(key, { session: { ...old, agentState, agentStateVersion: 2 } })
+        resolve({ session: old })
+    })
+    await waitFor(() => expect(view.result.current.isFetching).toBe(false))
+    expect(view.result.current.session?.agentState).toEqual(agentState)
+    view.unmount()
+    client.clear()
+})

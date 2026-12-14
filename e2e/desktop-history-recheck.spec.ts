@@ -1,3 +1,4 @@
+import { mockSessionEvents } from './mockSessionEvents'
 import { expect, test, type Page, type Route } from '@playwright/test'
 
 test.use({ serviceWorkers: 'block' })
@@ -28,21 +29,10 @@ async function mockDesktop(page: Page, diverged = true) {
     const writes: string[] = []
     let complete!: (success: boolean) => void
     const result = new Promise<boolean>(resolve => { complete = resolve })
+    const publish = await mockSessionEvents(page)
     await page.clock.install()
     await page.addInitScript(standalone => {
         Reflect.deleteProperty(Navigator.prototype, 'serviceWorker')
-        // Control the order of SSE updates and the open response without
-        // opening a connection to a running Hub.
-        Object.defineProperty(window, 'EventSource', { value: class {
-            static OPEN = 1
-            readyState = 1
-            onmessage?: (event: MessageEvent) => void
-            private forward = (event: Event) => this.onmessage?.(new MessageEvent('message', {
-                data: JSON.stringify((event as CustomEvent).detail),
-            }))
-            constructor() { window.addEventListener('fixture-sync', this.forward) }
-            close() { window.removeEventListener('fixture-sync', this.forward) }
-        } })
         localStorage.setItem('hapi_access_token::' + location.origin, 'fixture')
         localStorage.setItem('hapi-lang', 'zh-CN')
         if (standalone) Object.defineProperty(navigator, 'standalone', { value: true })
@@ -66,8 +56,8 @@ async function mockDesktop(page: Page, diverged = true) {
                 if (!await result) return route.fulfill({ status: 503, json: { code: 'rpc_target_missing', error: 'offline' } })
                 session.metadata.conversationHistoryDiverged = false
                 session.metadataVersion++
-                session.active = true
             }
+            session.active = true
             return route.fulfill({ json: { ok: true } })
         }
         if (path.endsWith('/messages') && request.method() === 'GET') {
@@ -89,12 +79,12 @@ async function mockDesktop(page: Page, diverged = true) {
         session.metadata.conversationHistoryDiverged = false
         session.metadata.name = 'Verified desktop'
         session.metadataVersion++
-        await page.evaluate(detail => window.dispatchEvent(new CustomEvent('fixture-sync', { detail })), {
+        await publish({
             type: 'session-updated', sessionId: session.id,
             data: { metadata: { version: session.metadataVersion, value: session.metadata } },
         })
     }
-    return { opens, limits, writes, complete, composer, approve, clearDivergence }
+    return { opens, limits, writes, complete, composer, approve, clearDivergence, publish }
 }
 
 async function scrollToFirstMessage(page: Page) {
@@ -112,7 +102,7 @@ async function scrollToFirstMessage(page: Page) {
 test('shows the latest 20 messages while verifying, then resumes ordinary watch and controls', async ({ page }) => {
     const { opens, limits, writes, complete, composer, approve, clearDivergence } = await mockDesktop(page)
     await page.goto('/sessions/desktop')
-    await expect(page.getByText(/正在核对会话历史/)).toBeVisible()
+    await expect(page.getByText(/正在同步会话…/)).toBeVisible()
     await expect(page.getByText('History row 20', { exact: true })).toBeVisible()
     await expect(composer).toBeDisabled()
     await expect(approve).toBeDisabled()
@@ -121,7 +111,7 @@ test('shows the latest 20 messages while verifying, then resumes ordinary watch 
     await scrollToFirstMessage(page)
     await clearDivergence()
     await expect(page).toHaveTitle(/Verified desktop/)
-    await expect(page.getByText(/正在核对会话历史/)).toBeVisible()
+    await expect(page.getByText(/正在同步会话…/)).toBeVisible()
     await expect(composer).toBeDisabled()
     await expect(approve).toBeDisabled()
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
@@ -142,9 +132,9 @@ test('shows the latest 20 messages while verifying, then resumes ordinary watch 
 test('a failed check leaves the chat readable without retrying on watch ticks or focus', async ({ page }) => {
     const { opens, writes, complete, composer, approve } = await mockDesktop(page)
     await page.goto('/sessions/desktop')
-    await expect(page.getByText(/正在核对会话历史/)).toBeVisible()
+    await expect(page.getByText(/正在同步会话…/)).toBeVisible()
     complete(false)
-    await expect(page.getByText(/无法连接原电脑的 Runner，当前只读/)).toBeVisible()
+    await expect(page.getByText(/Mac 离线 · 重新连接/)).toBeVisible()
     await page.clock.fastForward(45_000)
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await expect(page.getByText('History row 20', { exact: true })).toBeVisible()
@@ -159,7 +149,7 @@ test('a failed check leaves the chat readable without retrying on watch ticks or
     const latest: Route[] = []
     await page.route(url => url.pathname.endsWith('/desktop/messages'), route => { latest.push(route) })
     await page.reload()
-    await expect(page.getByText(/无法连接原电脑的 Runner，当前只读/)).toBeVisible()
+    await expect(page.getByText(/Mac 离线 · 重新连接/)).toBeVisible()
     await expect(page.getByText('History row 20', { exact: true })).toBeVisible()
     await scrollToFirstMessage(page)
     expect(latest.length).toBeGreaterThan(0)
@@ -181,4 +171,48 @@ test('the list has no app promotion or automatic opens, ordinary chats retain bo
     await page.goto('/settings/about')
     await expect(page.getByText('上游项目 HAPI')).toBeVisible()
     await expect(page.locator('a[href*="hapi.run"], a[href*="apps.apple.com"], a[href*="play.google.com"]')).toHaveCount(0)
+})
+
+test('a failed startup refreshes once and manual retry uses the already verified desktop', async ({ page }) => {
+    const { opens, complete, composer, approve, clearDivergence } = await mockDesktop(page)
+    let refreshed = 0
+    await page.goto('/sessions/desktop')
+    await expect(page.getByText('正在同步会话…')).toBeVisible()
+    await clearDivergence()
+    await expect(page).toHaveTitle(/Verified desktop/)
+    page.on('request', request => {
+        if (new URL(request.url()).pathname === '/api/sessions/desktop') refreshed++
+    })
+    complete(false)
+    const retry = page.getByRole('button', { name: 'Mac 离线 · 重新连接' })
+    await expect(retry).toBeVisible()
+    expect(refreshed).toBe(1)
+    await expect(composer).toBeDisabled()
+    await expect(approve).toBeDisabled()
+    await retry.click()
+    await expect(composer).toBeEnabled()
+    await expect(approve).toBeEnabled()
+    await expect(retry).toHaveCount(0)
+    expect(opens).toEqual([{ recheck: true }, null])
+})
+
+test('returning online retries the verified session once without a second history check', async ({ page }) => {
+    const { opens, complete, composer, clearDivergence } = await mockDesktop(page)
+    await page.goto('/sessions/desktop')
+    await expect(page.getByText('正在同步会话…')).toBeVisible()
+    await clearDivergence()
+    await expect(page).toHaveTitle(/Verified desktop/)
+    complete(false)
+    await expect(page.getByRole('button', { name: 'Mac 离线 · 重新连接' })).toBeVisible()
+    await page.evaluate(() => {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
+        window.dispatchEvent(new Event('offline'))
+    })
+    await page.evaluate(() => {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
+        window.dispatchEvent(new Event('online'))
+        window.dispatchEvent(new Event('online'))
+    })
+    await expect(composer).toBeEnabled()
+    expect(opens).toEqual([{ recheck: true }, null])
 })

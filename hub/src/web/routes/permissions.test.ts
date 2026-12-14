@@ -208,8 +208,22 @@ describe('desktop question answers', () => {
         const send = (body: unknown = { answers }) => app.request(path, {
             method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
         })
-        return { session, pending: session.agentState!.requests[id], send, calls }
+        return { session, pending: session.agentState!.requests[id], send, calls, app }
     }
+
+    it.each(['answer', 'approve', 'deny', 'check-control'])('rejects expired %s before any Runner RPC, even with a stale pending copy', async action => {
+        const { session, pending, app, calls } = fixture()
+        session.agentState!.completedRequests = { [id]: { ...pending, status: 'canceled', reason: 'expired' } }
+        for (const stale of [true, false]) {
+            if (!stale) delete session.agentState!.requests![id]
+            const response = await app.request(path.replace(/answer$/, action), {
+                method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ answers })
+            })
+            expect(response.status).toBe(409)
+            expect(await response.json()).toMatchObject({ code: 'permission_request_inactive' })
+        }
+        expect(calls).toHaveLength(0)
+    })
 
     it('passes the exact question and answers to the Runner without settling pending state', async () => {
         const { send, calls, pending, session } = fixture()

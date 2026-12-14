@@ -114,7 +114,7 @@ describe('shared history projection', () => {
         }])}\n</send_user_message_question_reply>`;
         const item = { type: 'userMessage', id: 'native-answer', clientId: 'client-answer', content: [{ type: 'text', text }] };
         await projection.notification('item/completed', { threadId: 'thread', turnId: 'turn', item });
-        expect(observe).toHaveBeenCalledWith('thread', item);
+        expect(observe).toHaveBeenCalledWith('thread', item, 'turn', false);
         expect(committed).toHaveBeenCalledWith('client-answer', item.content);
         expect(sendUserMessage).toHaveBeenCalledWith('Which client?\nWeb', undefined, 'client-answer');
     });
@@ -137,7 +137,7 @@ describe('shared history projection', () => {
         expect(user.mock.calls).toEqual([['Which client?\nWeb', undefined, 'answer-original'], ['Ordinary follow-up', undefined, 'followup-original']]);
         expect(metadata.conversationHistoryTurns).toEqual({ 'answer-original': 'turn', 'followup-original': 'turn' });
         expect(metadata.conversationHistoryPoints).toEqual({ 'answer-original': true });
-        expect(observe).toHaveBeenCalledWith('thread', item);
+        expect(observe).toHaveBeenCalledWith('thread', item, 'turn', false);
     });
     it.each([undefined, 'root'])('projects async questions as actionable cards, including active snapshots (parent: %s)', async parentThreadId => {
         const send = vi.fn();
@@ -154,7 +154,7 @@ describe('shared history projection', () => {
         const question = asyncQuestionsForItem('thread', item)[0];
         const body = parentThreadId ? send.mock.calls[0][0].message : send.mock.calls[0][0];
         expect(body).toMatchObject({ type: 'tool-call', name: 'request_user_input', callId: question.id, input: question.input });
-        expect(observe).toHaveBeenCalledWith('thread', item);
+        expect(observe).toHaveBeenCalledWith('thread', item, 'turn', false);
         const live = send.mock.calls.slice();
         projection.reset(); send.mockClear();
         await projection.history({ turns: [{ id: 'turn', status: 'inProgress', items: [item] }] });

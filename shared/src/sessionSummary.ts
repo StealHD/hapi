@@ -4,6 +4,7 @@ import type { ConversationHistoryCapabilities } from './conversationHistory'
 import { isKnownFlavor } from './flavors'
 import type { AgentFlavor } from './modes'
 import type { CodexProject } from './codexProjects'
+import { getPendingRequestMap } from './permissions'
 
 export type ForkSessionSummary = {
     text: string
@@ -154,10 +155,7 @@ export type SessionSummary = {
 // summary fields from a structured `agentState` patch without needing the
 // full Session in hand.
 export function computePendingRequestKinds(agentState: AgentState | null | undefined): PendingRequestKind[] {
-    const requests = agentState?.requests
-    if (!requests) {
-        return []
-    }
+    const requests = getPendingRequestMap(agentState)
 
     const kinds = new Set<PendingRequestKind>()
     for (const request of Object.values(requests)) {
@@ -174,10 +172,7 @@ export function computePendingRequests(
     fallbackSince: number,
     cap: number = PENDING_REQUEST_SUMMARY_CAP
 ): PendingRequest[] {
-    const requests = agentState?.requests
-    if (!requests) {
-        return []
-    }
+    const requests = getPendingRequestMap(agentState)
 
     const items: PendingRequest[] = []
     for (const [id, request] of Object.entries(requests)) {
@@ -209,7 +204,7 @@ export function getPendingRequests(
 }
 
 export function computePendingRequestsCount(agentState: AgentState | null | undefined): number {
-    return agentState?.requests ? Object.keys(agentState.requests).length : 0
+    return Object.keys(getPendingRequestMap(agentState)).length
 }
 
 export function computeTodoProgress(todos: TodoItem[] | undefined): SessionSummary['todoProgress'] {

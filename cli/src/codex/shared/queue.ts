@@ -28,7 +28,7 @@ const LedgerSchema = z.record(z.string(), EntrySchema);
 // Store intent before sending. Only a digest is needed to identify our exact
 // native submission on recovery. Never replay an answer as a composer message.
 const AnswerLedgerSchema = z.record(z.string(), z.object({
-    hash: z.string(), queued: z.boolean(), nativeId: z.string().optional(),
+    hash: z.string(), queued: z.boolean(), nativeId: z.string().optional(), retired: z.boolean().optional(),
     started: z.number(), wakes: z.number(), nextWake: z.number()
 }));
 export type AnswerLedger = z.infer<typeof AnswerLedgerSchema>;
@@ -140,7 +140,8 @@ export class SharedCodexQueue {
     withAnswers<T>(work: (answers: AnswerLedger, save: () => Promise<void>) => Promise<T>): Promise<T> {
         return this.serial(() => work(this.answers, () => this.save()));
     }
-    get hasAnswers(): boolean { return Object.keys(this.answers).length > 0; }
+    get hasAnswerLedger(): boolean { return Object.keys(this.answers).length > 0; }
+    get hasAnswers(): boolean { return Object.values(this.answers).some(a => !a.retired); }
     private isAnswer(id: string): boolean {
         return this.desktop && id.startsWith('codex-async-question:') && id.endsWith(':answer');
     }

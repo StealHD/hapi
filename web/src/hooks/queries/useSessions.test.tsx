@@ -75,11 +75,15 @@ it('does not let a delayed REST snapshot undo newer user input from SSE', async 
     const { result } = renderHook(() => useSessions(api, { enabled: false }), { wrapper })
     await act(async () => {
         const pending = result.current.refetch()
-        client.setQueryData(queryKeys.sessions, { sessions: [row('a', 300), row('b', 200), row('removed', 50)] })
-        resolve({ sessions: [row('b', 200), row('a', 100)] })
+        client.setQueryData(queryKeys.sessions, { sessions: [{ ...row('a', 300), agentStateVersion: 3 }, row('b', 200), row('removed', 50)] })
+        resolve({ sessions: [row('b', 200), {
+            ...row('a', 100), agentStateVersion: 2, pendingRequestsCount: 1, pendingRequestKinds: ['input'],
+            pendingRequests: [{ id: 'codex-async-question:old', kind: 'input', tool: 'request_user_input', since: 1 }],
+        }] })
         await pending
     })
     const data = client.getQueryData<SessionsResponse>(queryKeys.sessions)!
     expect(data.sessions.map(s => s.id)).toEqual(['a', 'b'])
     expect(data.sessions[0]!.lastUserMessageAt).toBe(300)
+    expect(data.sessions[0]).toMatchObject({ agentStateVersion: 3, pendingRequestsCount: 0, pendingRequestKinds: [], pendingRequests: [] })
 })

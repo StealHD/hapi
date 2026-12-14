@@ -2494,3 +2494,50 @@ describe('ApiSessionClient metadata cancellation and reconnect ordering', () => 
         }
     })
 })
+
+describe('startup flush diagnostics and shutdown safety', () => {
+    it.each(['metadata', 'agent-state', 'ping'])('identifies the pending %s acknowledgement', async stage => {
+        vi.useFakeTimers()
+        try {
+            axiosHarness.get.mockResolvedValue({ data: { messages: [] } })
+            const client = new ApiSessionClient('token', createSession())
+            const socket = socketHarness.sockets.at(-1)!
+            const ack = deferred<unknown>()
+            socket.emitWithAckImpl = () => ack.promise
+            if (stage === 'metadata') client.updateMetadata(meta => meta)
+            if (stage === 'agent-state') client.updateAgentState(state => state)
+            const onFailure = vi.fn()
+            const flush = client.flush({ timeoutMs: 50, onFailure })
+            await vi.advanceTimersByTimeAsync(50)
+            await expect(flush).resolves.toBe(false)
+            expect(onFailure).toHaveBeenCalledExactlyOnceWith(stage)
+            ack.resolve({ result: 'success', version: 1, metadata: null, agentState: null })
+            await vi.advanceTimersByTimeAsync(10)
+            client.close()
+            expect(client.closedWithoutInputAfterFlush).toBe(false)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    it.each([
+        ['listCodexModels', true], ['watchCodexDesktop', true], ['permission', false], ['answer-desktop-question', false],
+        ['unknown', false], ['message', false], ['disconnect', false]
+    ] as const)('checks the full connection lifetime before allowing retry (%s)', async (event, allowed) => {
+        axiosHarness.get.mockResolvedValue({ data: { messages: [] } })
+        const client = new ApiSessionClient('token', createSession())
+        const socket = socketHarness.sockets.at(-1)!
+        if (event === 'message') {
+            triggerIncomingUserMessage(socket, { seq: 1, text: 'input', sentFrom: 'webapp' })
+        } else if (event === 'disconnect') {
+            socket.trigger('disconnect', 'transport close')
+            socket.triggerConnect()
+        } else {
+            socket.trigger('rpc-request', { method: client.sessionId + ':' + event, params: '{}' }, vi.fn())
+        }
+        expect(await client.flush()).toBe(true)
+        expect(client.closedWithoutInputAfterFlush).toBe(false)
+        client.close()
+        expect(client.closedWithoutInputAfterFlush).toBe(allowed)
+    })
+})

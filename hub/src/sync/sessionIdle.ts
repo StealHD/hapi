@@ -14,7 +14,7 @@
  * keepalives for the configured window.
  */
 
-import { SESSION_LIFECYCLE_IDLE, SESSION_LIFECYCLE_RUNNING } from '@hapi/protocol'
+import { computePendingRequestsCount, SESSION_LIFECYCLE_IDLE, SESSION_LIFECYCLE_RUNNING } from '@hapi/protocol'
 import type { Session } from '@hapi/protocol/types'
 
 /** Keepalive-only for this long ⇒ reconcile `running` → `idle`. */
@@ -54,8 +54,7 @@ export function hasLiveWork(session: Session): boolean {
     if ((session.backgroundTaskCount ?? 0) > 0) return true
     // A permission / input request waiting on the operator is real state the
     // agent is blocked on, not an abandoned socket.
-    const requests = session.agentState?.requests
-    if (requests && Object.keys(requests).length > 0) return true
+    if (computePendingRequestsCount(session.agentState) > 0) return true
     // Externally blocked work distinct from turn-scoped thinking (#2020).
     const waiting = session.metadata?.waiting
     if (waiting && typeof waiting === 'object') return true

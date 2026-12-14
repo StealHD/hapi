@@ -529,7 +529,7 @@ function classifySendError(
 }
 
 function SessionPage() {
-    const { api, titleSuggestionAvailable = false } = useAppContext()
+    const { api, titleSuggestionAvailable = false, sseDisconnected } = useAppContext()
     const { t } = useTranslation()
     const goBack = useAppGoBack()
     const navigate = useNavigate()
@@ -587,14 +587,19 @@ function SessionPage() {
     // Only the selected chat requests its transcript. List renders and prefetches
     // must never start a native writer or hydrate every chat in a project.
     const desktop = session?.metadata?.codexDesktop
-    const desktopHistory = useDesktopHistoryRecheck(api, sessionId, session, refetchSession, refetchMessages)
-    const desktopOpenKey = desktop && !desktop.projectIndex && !desktop.missing && !desktopHistory
-        && session?.metadata?.lifecycleState !== 'archived' ? sessionId + '/' + desktop.home + '/' + desktop.updatedAt + '/' + session?.active : null
+    const { machines: mentionMachines, isLoading: loadingMachines, error: machinesError } = useMachines(api, true)
+    const machineOnline = loadingMachines || machinesError || !session?.metadata?.machineId
+        ? undefined : mentionMachines.some(machine => machine.id === session.metadata?.machineId && machine.active)
+    const { status: desktopHistory, retry: retryDesktop, opening } = useDesktopHistoryRecheck(
+        api, sessionId, session, refetchSession, refetchMessages, machineOnline, sseDisconnected
+    )
+    const desktopOpenKey = desktop && !desktop.projectIndex && !desktop.missing && !desktopHistory && session?.active
+        && session?.metadata?.lifecycleState !== 'archived' ? JSON.stringify([sessionId, desktop.home, session.metadata?.machineId, session.metadata?.codexSessionId]) : null
     const [desktopError, setDesktopError] = useState<string | null>(null)
     const recheckingSession = useRef<string | null>(null)
     useEffect(() => {
         const openedByRecheck = recheckingSession.current === sessionId
-        recheckingSession.current = desktopHistory === 'checking' ? sessionId : null
+        recheckingSession.current = opening ? sessionId : null
         setDesktopError(null)
         if (!api || !desktopOpenKey) return
         let cancelled = false
@@ -617,7 +622,7 @@ function SessionPage() {
         const timer = window.setInterval(open, 20_000)
         document.addEventListener('visibilitychange', open)
         return () => { cancelled = true; window.clearInterval(timer); document.removeEventListener('visibilitychange', open) }
-    }, [api, desktopHistory, desktopOpenKey, sessionId, refetchSession, refetchMessages, t])
+    }, [api, opening, desktopOpenKey, sessionId, refetchSession, refetchMessages, t])
 
     const messagesWarning = desktopError ?? historyWarning
 
@@ -948,7 +953,6 @@ function SessionPage() {
     // Mentionable sessions must have conversation content (#1506).
     const { sessions: allSessions } = useSessions(api)
     const { mentionInactiveCollapsed, setMentionInactiveCollapsed } = useMentionInactiveCollapsed()
-    const { machines: mentionMachines } = useMachines(api, true)
     const mentionMachineLabelsById = useMachineLabels(mentionMachines)
     // Same fallbacks as share picker / SessionList search.
     const resolveMentionMachineLabel = useCallback((machineId: string | null) => {
@@ -1137,6 +1141,7 @@ function SessionPage() {
         <SessionChat
             checkingSession={checkingSession}
             desktopHistory={desktopHistory}
+            onDesktopRetry={retryDesktop}
             readThroughRevision={readThroughRevision}
             api={api}
             titleSuggestionAvailable={titleSuggestionAvailable}

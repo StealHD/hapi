@@ -12,6 +12,7 @@ import type { RawJSONLines } from '@/claude/types'
 import { configuration } from '@/configuration'
 import { AGENT_MESSAGE_PAYLOAD_TYPE } from "@hapi/protocol"
 import type { SessionEndReason } from '@hapi/protocol'
+import { RPC_METHODS } from '@hapi/protocol/rpcMethods'
 import type { ClientToServerEvents, ServerToClientEvents, TerminalOutputPayload, Update } from '@hapi/protocol'
 import {
     AgentTerminalInputPayloadSchema,
@@ -115,6 +116,7 @@ export class IncomingMessageFilter {
     }
 }
 
+export type SessionFlushStage = 'materialization' | 'inactive' | 'connection' | 'metadata' | 'agent-state' | 'ping'
 export type ApiSessionClientState = 'pending' | 'materializing' | 'active' | 'closed'
 
 export type PendingSessionSnapshot = {
@@ -139,6 +141,12 @@ const MAX_PENDING_DROPPABLE_EVENTS = 256
 const MATERIALIZATION_RETRY_MIN_MS = 1_000
 const MATERIALIZATION_RETRY_MAX_MS = 30_000
 const UPDATE_METADATA_ACK_TIMEOUT_MS = 5_000
+// Unknown controls are conservatively treated as potentially mutating.
+const READ_ONLY_SESSION_RPCS = new Set<string>([
+    RPC_METHODS.WatchCodexDesktop, RPC_METHODS.ListCodexModels, RPC_METHODS.ListSkills, RPC_METHODS.ListSlashCommands,
+    RPC_METHODS.ReadFile, RPC_METHODS.ReadGeneratedImage, RPC_METHODS.ListDirectory, RPC_METHODS.StatFiles,
+    RPC_METHODS.GetDirectoryTree, RPC_METHODS.GitStatus, RPC_METHODS.GitDiffNumstat, RPC_METHODS.GitDiffFile
+])
 
 function isTransientMaterializationError(error: unknown): boolean {
     if (!axios.isAxiosError(error)) {
@@ -222,6 +230,8 @@ export class ApiSessionClient extends EventEmitter {
     private backfillInFlight: Promise<void> | null = null
     private needsBackfill = false
     private hasConnectedOnce = false
+    private receivedInputOrLostConnection = false
+    private lastFlushConfirmed = false
     // Replayed on (re)connect: a volatile heartbeat sent while disconnected is dropped (#2053).
     private latestKeepAlive: Omit<Parameters<ClientToServerEvents['session-alive']>[0], 'sid' | 'time'> | null = null
     readonly rpcHandlerManager: RpcHandlerManager
@@ -339,10 +349,15 @@ if (isReconnect) {
         })
 
         this.socket.on('rpc-request', async (data: { method: string; params: string }, callback: (response: string) => void) => {
+            if (typeof data?.method !== 'string' || !data.method.startsWith(this.sessionId + ':')
+                || !READ_ONLY_SESSION_RPCS.has(data.method.slice(this.sessionId.length + 1))) {
+                this.receivedInputOrLostConnection = true
+            }
             callback(await this.rpcHandlerManager.handleRequest(data))
         })
 
         this.socket.on('disconnect', (reason) => {
+            if (!this.isClosed()) this.receivedInputOrLostConnection = true
             logger.debug('[API] Socket disconnected:', reason)
             this.rpcHandlerManager.onSocketDisconnect()
             this.terminalManager.closeAll()
@@ -359,6 +374,7 @@ if (isReconnect) {
         })
 
         this.socket.on('connect_error', (error) => {
+            this.receivedInputOrLostConnection = true
             logger.debug('[API] Socket connection error:', error)
             this.rpcHandlerManager.onSocketDisconnect()
         })
@@ -532,6 +548,16 @@ if (isReconnect) {
     /** Whether hub reads are served live: a null read then is a transient miss, not a waiting socket. */
     isActive(): boolean {
         return this.state === 'active'
+    }
+
+    isConnected(): boolean {
+        return this.isActive() && this.allowReconnect && this.socket.connected
+    }
+
+    /** A timed-out startup may be retried only if the final shutdown flush
+     * succeeded on the same connection without receiving input or mutable RPCs. */
+    get closedWithoutInputAfterFlush(): boolean {
+        return this.isClosed() && this.lastFlushConfirmed && !this.receivedInputOrLostConnection && !this.hubArchived
     }
 
     private isClosed(): boolean {
@@ -722,6 +748,7 @@ if (isReconnect) {
     }
 
     private cancelQueuedMessage(localId: string): QueueCancelResult | Promise<QueueCancelResult> {
+        this.receivedInputOrLostConnection = true
         const remaining = this.pendingMessages.filter((pending) => pending.localId !== localId)
         if (remaining.length !== this.pendingMessages.length) {
             this.pendingMessages = remaining
@@ -731,6 +758,7 @@ if (isReconnect) {
     }
 
     private enqueueUserMessage(message: UserMessage, localId?: string): void {
+        this.receivedInputOrLostConnection = true
         if (this.pendingMessageCallback) {
             this.pendingMessageCallback(message, localId)
         } else {
@@ -1713,7 +1741,12 @@ if (isReconnect) {
         return await this.drainLock(this.metadataLock, timeoutMs)
     }
 
-    async flush(options?: { timeoutMs?: number }): Promise<boolean> {
+    async flush(options?: { timeoutMs?: number; onFailure?: (stage: SessionFlushStage) => void }): Promise<boolean> {
+        this.lastFlushConfirmed = false
+        const failed = (stage: SessionFlushStage) => {
+            options?.onFailure?.(stage)
+            return false
+        }
         const deadlineMs = Date.now() + (options?.timeoutMs ?? 5_000)
         const remainingMs = () => Math.max(0, deadlineMs - Date.now())
 
@@ -1722,43 +1755,40 @@ if (isReconnect) {
             this.materializationDrainRequested = true
             this.materializationRetryAbortController?.abort()
             if (!await this.waitForPromise(materializationTask, remainingMs())) {
-                return false
+                return failed('materialization')
             }
         }
 
         if (this.state !== 'active') {
-            return false
+            return failed('inactive')
         }
 
         if (!this.socket.connected) {
             const connected = await this.waitForConnected(remainingMs())
             if (!connected) {
-                return false
+                return failed('connection')
             }
         }
 
         if (!await this.drainLock(this.metadataLock, remainingMs())) {
-            return false
+            return failed('metadata')
         }
         if (!await this.drainLock(this.agentStateLock, remainingMs())) {
-            return false
-        }
-
-        if (remainingMs() === 0) {
-            return false
+            return failed('agent-state')
         }
 
         const pingTimeoutMs = remainingMs()
         if (pingTimeoutMs === 0) {
-            return false
+            return failed('ping')
         }
 
         try {
             await this.socket.timeout(pingTimeoutMs).emitWithAck('ping')
             this.awaitingMaterializedConnection = false
+            this.lastFlushConfirmed = true
             return true
         } catch {
-            return false
+            return failed('ping')
         }
     }
 

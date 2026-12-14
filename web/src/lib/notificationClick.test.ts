@@ -181,3 +181,13 @@ describe('resolveNotificationTarget', () => {
             .toBe('https://hapi.test/app/sessions/session-1')
     })
 })
+
+it('uses the original native question id from an older push even when its session URL was bare', () => {
+    const id = 'codex-async-question:' + JSON.stringify(['thread', 'q1'])
+    const target = new URL(resolveNotificationTarget('/sessions/desktop', APP_SCOPE, id))
+    expect(target.pathname).toBe('/sessions/desktop')
+    expect(target.searchParams.get('pendingRequestId')).toBe(id)
+    expect(resolveNotificationTarget('/sessions/desktop', APP_SCOPE, 'approval')).toBe(APP_SCOPE + 'sessions/desktop')
+    expect(resolveNotificationTarget('/sessions/desktop?pendingRequestId=selected', APP_SCOPE, id))
+        .toBe(APP_SCOPE + 'sessions/desktop?pendingRequestId=selected')
+})

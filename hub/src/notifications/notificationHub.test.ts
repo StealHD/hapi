@@ -194,6 +194,27 @@ describe('NotificationHub', () => {
         hub.stop()
     })
 
+    it('drops a debounced Codex notification when the original question expires', async () => {
+        const engine = new FakeSyncEngine()
+        const channel = new StubChannel()
+        const hub = new NotificationHub(engine as unknown as SyncEngine, [channel], { permissionDebounceMs: 5 })
+        try {
+            const id = 'codex-async-question:old'
+            const request = { tool: 'request_user_input', arguments: { isBlocking: false } }
+            const session = createSession({ agentState: { requests: { [id]: request } } })
+            engine.setSession(session)
+            engine.emit({ type: 'session-updated', sessionId: session.id })
+            session.agentState!.completedRequests = { [id]: { ...request, status: 'canceled', reason: 'expired' } }
+            engine.emit({ type: 'session-updated', sessionId: session.id })
+            await sleep(25)
+            expect(channel.permissionSessions).toHaveLength(0)
+            session.agentState!.requests!.approval = { tool: 'Edit', arguments: {} }
+            engine.emit({ type: 'session-updated', sessionId: session.id })
+            await sleep(25)
+            expect(channel.permissionSessions).toHaveLength(1)
+        } finally { hub.stop() }
+    })
+
     it('throttles ready notifications per session', async () => {
         const engine = new FakeSyncEngine()
         const channel = new StubChannel()

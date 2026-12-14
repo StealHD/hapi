@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ApiClient } from '@/api/client'
+import { ApiError, type ApiClient } from '@/api/client'
 import type { Session } from '@/types/api'
 import { inactiveSessionCanResume } from '@/lib/sessionResume'
 import { useDesktopHistoryRecheck } from './useDesktopHistoryRecheck'
@@ -42,22 +42,24 @@ describe('desktop history recheck', () => {
         expect(watchCodexDesktop).not.toHaveBeenCalled()
         hidden.mockReturnValue(false)
         act(() => { document.dispatchEvent(new Event('visibilitychange')) })
-        expect(first.result.current).toBe('checking')
+        expect(first.result.current.status).toBe('checking')
         first.unmount()
 
         const second = mount()
         second.rerender(chat({ conversationHistoryDiverged: false }))
         second.rerender(chat({ conversationHistoryDiverged: false }, true))
-        expect(second.result.current).toBe('checking')
+        expect(second.result.current.status).toBe('checking')
         expect(watchCodexDesktop).toHaveBeenCalledExactlyOnceWith('desktop', { recheck: true })
         expect(session).not.toHaveBeenCalled()
 
         await act(async () => { finish() })
         expect(session).toHaveBeenCalledOnce()
         expect(messages).toHaveBeenCalledOnce()
-        expect(second.result.current).toBeNull()
+        expect(second.result.current.status).toBeNull()
         second.rerender(chat({ conversationHistoryDiverged: false }))
-        expect(second.result.current).toBeNull()
+        expect(second.result.current.status).toBe('connecting')
+        expect(watchCodexDesktop).toHaveBeenLastCalledWith('desktop')
+        second.unmount()
     })
 
     it('does not join the same session id from another authenticated client', async () => {
@@ -65,38 +67,76 @@ describe('desktop history recheck', () => {
         const member = setup()
         const first = owner.mount()
         const second = member.mount()
-        await waitFor(() => expect(first.result.current).toBe('readOnly'))
-        await waitFor(() => expect(second.result.current).toBe('readOnly'))
+        await waitFor(() => expect(first.result.current.status).toBe('readOnly'))
+        await waitFor(() => expect(second.result.current.status).toBe('readOnly'))
         expect(owner.watchCodexDesktop).toHaveBeenCalledOnce()
         expect(member.watchCodexDesktop).toHaveBeenCalledOnce()
     })
 
     it('stays read-only after rejection until the user reopens the chat, even across metadata updates', async () => {
         const { mount, watchCodexDesktop, session, messages } = setup()
-        watchCodexDesktop.mockRejectedValue(new Error('offline'))
+        watchCodexDesktop.mockRejectedValue(new ApiError('changed', 409, 'desktop_control_unavailable'))
         const view = mount()
-        await waitFor(() => expect(view.result.current).toBe('readOnly'))
+        await waitFor(() => expect(view.result.current.status).toBe('readOnly'))
         expect(inactiveSessionCanResume(chat(), 20)).toBe(false)
         view.rerender(chat({ codexDesktop: { ...desktop, updatedAt: 10 } }))
         act(() => { document.dispatchEvent(new Event('visibilitychange')) })
         expect(watchCodexDesktop).toHaveBeenCalledOnce()
-        expect(session).not.toHaveBeenCalled()
+        expect(session).toHaveBeenCalledOnce()
         expect(messages).not.toHaveBeenCalled()
         view.rerender({ ...chat({ codexDesktop: undefined }), id: 'another' })
-        expect(view.result.current).toBeNull()
+        expect(view.result.current.status).toBeNull()
         view.rerender(chat())
-        await waitFor(() => expect(view.result.current).toBe('readOnly'))
+        await waitFor(() => expect(view.result.current.status).toBe('readOnly'))
         expect(watchCodexDesktop).toHaveBeenCalledTimes(2)
     })
 
     it('requires a refreshed session without divergence before unlocking writes', async () => {
         const { mount, session, messages } = setup()
         const view = mount()
-        await waitFor(() => expect(view.result.current).toBe('readOnly'))
+        await waitFor(() => expect(view.result.current.status).toBe('readOnly'))
         expect(session).toHaveBeenCalledOnce()
         expect(messages).toHaveBeenCalledOnce()
         view.rerender(chat({ conversationHistoryDiverged: false }, true))
-        expect(view.result.current).toBeNull()
+        expect(view.result.current.status).toBeNull()
+    })
+
+    it('merges a runner and network recovery, then uses ordinary open after the freeze cleared', async () => {
+        const { watchCodexDesktop, session, messages } = setup()
+        watchCodexDesktop.mockRejectedValueOnce(new ApiError('offline', 503, 'rpc_target_missing'))
+        let finish!: () => void
+        watchCodexDesktop.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+        const api = { watchCodexDesktop } as unknown as ApiClient
+        const view = renderHook(({ value, online }) => useDesktopHistoryRecheck(
+            api, value.id, value, session, messages, online, !online
+        ), { initialProps: { value: chat(), online: false } })
+        await waitFor(() => expect(view.result.current.status).toBe('runnerUnavailable'))
+        expect(session).toHaveBeenCalledOnce()
+        expect(messages).not.toHaveBeenCalled()
+        view.rerender({ value: chat({ conversationHistoryDiverged: false }), online: true })
+        expect(view.result.current.status).toBe('reconnecting')
+        expect(view.result.current.retry).toBeUndefined()
+        view.rerender({ value: chat({ conversationHistoryDiverged: false }, true), online: true })
+        expect(view.result.current.status).toBe('reconnecting')
+        await act(async () => finish())
+        expect(view.result.current.status).toBeNull()
+        expect(watchCodexDesktop.mock.calls).toEqual([['desktop', { recheck: true }], ['desktop']])
+        expect(session).toHaveBeenCalledTimes(2)
+        expect(messages).toHaveBeenCalledOnce()
+    })
+
+    it('offers an explicit retry after an unconfirmed startup and never loops on a failed GET', async () => {
+        const { mount, watchCodexDesktop, session, messages } = setup()
+        watchCodexDesktop.mockRejectedValue(new ApiError('startup', 503, 'operation_unconfirmed'))
+        session.mockRejectedValue(new Error('unreachable'))
+        const view = mount(chat({ conversationHistoryDiverged: false }))
+        await waitFor(() => expect(view.result.current.status).toBe('failed'))
+        expect(session).toHaveBeenCalledOnce()
+        act(() => { view.result.current.retry?.(); view.result.current.retry?.() })
+        await waitFor(() => expect(view.result.current.status).toBe('failed'))
+        expect(watchCodexDesktop.mock.calls).toEqual([['desktop'], ['desktop']])
+        expect(session).toHaveBeenCalledTimes(2)
+        expect(messages).not.toHaveBeenCalled()
     })
 
     it.each([
@@ -107,7 +147,7 @@ describe('desktop history recheck', () => {
         ['blocked', chat({ codexDesktopHistoryBlocked: true })],
         ['attached', chat({ codexRuntime: { kind: 'attached', bindingId: 'other', state: 'history-changed' } })],
         ['other flavor', chat({ flavor: 'claude' })],
-        ['ordinary desktop', chat({ conversationHistoryDiverged: false })],
+        ['active desktop', chat({ conversationHistoryDiverged: false }, true)],
         ['ordinary Codex', chat({ codexDesktop: undefined })],
     ] as const)('never requests verification for %s', (_, value) => {
         const { mount, watchCodexDesktop } = setup()

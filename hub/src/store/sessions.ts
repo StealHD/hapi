@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite'
+import { getPendingRequestMap, isExpiredCodexQuestion, type AgentState } from '@hapi/protocol'
 import { prepareCached } from './statementCache'
 import { bumpSessionDeletionEpoch } from './sessionInvalidation'
 import { randomUUID } from 'node:crypto'
@@ -652,6 +653,30 @@ export function updateSessionMetadata(
     }
 }
 
+// A late snapshot can omit completed entries or restore an old pending copy.
+// Preserve only explicit Codex expirations until the Runner observes a native reply.
+function reconcileExpiredQuestions(prior: unknown, incoming: unknown): unknown {
+    const before = isPlainObject(prior) && isPlainObject(prior.completedRequests) ? prior.completedRequests : {}
+    const next = isPlainObject(incoming) ? incoming : {}
+    const completed = isPlainObject(next.completedRequests) ? next.completedRequests : {}
+    let retained: Record<string, unknown> | undefined
+    for (const id of Object.keys(before)) {
+        if (!isExpiredCodexQuestion(prior as AgentState, id)) continue
+        const replacement = completed[id]
+        if (isPlainObject(replacement) && replacement.status === 'resolved' && replacement.tool === 'request_user_input'
+            && isPlainObject(replacement.arguments) && replacement.arguments.isBlocking === false) continue
+        if (isExpiredCodexQuestion(next as AgentState, id)) continue
+        retained ??= { ...completed }
+        retained[id] = before[id]
+    }
+    const state = retained ? { ...next, completedRequests: retained } : next
+    if (isPlainObject(state.requests)) {
+        const requests = getPendingRequestMap(state as AgentState)
+        if (requests !== state.requests) return { ...state, requests }
+    }
+    return retained ? state : incoming
+}
+
 export function updateSessionAgentState(
     db: Database,
     id: string,
@@ -660,9 +685,10 @@ export function updateSessionAgentState(
     namespace: string
 ): VersionedUpdateResult<unknown | null> {
     const now = Date.now()
-    const normalized = agentState ?? null
     const prior = prepareCached(db, 'SELECT agent_state FROM sessions WHERE id = ? AND namespace = ?')
         .get(id, namespace) as { agent_state: string | null } | undefined
+    const previous = safeJsonParse(prior?.agent_state ?? null)
+    const normalized = reconcileExpiredQuestions(previous, agentState ?? null)
 
     return updateVersionedField({
         db,
@@ -681,7 +707,7 @@ export function updateSessionAgentState(
         ],
         params: {
             updated_at: now,
-            touch_updated_at: hasNewAgentStateRequest(safeJsonParse(prior?.agent_state ?? null), normalized) ? 1 : 0
+            touch_updated_at: hasNewAgentStateRequest(previous, normalized) ? 1 : 0
         }
     })
 }

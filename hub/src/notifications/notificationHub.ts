@@ -1,5 +1,6 @@
 import type { Session, SyncEngine, SyncEvent } from '../sync/syncEngine'
-import type { SessionEndReason } from '@hapi/protocol'
+import { getPendingRequestMap, type SessionEndReason } from '@hapi/protocol'
+import { getFirstPendingRequest } from './inputRequest'
 import type {
     ModelErrorNotification,
     NotificationChannel,
@@ -336,12 +337,7 @@ export class NotificationHub {
     }
 
     private checkForPermissionNotification(session: Session): void {
-        const requests = session.agentState?.requests
-
-        if (requests == null) {
-            return
-        }
-
+        const requests = getPendingRequestMap(session.agentState)
         const newRequestIds = new Set(Object.keys(requests))
         const oldRequestIds = this.lastKnownRequests.get(session.id) || new Set()
 
@@ -364,23 +360,15 @@ export class NotificationHub {
             clearTimeout(existingTimer)
         }
 
+        const requestId = Object.keys(requests)[0]!
         const timer = setTimeout(() => {
             this.notificationDebounce.delete(session.id)
-            this.sendPermissionNotification(session.id).catch((error) => {
+            this.sendPermissionNotification(session.id, requestId).catch((error) => {
                 console.error('[NotificationHub] Failed to send permission notification:', error)
             })
         }, this.permissionDebounceMs)
 
         this.notificationDebounce.set(session.id, timer)
-    }
-
-    private async sendPermissionNotification(sessionId: string): Promise<void> {
-        const session = this.getNotifiableSession(sessionId)
-        if (!session) {
-            return
-        }
-
-        await this.notifyPermission(session)
     }
 
     private async sendReadyNotification(sessionId: string): Promise<void> {
@@ -423,11 +411,17 @@ export class NotificationHub {
         }
     }
 
-    private async notifyPermission(session: Session): Promise<void> {
+    private async sendPermissionNotification(sessionId: string, requestId: string): Promise<void> {
+        const session = this.getNotifiableSession(sessionId)
+        if (!session) return
         const ctx: NotificationSendContext = { nativeGate: { sent: false } }
         for (const channel of this.channelsFor(session)) {
             try {
-                await channel.sendPermissionRequest(session, ctx)
+                // A prompt can expire while waiting for the debounce timer or
+                // another channel. Never deliver a replacement under its callback.
+                const current = this.getNotifiableSession(sessionId)
+                if (!current || getFirstPendingRequest(current)?.requestId !== requestId) return
+                await channel.sendPermissionRequest(current, ctx)
             } catch (error) {
                 console.error('[NotificationHub] Failed to send permission notification:', error)
             }

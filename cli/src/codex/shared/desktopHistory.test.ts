@@ -97,7 +97,7 @@ describe('desktop verification handshake', () => {
         expect(child.stdin.read()).toBeNull()
         const opening = gate.run(open, authorize, spawn)
         await Promise.resolve()
-        expect(child.stdin.read().toString()).toBe('a\n')
+        expect(child.stdin.read().toString()).toMatch(/^a \d+\n$/)
         child.stdout.write('HAPI_DESKTOP_READY\n')
         await expect(opening).resolves.toBe(true)
         expect(spawn).toHaveBeenCalledOnce()
