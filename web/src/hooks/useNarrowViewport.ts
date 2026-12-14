@@ -13,6 +13,10 @@ export function usePhoneLayout(): boolean {
     return useViewportMatch(PHONE_LAYOUT_QUERY)
 }
 
+export function useTouchPhoneLayout(): boolean {
+    return useViewportMatch(`${PHONE_LAYOUT_QUERY} and (pointer: coarse)`)
+}
+
 function useViewportMatch(query: string): boolean {
     const [isNarrow, setIsNarrow] = useState(() => (
         typeof window !== 'undefined'

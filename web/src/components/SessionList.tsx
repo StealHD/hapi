@@ -24,6 +24,7 @@ import {
 import { useLongPress } from '@/hooks/useLongPress'
 import { useLowRateAnimation } from '@/hooks/useLowRateAnimation'
 import { usePlatform } from '@/hooks/usePlatform'
+import { useTouchPhoneLayout } from '@/hooks/useNarrowViewport'
 import { sessionArchiveMutationKey, sessionPinMutationKey, useSessionActions } from '@/hooks/mutations/useSessionActions'
 import { useMutationState } from '@tanstack/react-query'
 import { SessionActionMenu } from '@/components/SessionActionMenu'
@@ -3828,7 +3829,10 @@ export function SessionList(props: {
         const frame = requestAnimationFrame(() => { container.scrollTop = top })
         return () => cancelAnimationFrame(frame)
     }, [props.restoreScrollTop])
-    useTransientScrollbar(scrollContainerRef, 'left')
+    // The PWA dock also appears in wide windows. Keep desktop sidebars on the left.
+    const touchPhone = useTouchPhoneLayout()
+    const scrollbarSide = phonePwa && touchPhone ? 'right' : 'left'
+    useTransientScrollbar(scrollContainerRef, scrollbarSide)
     const [pullState, setPullState] = useState<PullToRefreshState>('idle')
     const pullStateRef = useRef<PullToRefreshState>('idle')
     const [isRefreshing, setIsRefreshing] = useState(false)
@@ -4007,7 +4011,8 @@ export function SessionList(props: {
             )}
             {mobileDock && <ActiveSessionFilters {...viewOptions} query={query} onClearSearch={() => setSearchQuery('')} />}
             {deleteTarget && <SidebarDeleteDialog key={deleteTarget.id} session={deleteTarget} api={api} onClose={() => setDeleteTarget(null)} />}
-            <div className="session-list-scrollbar-offset mx-auto w-full max-w-content shrink-0">
+            <div className={cn('session-list-scrollbar-offset mx-auto w-full max-w-content shrink-0',
+                scrollbarSide === 'right' ? 'pr-[8px]' : 'pl-[8px]')}>
             {showHeaderRow && !phonePwa ? (
                 // One toolbar row always. Never flex-wrap: wrapping burned a whole
                 // line on Quest when the icon slab did not fit beside search
@@ -4189,7 +4194,12 @@ export function SessionList(props: {
                     </span>
                 </div>
             ) : null}
-            <div ref={scrollContainerRef} data-scroll-restoration-id={mobileDock ? 'session-list' : undefined} className="app-scroll-y session-list-scrollbar-left scrollbar-auto-hide min-h-0 flex-1">
+            <div
+                ref={scrollContainerRef}
+                data-scroll-restoration-id={mobileDock ? 'session-list' : undefined}
+                className={cn('app-scroll-y scrollbar-auto-hide min-h-0 flex-1',
+                    scrollbarSide === 'right' ? 'session-list-scrollbar-right' : 'session-list-scrollbar-left')}
+            >
             <QuickUnpinFocusContext.Provider value={quickUnpinFocusRef}>
             <SessionListScrollAnchor sessions={props.sessions} className="mx-auto flex w-full max-w-content flex-col gap-1 pl-1.5 pr-2 pb-2">
                 {hasCodexWorktrees && !listView.showCodexWorktrees && sidebarSessions.length === 0 && !props.isLoading && !isFiltering ? (

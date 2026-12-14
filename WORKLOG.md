@@ -11,26 +11,6 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
     "verification"
   ],
   "recorded_on": "2026-12-10",
-  "result": "底部操作栏只在手机尺寸的独立 PWA 会话列表启用。列表在不透明的顶部安全区下方滚动，使用可视视口定位底栏。Mac LaunchAgent 提供固定 Wi-Fi 演示预览。",
-  "status": "completed",
-  "task_id": "2026-12-10-hapi-mobile-pwa-session-dock",
-  "unresolved": [
-    "iPhone 主屏幕应用的系统状态栏和真机软键盘效果待验收。"
-  ],
-  "validation": [
-    "Bun 1.4.4 的 Web 类型检查和生产构建通过，331 个相关单元测试通过。",
-    "Chromium 和 WebKit 共 22 项浏览器测试通过，覆盖普通网页顶栏、PWA 底栏、手机尺寸、模拟软键盘和安全区。",
-    "固定局域网地址在预览服务重启后继续返回同一构建。从预览验证顶部工具栏、PWA 搜索和最后一项；模拟的安全区内侧底部留白为 8 CSS px。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
-    "verification"
-  ],
-  "recorded_on": "2026-12-10",
   "result": "手机 PWA 底栏直接打开创建项目表单。筛选面板横向排列显示、主机和排序，最多占可视视口的 35%，列表实时更新。固定 Wi-Fi 预览提供三台在线和一台离线的模拟主机。",
   "status": "completed",
   "task_id": "2026-12-10-hapi-pwa-project-and-live-filters",
@@ -380,6 +360,26 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   "validation": [
     "Bun 1.4.4 类型检查、Web 构建、发布保护检查通过。Hub 2527 项、Web 5295 项、Shared 648 项、Relay 118 项、Runner 集成 16 项通过。",
     "隔离 Hub 的 Chromium 和 WebKit 测试通过，覆盖新成员首登、老成员主动开启、换设备验证和撤销。接口测试覆盖一次性凭证过期、跨账号拒绝、密钥重置、并发绑定和旧会话撤销。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-14",
+  "result": "独立 PWA 在触屏单栏布局下将会话列表的系统滚动条、自动隐藏滑块和固定控件留白移到右侧。宽屏 PWA、鼠标操作的窄窗口和普通手机浏览器继续使用左侧滚动条。",
+  "status": "completed",
+  "task_id": "2026-12-14-hapi-phone-pwa-scrollbar",
+  "unresolved": [
+    "关闭浏览器滚动锚定的 WebKit 桌面用例在会话置顶状态变化后偏移 2 像素，断言要求小于 2 像素。改动前的 3c430d14 和改动后各复现三次。",
+    "仅本地验证，未部署或在 iPhone 真机验收。"
+  ],
+  "validation": [
+    "Web 类型检查、生产构建和 327 项相关单元测试通过。",
+    "Chromium 与 WebKit 共 8 项位置测试通过，覆盖 iOS 独立模式、标准独立模式、919 与 920 像素切换、普通手机浏览器及桌面 PWA。另有 15 项滚动与布局回归通过，覆盖自动隐藏、底栏返回位置、长列表末行及宽屏点击。"
   ]
 }
 ```

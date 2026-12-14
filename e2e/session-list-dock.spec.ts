@@ -137,6 +137,48 @@ async function openList(page: Page, options: {
     if (options.layout !== 'default') await expect(page.locator('[data-device-id="mac"]')).toBeVisible()
 }
 
+async function expectListScrollbar(page: Page, side: 'left' | 'right') {
+    const viewport = page.locator('.session-list-viewport')
+    const list = viewport.locator('.app-scroll-y')
+    await expect(list).toHaveCSS('direction', side === 'right' ? 'ltr' : 'rtl')
+    await expect(list.locator(':scope > div').first()).toHaveCSS('direction', 'ltr')
+    await expect(page.locator('.session-list-scrollbar-offset')).toHaveCSS('padding-' + side, '8px')
+    const track = viewport.locator('.transient-scrollbar-fallback')
+    await expect(track).toHaveCount(1)
+    await expect(track).toHaveCSS(side, '0px')
+}
+
+for (const displayMode of ['ios', 'standalone'] as const) {
+    test(`phone PWA scrollbar follows the right edge in ${displayMode} mode`, async ({ page }) => {
+        await openList(page, { displayMode })
+        await expectListScrollbar(page, 'right')
+        const viewport = page.locator('.session-list-viewport')
+        const list = viewport.locator('.app-scroll-y')
+        const thumb = viewport.locator('.transient-scrollbar-fallback-thumb')
+        await expect(thumb).toBeVisible()
+        await list.evaluate(el => { el.scrollTop = 200 })
+        await expect.poll(() => thumb.evaluate(el => {
+            const bounds = el.getBoundingClientRect()
+            const host = el.closest('.session-list-viewport')!.getBoundingClientRect()
+            return bounds.top > host.top && Math.abs(host.right - bounds.right) < 8
+        })).toBe(true)
+        await page.setViewportSize({ width: 920, height: 700 })
+        await expectListScrollbar(page, 'left')
+        await page.setViewportSize({ width: 919, height: 700 })
+        await expectListScrollbar(page, 'right')
+    })
+}
+
+test.describe('desktop session list', () => {
+    test.use({ hasTouch: false, isMobile: false })
+    test('desktop PWA scrollbar stays left even in a narrow window', async ({ page }) => {
+        await openList(page, { displayMode: 'standalone', width: 1280 })
+        await expectListScrollbar(page, 'left')
+        await page.setViewportSize({ width: 480, height: 700 })
+        await expectListScrollbar(page, 'left')
+    })
+})
+
 test('standalone chat keeps the composer clear of the home indicator and keyboard', async ({ page, browserName }) => {
     // Reproduce the iPhone standalone path even on the desktop Chrome test runner.
     await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', {
@@ -1188,6 +1230,7 @@ test('an empty list with no authorized roots keeps all four destinations', async
 
 test('a regular phone browser keeps the top toolbar and install prompt', async ({ page }) => {
     await openList(page, { displayMode: 'browser' })
+    await expectListScrollbar(page, 'left')
     const toolbar = page.getByTestId('session-list-header-row')
     await expect(toolbar).toBeVisible()
     await expect(toolbar.getByRole('button', { name: '排序与筛选', exact: true })).toBeVisible()
