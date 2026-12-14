@@ -21,6 +21,7 @@ import {
 import { isFastServiceTier } from './codexFastMode'
 import { AgentQuotaStatus } from './AgentQuotaStatus'
 import { useTranslation, type I18nContextValue } from '@/lib/use-translation'
+import { useDesktopAnswerLabel } from '@/components/ToolCard/PermissionControl'
 import { useSessionHeaderMetadata } from '@/hooks/useSessionHeaderMetadata'
 import {
     getPendingRequestDetail,
@@ -208,11 +209,15 @@ export function StatusBar(props: {
         () => getPendingRequestEntries(props.agentState?.requests),
         [props.agentState?.requests]
     )
+    const answerLabel = useDesktopAnswerLabel()
     const connectionStatus = useMemo(
         () => getConnectionStatus(props.active, props.thinking, pendingRequests, props.voiceStatus, props.backgroundTaskCount ?? 0, t, locale),
         [props.active, props.thinking, pendingRequests, props.voiceStatus, props.backgroundTaskCount, t, locale]
     )
 
+    const singleLabel = pendingRequests.length === 1
+        ? answerLabel(pendingRequests[0]!.id) ?? connectionStatus.text
+        : connectionStatus.text
     const permissionMode = props.permissionMode
     // Copilot always shows permission (including Default) so model=auto sessions
     // still surface the bottom-right mode chip. Other flavors keep Codex-style
@@ -263,8 +268,8 @@ export function StatusBar(props: {
                             type="button"
                             data-glass-flat
                             className="chat-pending-action flex shrink-0 cursor-pointer items-center gap-1.5 text-left outline-none focus-visible:ring-1 focus-visible:ring-[var(--app-link)]"
-                            aria-label={connectionStatus.text}
-                            title={connectionStatus.text}
+                            aria-label={singleLabel}
+                            title={singleLabel}
                             onClick={() => props.onPendingRequestClick?.(pendingRequests[0]!.id)}
                         >
                             <span
@@ -272,7 +277,7 @@ export function StatusBar(props: {
                                 className={`h-2 w-2 rounded-full ${connectionStatus.dotColor} ${connectionStatus.isPulsing ? 'animate-pulse' : ''}`}
                             />
                             <span className={`whitespace-nowrap text-[0.8125rem] ${connectionStatus.color}`}>
-                                {connectionStatus.text}
+                                {singleLabel}
                             </span>
                             <span aria-hidden="true" className="ml-0.5 text-sm leading-none text-[var(--app-hint)]">›</span>
                         </ControlButton>
@@ -308,9 +313,9 @@ export function StatusBar(props: {
                                     <div className="flex flex-col">
                                         {pendingRequests.map((request) => {
                                             const detail = getPendingRequestDetail(request)
-                                            const label = request.kind === 'input'
+                                            const label = answerLabel(request.id) ?? (request.kind === 'input'
                                                 ? t('misc.inputRequired')
-                                                : t('misc.permissionRequired')
+                                                : t('misc.permissionRequired'))
                                             const moreLabel = detail.moreCount > 0
                                                 ? t('misc.moreQuestions', { count: detail.moreCount })
                                                 : null

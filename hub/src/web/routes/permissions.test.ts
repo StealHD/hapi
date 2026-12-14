@@ -37,12 +37,15 @@ function createSession(): Session {
 }
 
 function createApp(opts?: {
+    session?: Session
+    answerDesktopQuestion?: SyncEngine['answerDesktopQuestion']
     approvePermission?: SyncEngine['approvePermission']
     denyPermission?: SyncEngine['denyPermission']
     checkPermissionControl?: SyncEngine['checkPermissionControl']
 }) {
-    const session = createSession()
+    const session = opts?.session ?? createSession()
     const engine = {
+        answerDesktopQuestion: opts?.answerDesktopQuestion,
         resolveSessionAccess: () => ({ ok: true, sessionId: session.id, session }),
         approvePermission: opts?.approvePermission ?? (async () => {}),
         denyPermission: opts?.denyPermission ?? (async () => {}),
@@ -175,5 +178,83 @@ describe('permissions routes (tiann/hapi#1735)', () => {
         // Hono's default error handling turns an unhandled throw into a 500,
         // not a 409 — the route only special-cases PermissionRequestNotFoundError.
         expect(res.status).toBe(500)
+    })
+})
+
+describe('desktop question answers', () => {
+    const questionId = JSON.stringify(['request_user_input_async', 'call-1', 0])
+    const id = 'codex-async-question:' + JSON.stringify(['thread', questionId])
+    const path = '/api/sessions/session-1/permissions/' + encodeURIComponent(id) + '/answer'
+    const answers = { [questionId]: { answers: ['A', 'user_note: details'] } }
+
+    function fixture() {
+        const session = createSession()
+        session.metadata = {
+            path: '/project', host: 'Mac', flavor: 'codex', codexSessionId: 'thread',
+            codexDesktop: { home: 'a'.repeat(64), createdAt: 1, updatedAt: 2, mode: 'queue' }
+        }
+        session.agentState!.requests = { [id]: {
+            tool: 'request_user_input', toolCallId: id, desktopAnswer: 'ready',
+            arguments: { isBlocking: false, questions: [{ id: questionId, question: 'Which option?' }] }
+        } }
+        const calls: unknown[] = []
+        const app = createApp({
+            session,
+            answerDesktopQuestion: async (...args) => {
+                calls.push(args)
+                return { ok: true, status: 'queued' }
+            }
+        })
+        const send = (body: unknown = { answers }) => app.request(path, {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+        })
+        return { session, pending: session.agentState!.requests[id], send, calls }
+    }
+
+    it('passes the exact question and answers to the Runner without settling pending state', async () => {
+        const { send, calls, pending, session } = fixture()
+        for (const state of ['ready', 'sending', 'queued', 'unconfirmed'] as const) {
+            pending.desktopAnswer = state
+            const response = await send()
+            expect(response.status).toBe(200)
+            expect(await response.json()).toEqual({ ok: true, status: 'queued' })
+            expect(calls.at(-1)).toEqual(['session-1', { id, answers }])
+            expect(session.agentState?.requests?.[id]).toBe(pending)
+        }
+    })
+
+    it('rejects foreign fields, flat input, empty answers, extra keys and another question', async () => {
+        const { send, calls } = fixture()
+        for (const body of [
+            {}, { id, answers }, { answers, mode: 'yolo' }, { answers, approved: true },
+            { answers: { [questionId]: ['A'] } }, { answers: { other: { answers: ['B'] } } },
+            { answers: { ...answers, other: { answers: ['B'] } } },
+            { answers: { [questionId]: { answers: [] } } }, { answers: { [questionId]: { answers: ['  '] } } },
+            { answers: { [questionId]: { answers: ['A'], threadId: 'other' } } }
+        ]) expect((await send(body)).status).toBe(400)
+        expect(calls).toHaveLength(0)
+    })
+
+    it('never turns a stale, unsupported, blocking or child request into a root answer', async () => {
+        const checks: Array<(context: ReturnType<typeof fixture>) => void> = [
+            ({ session }) => { session.active = false },
+            ({ session }) => { session.metadata!.codexDesktop = undefined },
+            ({ session }) => { session.metadata!.flavor = 'claude' },
+            ({ session }) => { session.metadata!.codexSessionId = 'other-root' },
+            ({ session }) => { session.metadata!.conversationHistoryDiverged = true },
+            ({ pending }) => { pending.desktopAnswer = undefined },
+            ({ pending }) => { pending.tool = 'Bash' },
+            ({ pending }) => { pending.arguments = { isBlocking: true, questions: [{ id: questionId, question: 'Q' }] } }
+        ]
+        for (const change of checks) {
+            const current = fixture()
+            change(current)
+            expect((await current.send()).status).toBe(409)
+            expect(current.calls).toHaveLength(0)
+        }
+        const { session, send, calls } = fixture()
+        delete session.agentState!.requests![id]
+        expect((await send()).status).toBe(404)
+        expect(calls).toHaveLength(0)
     })
 })

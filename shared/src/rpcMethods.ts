@@ -6,6 +6,7 @@ export type SessionStopPreparationLease = { id: string; expiresAt: number }
 export const RPC_METHODS = {
     Permission: 'permission',
     CheckPermissionControl: 'permission-check-control',
+    AnswerDesktopQuestion: 'answer-desktop-question',
     Abort: 'abort',
     Switch: 'switch',
     SetSessionConfig: 'set-session-config',

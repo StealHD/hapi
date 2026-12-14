@@ -7,44 +7,6 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
 
 ```json
 {
-  "control_topics": [
-    "verification"
-  ],
-  "recorded_on": "2026-12-10",
-  "result": "手机 PWA 底栏直接打开创建项目表单。筛选面板横向排列显示、主机和排序，最多占可视视口的 35%，列表实时更新。固定 Wi-Fi 预览提供三台在线和一台离线的模拟主机。",
-  "status": "completed",
-  "task_id": "2026-12-10-hapi-pwa-project-and-live-filters",
-  "unresolved": [
-    "iPhone 主屏幕 PWA 真机尚待验收。"
-  ],
-  "validation": [
-    "Web 类型检查和构建通过。584 项定向测试以及 Chromium、WebKit 共 38 项浏览器测试通过，覆盖 320px 和 393px 的操作、组合筛选、日期、排序以及普通网页顶栏。",
-    "固定预览构建 808ea6943c8826f9 已通过浏览器验收。核对了四台模拟主机、跨主机同名项目、草稿筛选、两种时间排序，以及从底栏和项目行启动会话后返回的 Windows 主机及目录。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
-    "verification"
-  ],
-  "recorded_on": "2026-12-10",
-  "result": "手机 PWA 底栏增加统一的「搜索与筛选」入口。搜索框和筛选条件在同一个面板即时作用于列表，收起后保留查询和筛选。",
-  "status": "completed",
-  "task_id": "2026-12-10-hapi-pwa-search-and-filter-entry",
-  "unresolved": [
-    "iPhone 主屏幕 PWA 真机软键盘待验收。"
-  ],
-  "validation": [
-    "Web 类型检查和构建通过。363 项定向测试以及 Chromium、WebKit 共 38 项浏览器测试通过，覆盖 320px 与 393px、软键盘模拟、条件保留和普通网页顶栏。",
-    "固定预览构建 f49c84829dbe683d 已通过浏览器验收。从同一个面板用 HAPI 关键词、Windows 主机和工作中条件筛选，匹配数由 5 变为 4，再变为 1。"
-  ]
-}
-```
-
-```json
-{
   "control_topics": ["verification"],
   "recorded_on": "2026-12-10",
   "result": "手机独立 PWA 会话列表将首行移出状态栏模糊区域，只预留一次底部安全区，并在回到前台时重新测量键盘与底栏的位置。",
@@ -346,6 +308,25 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
 ```json
 {
   "control_topics": [
+    "verification"
+  ],
+  "recorded_on": "2026-12-13",
+  "result": "仅在独立 PWA 统一会话列表、创建、浏览、设置及设置子页顶栏。标题水平居中，玻璃操作按钮保持原位，滚动内容在标题下方渐隐。普通网页、聊天详情和底栏维持原样。",
+  "status": "completed",
+  "task_id": "2026-12-13-hapi-pwa-header-visual",
+  "unresolved": [
+    "仅本地开发和浏览器验证，未在 iPhone 真机验收或部署。"
+  ],
+  "validation": [
+    "Web 类型检查、生产构建和 610 项定向测试通过。最终构建在 Chrome、WebKit 的会话与目录浏览测试全部 110 项通过。",
+    "模拟数据覆盖浅色、深色、OLED、Nord 及 320、393、430、1280 像素宽度。WebKit 393 像素下对照 11 种状态，原有顶栏、Logo 和操作按钮边界一致。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
     "interface",
     "verification"
   ],
@@ -380,6 +361,26 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   "validation": [
     "Web 类型检查、生产构建和 327 项相关单元测试通过。",
     "Chromium 与 WebKit 共 8 项位置测试通过，覆盖 iOS 独立模式、标准独立模式、919 与 920 像素切换、普通手机浏览器及桌面 PWA。另有 15 项滚动与布局回归通过，覆盖自动隐藏、底栏返回位置、长列表末行及宽屏点击。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "interface",
+    "verification"
+  ],
+  "recorded_on": "2026-12-14",
+  "result": "PWA 单选可直接回答原生 Codex 根会话里的异步问题，支持保留备注、折叠面板和排队回执。Mac Runner 核对桌面进程和原问题后投递答案。阻塞输入和权限审批仍由原连接处理。",
+  "status": "completed",
+  "task_id": "2026-12-14-hapi-native-async-answer",
+  "unresolved": [
+    "独立桌面唤醒限于已核验的 macOS 客户端版本。未在 iPhone 和真实桌面会话之间完成验收。"
+  ],
+  "validation": [
+    "临时 Hub、手机模式浏览器和两个独立 Codex 进程验证原线程在下一轮调用对应测试工具，模型和桌面唤醒回调使用模拟实现。",
+    "Chrome 和 WebKit 移动视口的 8 项测试通过，覆盖一键回答、备注、折叠与重复发送保护。"
   ]
 }
 ```

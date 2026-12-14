@@ -40,6 +40,19 @@ describe('ApiClient error mapping', () => {
         expect(apiErrorMessage(undefined, 'fallback')).toBe('fallback')
     })
 
+    it('posts only nested answers to the encoded request path and requires a delivery status', async () => {
+        const api = new ApiClient('test-token')
+        const body = { answers: { choice: { answers: ['Alpha', 'user_note: details'] } }, mode: 'auto' }
+        fetchMock.mockResolvedValueOnce(Response.json({ ok: true, status: 'queued' }))
+        await expect(api.answerDesktopQuestion('s /', 'r/?', body)).resolves.toEqual({ ok: true, status: 'queued' })
+        expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/sessions/s%20%2F/permissions/r%2F%3F/answer',
+            expect.objectContaining({ method: 'POST', body: JSON.stringify({ answers: body.answers }) }))
+        for (const receipt of [{ ok: true }, { ok: true, status: 'approved' }, { ok: false, status: 'resolved' }]) {
+            fetchMock.mockResolvedValueOnce(Response.json(receipt))
+            await expect(api.answerDesktopQuestion('s', 'r', body)).rejects.toMatchObject({ code: 'operation_unconfirmed' })
+        }
+    })
+
     it('passes an optional maxBytes bound to session file reads', async () => {
         fetchMock.mockResolvedValueOnce(
             new Response(JSON.stringify({ success: true, content: '' }), { status: 200 })

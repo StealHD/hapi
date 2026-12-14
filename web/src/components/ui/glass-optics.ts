@@ -13,6 +13,19 @@ export const headerLensOptics: GlassOptics = {
     dark: { tint: 0.42, borderAlpha: 0.12 },
 }
 
+/** More frost at the rim as well as the center: a PWA row can pass
+ * directly under the icon while the toolbar itself stays stationary. */
+export const pwaHeaderLensOptics: GlassOptics = {
+    ...headerLensOptics,
+    clearBlur: 5.5,
+    clearBlurEdge: 3.5,
+    refraction: 0.65,
+    bendDepth: 0.85,
+    dispersion: 0.02,
+    light: 0.72,
+    dark: { tint: 0.55, borderAlpha: 0.13 },
+}
+
 /** Keep the bend near the edges so passing messages don't compete with the draft. */
 export const composerOptics: GlassOptics = {
     bevel: 0.55,

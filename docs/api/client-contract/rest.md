@@ -149,10 +149,23 @@ candidate. `canceled` can instead mean withdrawal after a transport disconnect.
 |---|---|---|
 | `POST /api/sessions/:id/permissions/:requestId/approve` | `{mode?, allowTools?: string[], decision?, answers?}` | `{ok: true}` |
 | `POST /api/sessions/:id/permissions/:requestId/deny` | `{decision?}` | `{ok: true}` |
+| `POST /api/sessions/:id/permissions/:requestId/answer` | `{answers: {[questionItemId]: {answers: string[]}}}` | `{ok: true, status}` |
+
+Use `/answer` only for the root Codex desktop question whose live request advertises
+`desktopAnswer: "ready"` and `arguments.isBlocking: false`. URL-encode the request
+map key and send exactly one nested answer using the question's original ID.
+Use `user_note: ` for free text. The Runner selects the native thread and constructs
+the reply. This route accepts no permission decisions or session settings.
+
+The response reports `sending`, `queued`, `unconfirmed` or `resolved`. While the
+request is outstanding, reflect `desktopAnswer` from the versioned session state.
+Acknowledge the actual choice from `completedRequests` after native history confirms
+it. If delivery is uncertain, refresh the session and avoid automatic resubmission.
+
 
 - `decision`: `'approved' | 'approved_for_session' | 'denied' | 'abort'`.
 - `mode`: optionally switch permission mode while approving; validated against the session flavor.
-- `answers` has **two formats**, matching the requesting tool: flat `Record<string, string[]>` (AskUserQuestion) or nested `Record<string, {answers: string[]}>` (request_user_input). Both routes 404 with `Request not found` if the id is not currently pending, and 409 `session_inactive` when the session is inactive.
+- `answers` has **two formats**, matching the requesting tool: flat `Record<string, string[]>` (AskUserQuestion) or nested `Record<string, {answers: string[]}>` (request_user_input). The approve and deny routes return 404 with `Request not found` if the id is not currently pending, and 409 `session_inactive` when the session is inactive.
 
 ### Session config — mode / model / effort (per flavor)
 

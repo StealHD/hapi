@@ -5,7 +5,7 @@ import { isIndeterminateError } from '../codexAppServerClient';
 import type { PermissionReply } from './permissions';
 import { record, string } from './gateway';
 
-type AsyncQuestion = {
+export type AsyncQuestion = {
     id: string;
     threadId: string;
     questionItemId: string;
@@ -56,8 +56,19 @@ export function asyncQuestionsForItem(threadId: string, value: unknown): AsyncQu
     });
 }
 
-type Pending = { question: AsyncQuestion; submitted: boolean };
+type DesktopAnswer = NonNullable<NonNullable<AgentState['requests']>[string]['desktopAnswer']>;
+type Pending = { question: AsyncQuestion; submitted: boolean; desktopAnswer?: DesktopAnswer };
 type Resolution = { status: 'resolved'; answer: string } | { status: 'canceled'; decision?: 'denied' };
+
+export function questionAnswerText(question: AsyncQuestion, values: string[]): string {
+    const answer = values.filter(value => value !== 'None of the above' || question.options.includes(value))
+        .map(value => !question.options.includes(value) && value.startsWith('user_note: ') ? value.slice('user_note: '.length) : value)
+        .join('\n');
+    if (!answer.trim()) throw new Error('An answer is required');
+    return `<send_user_message_question_reply>\n${JSON.stringify([{
+        answer, question: question.title, questionItemId: question.questionItemId
+    }])}\n</send_user_message_question_reply>`;
+}
 
 /** Reuses the existing question UI; replies are native user input, never RPC responses. */
 export class SharedCodexAsyncQuestions {
@@ -77,6 +88,24 @@ export class SharedCodexAsyncQuestions {
             throw new SessionControlError('operation_unconfirmed', 'Wait for Codex to confirm the previous answer before retrying.');
         }
         return pending?.question.threadId;
+    }
+
+    desktopQuestions(threadId: string) {
+        return [...this.pending.values()].filter(p => p.question.threadId === threadId);
+    }
+
+    isResolved(id: string): boolean { return this.completed.get(id)?.status === 'resolved'; }
+
+    setDesktopAnswer(id: string, status: DesktopAnswer | undefined): void {
+        const pending = this.pending.get(id);
+        if (!pending || this.closed || pending.desktopAnswer === status) return;
+        pending.desktopAnswer = status;
+        pending.submitted = !!status && status !== 'ready';
+        this.session.updateAgentState(state => {
+            const request = state.requests?.[id];
+            if (!request) return state;
+            return { ...state, requests: { ...state.requests, [id]: { ...request, desktopAnswer: status } } };
+        });
     }
 
     observeItem(threadId: string, value: unknown): void {
@@ -140,13 +169,7 @@ export class SharedCodexAsyncQuestions {
         const raw = reply.answers?.[question.questionItemId];
         const values = Array.isArray(raw) ? raw : raw?.answers;
         if (!values?.length) throw new Error('An answer is required');
-        const answer = values.filter(value => value !== 'None of the above' || question.options.includes(value))
-            .map(value => !question.options.includes(value) && value.startsWith('user_note: ') ? value.slice('user_note: '.length) : value)
-            .join('\n');
-        if (!answer.trim()) throw new Error('An answer is required');
-        const text = `<send_user_message_question_reply>\n${JSON.stringify([{
-            answer, question: question.title, questionItemId: question.questionItemId
-        }])}\n</send_user_message_question_reply>`;
+        const text = questionAnswerText(question, values);
         pending.submitted = true;
         try {
             await this.submit(question.threadId, text, `${question.id}:answer`);

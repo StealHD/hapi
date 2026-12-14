@@ -21,6 +21,8 @@ import { record, string } from './gateway'
 import { loadedThreadIds, requireLoadedThread } from './attached'
 import { AttachedHistoryChangedError, validateAttachedHistory } from './attachedHistory'
 import { SharedCodexRoot } from './root'
+import { createDesktopWake } from './desktopWake'
+import { SessionControlError } from '@hapi/protocol/rpcMethods'
 
 type Open = Extract<CodexDesktopRequest, { action: 'open' }>
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -183,6 +185,18 @@ export async function runDesktopWorker(raw: string): Promise<void> {
     const root: SharedCodexRoot = new SharedCodexRoot(bootstrap, {
         directory: join(runtimeDirectory(), 'queues'), generation: randomUUID(), endpoint: endpoint ?? '',
         attached: true, desktop: endpoint ? 'desktop' : 'view',
+        desktopWake: createDesktopWake(threadId, codexHome()),
+        validateDesktopAnswer: async thread => {
+            const meta = bootstrap.session.getMetadata()
+            const native = desktopThread(thread)
+            if (!native || native.id !== threadId || native.cwd !== cwd || meta?.codexSessionId !== threadId
+                || meta.machineId !== (await readSettings()).machineId || meta.path !== cwd
+                || meta.codexDesktop?.home !== request.home || request.home !== homeKey()
+                || meta.codexDesktop.missing || meta.conversationHistoryDiverged || meta.lifecycleState === 'archived'
+                || (thread.threadSource == null && (await nonUserDesktopIds(codexHome(), [threadId])).has(threadId))) {
+                throw new SessionControlError('permission_thread_unavailable', 'The desktop conversation has changed.')
+            }
+        },
         beforeSubscribe: id => requireLoadedThread(root.client, id),
         settingsFor: () => undefined,
         create: async () => { throw new Error('Create new threads from the session list') },

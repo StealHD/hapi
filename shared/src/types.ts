@@ -2,6 +2,8 @@ export type {
     AgentState,
     AgentStateCompletedRequest,
     AgentStateRequest,
+    DesktopAnswerRequest,
+    DesktopAnswerResult,
     AttachedJob,
     AttachedJobPatch,
     AttachedJobStatus,

@@ -9,10 +9,11 @@ import type { Machine, SessionSummary } from '@/types/api'
 import { GlassButton } from './liquid-glass/glass-button'
 import { MachineHostIcon } from './MachineHostIcon'
 import { ControlButton } from './ui/glass-controls'
-import { headerLensOptics } from './ui/glass-optics'
+import { headerLensOptics, pwaHeaderLensOptics } from './ui/glass-optics'
 import './recent-session-activity.css'
 
 export function ActivityViewToggle(props: {
+    pwa?: boolean
     value: SessionActivityGrouping
     onChange: (value: SessionActivityGrouping) => void
 }) {
@@ -21,7 +22,7 @@ export function ActivityViewToggle(props: {
     return (
         <GlassButton
             material="clear"
-            optics={headerLensOptics}
+            optics={props.pwa ? pwaHeaderLensOptics : headerLensOptics}
             aria-label={t('sessions.activity.view')}
             aria-pressed={byHost}
             title={t(byHost ? 'sessions.activity.bySession' : 'sessions.activity.byMachine')}

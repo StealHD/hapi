@@ -16,6 +16,7 @@ type Reply = PermissionReply;
 type Pending = { nativeId: string | number; threadId: string; turnId?: string; toolCallId: string; userInput: boolean; input: unknown; submitted: boolean; answer(reply: Reply): void; cancel(error: Error): void };
 type PermissionControl = {
     pendingAsyncThread(id: string): string | undefined;
+    canDismiss?(id: string): boolean;
     verify(threadId: string, allowAcquire: boolean, asyncQuestion: boolean): Promise<void>;
     reportError(threadId: string, error: unknown): never;
 };
@@ -48,6 +49,11 @@ export class SharedCodexPermissions {
         });
         session.rpcHandlerManager.registerHandler(RPC_METHODS.Permission, async (raw: unknown) => {
             const reply = ReplySchema.parse(raw);
+            // Dismiss only the optional local card. Native callbacks still require control.
+            if (!reply.approved && this.control?.canDismiss?.(reply.id)) {
+                if (await this.answerAsyncQuestion?.(reply)) return;
+                throw new SessionControlError('permission_request_inactive', 'The question is no longer pending.');
+            }
             const threadId = this.control ? await this.verifyControl(reply.id, false) : undefined;
             try {
                 await this.applyReply(reply);
