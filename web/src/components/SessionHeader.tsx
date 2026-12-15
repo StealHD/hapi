@@ -19,6 +19,7 @@ import { ArchiveSessionDialog } from '@/components/ArchiveSessionDialog'
 import { DeleteSessionDialog } from '@/components/DeleteSessionDialog'
 import { useScratchlistCount } from '@/lib/use-scratchlist-count'
 import { formatReopenError } from '@/lib/reopenError'
+import { isArchivedSession, unarchiveAction } from '@/lib/sessionUnarchive'
 import { formatReasoningLabel, getReasoningEffortForFlavor } from '@/lib/codexStatusLabels'
 import { retargetSharePendingTransfer } from '@/lib/sharePendingState'
 import { getSessionModelLabel } from '@/lib/sessionModelLabel'
@@ -292,13 +293,14 @@ export function SessionHeader(props: {
         }
     }, [githubPrAwarenessEnabled, primaryPrRef, prChipDisplay, prClockTick, t])
 
-    const { archiveSession, reopenSession, renameSession, upsertExternalRef, removePrimaryExternalRef, suggestSessionTitle, updateSessionSummary, setPinMode, deleteSession, isPending: isActionPending } = useSessionActions(
+    const { archiveSession, unarchiveSession, reopenSession, renameSession, upsertExternalRef, removePrimaryExternalRef, suggestSessionTitle, updateSessionSummary, setPinMode, deleteSession, isPending: isActionPending } = useSessionActions(
         api,
         session.id,
         session.metadata?.flavor ?? null
     )
     const isArchiving = useIsMutating({ mutationKey: sessionArchiveMutationKey(session.id), exact: true }) > 0
     const isPending = isActionPending || isArchiving
+    const archived = isArchivedSession(session)
     const [reopenError, setReopenError] = useState<string | null>(null)
 
     const handleSetPinMode = async (mode: 'none' | 'project' | 'global') => {
@@ -675,7 +677,9 @@ export function SessionHeader(props: {
                 onSyncPi={api && piSessionId && !session.active ? handleSyncPi : undefined}
                 abortAction={props.abortAction}
                 onArchive={() => setArchiveOpen(true)}
-                onReopen={props.canReopen === false ? undefined : handleReopen}
+                onUnarchive={archived && api ? unarchiveAction(unarchiveSession, title, addToast, t) : undefined}
+                unarchivePending={isPending}
+                onReopen={props.canReopen === false || (archived && session.metadata?.codexDesktop) ? undefined : handleReopen}
                 reopenDisabledReason={props.reopenDisabledReason}
                 reopenHint={props.reopenHint}
                 onDelete={() => setDeleteOpen(true)}

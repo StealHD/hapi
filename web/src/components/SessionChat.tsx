@@ -1,4 +1,5 @@
 import { ChatGlassProvider } from '@/components/ui/ChatGlassSurface'
+import { isArchivedSession } from '@/lib/sessionUnarchive'
 import { ComposerPanelArea } from '@/components/AssistantChat/ComposerPanels'
 import { ControlButton } from '@/components/ui/glass-controls'
 import { getPendingRequestMap } from '@hapi/protocol'
@@ -680,6 +681,8 @@ const ABORT_ERROR_MESSAGES: Partial<Record<string, string>> = {
     rpc_target_missing: 'composer.abortDisconnected',
 }
 
+type SessionControl = 'model' | 'effort' | 'permission' | 'mode' | 'fast' | 'switch' | 'clear'
+
 type PendingRequestNavigation = {
     requestId: string
     revealOnly?: boolean
@@ -837,7 +840,7 @@ function SessionChatInner(props: SessionChatProps) {
     const { conciseChatMode, setConciseChatMode } = useConciseChatMode()
     const { groupingMode: toolGroupingMode } = getToolCardDisplayPresentation(toolCardDisplayMode)
     const [historyActionPending, setHistoryActionPending] = useState(false)
-    const [configurationPending, setConfigurationPending] = useState(false)
+    const [pendingControl, setPendingControl] = useState<SessionControl | null>(null)
     const controlInFlight = useRef(false)
     const [controlError, setControlError] = useState<{ message: string; transient: boolean } | null>(null)
     useEffect(() => {
@@ -893,7 +896,8 @@ function SessionChatInner(props: SessionChatProps) {
         setRewindForkFallback(null)
         forkFlow.openFork(localId)
     }, [forkFlow, rewindForkFallback])
-    const readOnly = Boolean(props.desktopHistory)
+    const archivedDesktop = Boolean(props.session.metadata?.codexDesktop) && isArchivedSession(props.session)
+    const readOnly = Boolean(props.desktopHistory) || archivedDesktop
     // The panel, status bar, timeline, deep links and voice assistant must
     // all see the same set. A 409 withdraws the form even before REST or SSE
     // delivers the terminal state (which may include a real native answer).
@@ -914,7 +918,8 @@ function SessionChatInner(props: SessionChatProps) {
         props.messages.length,
         props.cursorChatOnDisk
     )
-    const inactiveBanner = !readOnly && inactiveSessionBannerKey(props.session, Boolean(props.checkingSession), inactiveCanResume)
+    const inactiveBanner = (!props.desktopHistory || archivedDesktop)
+        && inactiveSessionBannerKey(props.session, Boolean(props.checkingSession), inactiveCanResume)
     const terminalSupported = isRemoteTerminalSupported(props.session.metadata)
     // Offer the agent terminal only for an ACTIVE PTY session: a 'remote'/SDK
     // session has no agent PTY, and an archived/inactive one has no live PTY (and
@@ -2079,10 +2084,10 @@ function SessionChatInner(props: SessionChatProps) {
         })
     }, [haptic, t])
 
-    const runSessionControl = useCallback(async <Result,>(request: () => Promise<Result>) => {
+    const runSessionControl = useCallback(async <Result,>(control: SessionControl, request: () => Promise<Result>) => {
         if (controlInFlight.current) return null
         controlInFlight.current = true
-        setConfigurationPending(true)
+        setPendingControl(control)
         setControlError(null)
         try {
             const result = await request()
@@ -2098,27 +2103,27 @@ function SessionChatInner(props: SessionChatProps) {
                 // The operation outcome is authoritative even if the refresh fails.
             }
             controlInFlight.current = false
-            setConfigurationPending(false)
+            setPendingControl(null)
         }
     }, [haptic, props.onRefresh, reportControlError])
 
     const needsPermissionConfirmation = props.sendError?.code === 'desktop_permission_changed'
     const handlePermissionModeChange = useCallback(async (mode: PermissionMode) => {
         if (controlledByUser && agentFlavor === 'opencode' && mode === 'plan') return
-        const result = await runSessionControl(() => setPermissionMode(mode))
+        const result = await runSessionControl('permission', () => setPermissionMode(mode))
         if (result && needsPermissionConfirmation) props.onClearSendError?.()
     }, [agentFlavor, controlledByUser, needsPermissionConfirmation, props.onClearSendError, runSessionControl, setPermissionMode])
 
     const handleCollaborationModeChange = useCallback((mode: CodexCollaborationMode) => {
-        void runSessionControl(() => setCollaborationMode(mode))
+        void runSessionControl('mode', () => setCollaborationMode(mode))
     }, [runSessionControl, setCollaborationMode])
 
     const handleCopilotAgentModeChange = useCallback((mode: CopilotAgentMode) => {
-        void runSessionControl(() => setCopilotAgentMode(mode))
+        void runSessionControl('mode', () => setCopilotAgentMode(mode))
     }, [runSessionControl, setCopilotAgentMode])
 
     // Model mode change handler
-    const handleModelChange = useCallback(async (model: SessionModelSelection) => {
+    const handleModelChange = useCallback(async (model: SessionModelSelection, control: 'model' | 'effort' = 'model') => {
         const previousModelReasoningEffort = props.session.modelReasoningEffort
         const shouldClearReasoningEffort = shouldClearReasoningEffortForModelChange({
             agentFlavor,
@@ -2141,7 +2146,7 @@ function SessionChatInner(props: SessionChatProps) {
                 claudeModels: claudeModelsState.availableModels
             })
 
-        await runSessionControl(() => applyModelChangeWithReasoningRollback({
+        await runSessionControl(control, () => applyModelChangeWithReasoningRollback({
             model,
             previousModelReasoningEffort,
             shouldClearReasoningEffort,
@@ -2184,7 +2189,7 @@ function SessionChatInner(props: SessionChatProps) {
 
     const handleCursorEffortChange = useCallback(async (wireId: string | null) => {
         if (!cursorPicker) {
-            await enqueueCursorModelApply(() => handleModelChange(wireId))
+            await enqueueCursorModelApply(() => handleModelChange(wireId, 'effort'))
             return
         }
         const plan = resolveSessionCursorModelChange({
@@ -2198,21 +2203,21 @@ function SessionChatInner(props: SessionChatProps) {
             console.error(plan.reason)
             return
         }
-        await enqueueCursorModelApply(() => handleModelChange(plan.wireId))
+        await enqueueCursorModelApply(() => handleModelChange(plan.wireId, 'effort'))
     }, [cursorPicker, cursorSelectedBase, enqueueCursorModelApply, handleModelChange, props.session.model])
 
     const handleModelReasoningEffortChange = useCallback((effort: string | null) => {
-        void runSessionControl(() => setModelReasoningEffort(effort))
+        void runSessionControl('effort', () => setModelReasoningEffort(effort))
     }, [runSessionControl, setModelReasoningEffort])
 
     const handleEffortChange = useCallback((effort: string | null) => {
-        void runSessionControl(() => agentFlavor === 'agy'
+        void runSessionControl('effort', () => agentFlavor === 'agy'
             ? setModel(agyCurrentModel, { effort })
             : setEffort(effort))
     }, [agentFlavor, agyCurrentModel, runSessionControl, setModel, setEffort])
 
     const handleServiceTierChange = useCallback((serviceTier: string | null) => {
-        void runSessionControl(() => setServiceTier(serviceTier))
+        void runSessionControl('fast', () => setServiceTier(serviceTier))
     }, [runSessionControl, setServiceTier])
 
     const handleAbort = useCallback(async () => {
@@ -2233,12 +2238,12 @@ function SessionChatInner(props: SessionChatProps) {
     }, [abortSession, codexTurnId, props.onRefresh, reportControlError, t])
 
     const handleSwitchToRemote = useCallback(async () => {
-        const applied = await runSessionControl(switchSession)
+        const applied = await runSessionControl('switch', switchSession)
         if (!applied) throw new Error('Remote control switch was not confirmed')
     }, [runSessionControl, switchSession])
 
     const handleClearConversation = useCallback(async () => {
-        const applied = await runSessionControl(() => props.api.clearConversation(props.session.id))
+        const applied = await runSessionControl('clear', () => props.api.clearConversation(props.session.id))
         return applied?.result.sessionId ?? null
     }, [props.api, props.session.id, runSessionControl])
 
@@ -2450,7 +2455,7 @@ function SessionChatInner(props: SessionChatProps) {
             <SessionHeader
                 desktopControl={compactDesktop ? {
                     history: props.desktopHistory,
-                    retry: props.desktopHistory ? props.onDesktopRetry : !props.session.active ? props.onSettingsReconnect : undefined,
+                    retry: archivedDesktop ? undefined : props.desktopHistory ? props.onDesktopRetry : !props.session.active ? props.onSettingsReconnect : undefined,
                     pending: props.settingsReconnecting
                 } : undefined}
                 session={props.session}
@@ -2879,7 +2884,9 @@ function SessionChatInner(props: SessionChatProps) {
                         contextWindow={contextUsage?.contextWindow ?? piContextWindow}
                         contextModel={contextUsage?.model ?? props.session.model}
                         controlledByUser={controlledByUser}
-                        configurationPending={configurationPending}
+                        configurationPending={pendingControl !== null}
+                        controlPendingLabel={pendingControl ? t(`composer.pending.${pendingControl}`) : undefined}
+                        onDismissControlError={controlError && !controlError.transient ? () => setControlError(null) : undefined}
                         controlError={controlError?.message ?? null}
                         phoneLayout={phoneLayout}
                         onClearConversation={props.session.metadata?.capabilities?.concurrentClients ? handleClearConversation : undefined}
@@ -2890,7 +2897,7 @@ function SessionChatInner(props: SessionChatProps) {
                                 : !props.session.active
                                     ? {
                                         message: t('composer.settingsOffline'),
-                                        action: props.onSettingsReconnect ? {
+                                        action: !archivedDesktop && props.onSettingsReconnect ? {
                                             label: t('chat.sendError.sessionInactive.action'),
                                             onClick: props.onSettingsReconnect,
                                             pending: props.settingsReconnecting,

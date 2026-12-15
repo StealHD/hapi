@@ -3,16 +3,17 @@ import { expect, test, type Page, type Route } from '@playwright/test'
 
 test.use({ serviceWorkers: 'block' })
 
-async function mockDesktop(page: Page, diverged = true) {
+async function mockDesktop(page: Page, diverged = true, archived = false) {
     // Use the real session route, message store and composer, with a local Hub fixture.
     const now = Date.now()
     const session = {
         id: 'desktop', namespace: 'fixture', seq: 20, createdAt: now, updatedAt: now,
-        active: !diverged, activeAt: now, thinking: false, thinkingAt: 0,
+        active: !diverged && !archived, activeAt: now, thinking: false, thinkingAt: 0,
         hasConversationContent: true, contentRevision: 20,
         metadata: {
             name: 'Desktop chat', path: '/work', host: 'Mac', machineId: 'mac', flavor: 'codex',
             codexSessionId: 'thread', conversationHistoryDiverged: diverged,
+            lifecycleState: archived ? 'archived' : undefined,
             codexDesktop: { mode: 'desktop', home: 'a'.repeat(64), createdAt: now, updatedAt: now },
         },
         metadataVersion: 1, agentStateVersion: 1,
@@ -48,6 +49,13 @@ async function mockDesktop(page: Page, diverged = true) {
         if (path === '/api/sessions') return route.fulfill({ json: { sessions: [session] } })
         if (path === '/api/sessions/desktop') return route.fulfill({ json: { session } })
         if (path === '/api/machines') return route.fulfill({ json: { machines: [] } })
+        if (path.endsWith('/unarchive')) {
+            expect(request.method()).toBe('POST')
+            writes.push(path)
+            session.metadata.lifecycleState = undefined
+            session.metadataVersion++
+            return route.fulfill({ json: { ok: true } })
+        }
         if (path.endsWith('/desktop/open')) {
             expect(request.method()).toBe('POST')
             const body = request.postDataJSON()
@@ -215,6 +223,23 @@ test('returning online retries the verified session once without a second histor
     })
     await expect(composer).toBeEnabled()
     expect(opens).toEqual([{ recheck: true }, null])
+})
+
+test('PWA unarchives the selected Mac chat without starting it or sending a message', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 780 })
+    const { composer, opens, writes } = await mockDesktop(page, false, true)
+    await page.goto('/sessions/desktop')
+    await expect(page.getByText(/请先在右上角菜单中取消归档/)).toBeVisible()
+    await expect(composer).toBeDisabled()
+    await page.locator('.chat-header-action[aria-haspopup="menu"]').click()
+    await expect(page.getByRole('menuitem', { name: '重新打开' })).toHaveCount(0)
+    await page.getByRole('menuitem', { name: '取消归档', exact: true }).click()
+    await expect(page.getByText(/请先在右上角菜单中取消归档/)).toHaveCount(0)
+    await expect(page.getByText('History row 20', { exact: true })).toBeVisible()
+    await page.clock.fastForward(30_000)
+    expect(opens).toEqual([])
+    expect(writes).toEqual(['/api/sessions/desktop/unarchive'])
+    await expect(page).toHaveURL(/\/sessions\/desktop$/)
 })
 
 test('PWA keeps desktop state and reconnect inside one header control', async ({ page }) => {

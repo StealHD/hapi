@@ -4,6 +4,9 @@ import type { Session } from '@/types/api'
 /** Transport liveness alone cannot tell whether the agent process has stopped. */
 export function inactiveSessionBannerKey(session: Pick<Session, 'active' | 'metadata'>, checking: boolean, resumable: boolean) {
     if (session.active) return null
+    if (session.metadata?.codexDesktop && session.metadata.lifecycleState === 'archived') {
+        return 'session.inactive.archivedDesktop'
+    }
     if (checking) return 'session.inactive.checking'
     if (session.metadata?.lifecycleState === 'archived') {
         return resumable ? 'session.inactive.autoResume' : 'session.inactive.cannotResume'
@@ -53,7 +56,8 @@ export function inactiveSessionCanResume(
     userMessageCount: number,
     cursorChatOnDisk?: boolean,
 ): boolean {
-    if (session.metadata?.codexDesktop && session.metadata.conversationHistoryDiverged) return false
+    if (session.metadata?.codexDesktop && (session.metadata.conversationHistoryDiverged
+        || session.metadata.lifecycleState === 'archived' || session.metadata.codexDesktop.projectIndex)) return false
     if (session.active) {
         return true
     }

@@ -4110,6 +4110,25 @@ export class SyncEngine {
         return 'ready'
     }
 
+    /** Restore visibility only. Reconnecting and native archive operations are separate. */
+    unarchiveSession(sessionId: string, namespace: string): boolean {
+        const access = this.sessionCache.resolveSessionAccess(sessionId, namespace)
+        if (!access.ok) return false
+        const { session } = access
+        if (session.active || session.metadata?.lifecycleState !== 'archived'
+            || this.archiveRequests.has(sessionId) || this.historyActionsInFlight.has(sessionId)
+            || this.archivedForkPending(sessionId, namespace) || session.metadata.codexResumePending
+            || session.metadata.ptyResumeAttempt || this.ptyResumeQuarantinedIds.has(sessionId)
+            || this.isPiResumeBlocked(sessionId) || this.isOpenCodeClearSource(session)
+            || this.openCodeRewindPending(sessionId)) return false
+        this.historyActionsInFlight.add(sessionId)
+        try {
+            return this.sessionCache.unarchiveSession(session)
+        } finally {
+            this.historyActionsInFlight.delete(sessionId)
+        }
+    }
+
     async archiveSession(sessionId: string): Promise<void> {
         if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
         const existing = this.archiveRequests.get(sessionId)

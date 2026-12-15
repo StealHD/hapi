@@ -1156,8 +1156,9 @@ describe('filterSessionsForListStatus', () => {
                 heartbeatAt: Date.now(), startedAt: 1, updatedAt: 1
             }
         })
-        const archived = base('archived')
-        const ids = filterSessionsForListStatus([job, archived], 'archived', null).map(s => s.id)
+        const archived = base('archived', { metadata: { path: '/p', lifecycleState: 'archived' } })
+        const offline = base('offline')
+        const ids = filterSessionsForListStatus([job, archived, offline], 'archived', offline.id).map(s => s.id)
         expect(ids).toEqual(['archived'])
     })
 })

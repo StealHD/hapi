@@ -149,6 +149,7 @@ import {
 } from '@/lib/sessionLastSeen'
 import { useSessionRowTooltipIds } from '@/components/HoverTooltip'
 import { formatReopenError } from '@/lib/reopenError'
+import { isArchivedSession, unarchiveAction } from '@/lib/sessionUnarchive'
 import { resolveCursorReopenGate } from '@/lib/sessionResume'
 import { getSessionTitle, hasSessionTitleSignal } from '@/lib/sessionTitle'
 import { getWorktreeSessionLabel, isCodexWorktreeSession } from '@/lib/sessionWorktreeLabel'
@@ -560,8 +561,8 @@ export function filterActiveSessionsOnly(sessions: SessionSummary[], selectedSes
 }
 
 /**
- * List-view status filter with the #1404 jobs exception on "active": idle rows
- * that still have a running attachedJob stay visible (and stay out of archived).
+ * Active includes open sessions and running jobs. Only an explicit lifecycle
+ * marker puts a row in the archive. A disconnected session can still be idle.
  */
 export function filterSessionsForListStatus(
     sessions: SessionSummary[],
@@ -570,10 +571,7 @@ export function filterSessionsForListStatus(
 ): SessionSummary[] {
     if (status === 'all') return sessions
     if (status === 'active') return filterActiveSessionsOnly(sessions, selectedSessionId)
-    return sessions.filter(session =>
-        session.id === selectedSessionId
-        || (!session.active && !hasUnarchivedJob(session))
-    )
+    return sessions.filter(isArchivedSession)
 }
 
 // "Unread only" view: same rule as above, the open session always stays visible.
@@ -1657,7 +1655,7 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
         ? t('session.action.reopenCursorUnverified')
         : undefined
 
-    const { archiveSession, reopenSession, renameSession, upsertExternalRef, removePrimaryExternalRef, suggestSessionTitle, updateSessionSummary, setPinMode, isPending } = useSessionActions(
+    const { archiveSession, unarchiveSession, reopenSession, renameSession, upsertExternalRef, removePrimaryExternalRef, suggestSessionTitle, updateSessionSummary, setPinMode, isPending } = useSessionActions(
         api,
         s.id,
         s.metadata?.flavor ?? null
@@ -1762,6 +1760,9 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
     // The row can turn inactive before the archive request settles (the hub
     // still confirms cleanup); keep the spinner until it does.
     const canArchive = s.active || isLiveLifecycleState(s.metadata?.lifecycleState)
+    const archived = isArchivedSession(s)
+    const sessionName = getSessionTitle(s)
+    const handleUnarchive = unarchiveAction(unarchiveSession, sessionName, addToast, t)
     const showQuickArchive = s.active || quickArchivePending
     const quickActionCount = (showQuickUnpin ? 1 : 0) + (showQuickArchive ? 1 : 0)
     const hasQuickAction = quickActionCount > 0
@@ -1777,7 +1778,10 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                 body: getSessionTitle(s),
                 sessionId: s.id,
                 url: `/sessions/${s.id}`,
-                action: {
+                action: s.metadata?.codexDesktop ? {
+                    label: t('session.action.unarchive'),
+                    onClick: handleUnarchive
+                } : {
                     label: t('session.action.reopen'),
                     onClick: () => void handleReopen((message) => addToast({
                         title: t('dialog.reopen.errorTitle'),
@@ -1834,7 +1838,6 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
         event.preventDefault()
         onSelect(s.id, undefined, undefined, pendingRequestId)
     }
-    const sessionName = getSessionTitle(s)
     // Read only while the menu is open: it consults the unconfirmed-archive store.
     const canDissolveGroup = menuOpen && api && groupMembers && groupMembers.length > 0
         ? getGroupDissolveTargets(s, groupMembers, api.getReadStateScope?.() ?? null).live.length > 0
@@ -1994,7 +1997,9 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
                 forkDisabledReason={forkDisabledReason}
                 onArchive={() => setArchiveOpen(true)}
                 onDissolveGroup={canDissolveGroup ? () => setDissolveOpen(true) : undefined}
-                onReopen={cursorReopenDisabledReason ? undefined : () => void handleReopen()}
+                onUnarchive={archived && api ? handleUnarchive : undefined}
+                unarchivePending={isPending || quickArchivePending}
+                onReopen={cursorReopenDisabledReason || (archived && s.metadata?.codexDesktop) ? undefined : () => void handleReopen()}
                 reopenDisabledReason={cursorReopenDisabledReason}
                 reopenHint={cursorReopenUnverifiedHint}
                 onDelete={() => props.onRequestDelete(s)}
@@ -2527,9 +2532,11 @@ export function SessionList(props: {
     // Keep status filtering separate from the unread lens. Machine choices are
     // derived from this set, so selecting a machine with no unread matches must
     // stay an empty intersection instead of falling back to another machine.
+    // The explicit archive view must remain reachable even for hidden
+    // worktrees, missing desktop rows and records deduplicated in All.
     const allSessions = useMemo(
-        () => filterSessionsForListStatus(sidebarSessions, listView.status, selectedSessionId),
-        [sidebarSessions, selectedSessionId, listView.status]
+        () => filterSessionsForListStatus(listView.status === 'archived' ? props.sessions : sidebarSessions, listView.status, selectedSessionId),
+        [props.sessions, sidebarSessions, selectedSessionId, listView.status]
     )
     const unreadSessionCount = useMemo(
         () => getUnreadSessionCount(readableSessions),

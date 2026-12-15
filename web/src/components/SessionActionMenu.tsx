@@ -91,6 +91,8 @@ type SessionActionMenuProps = {
     onSyncPi?: () => void
     abortAction?: SessionAbortAction
     onArchive: () => void
+    onUnarchive?: () => void
+    unarchivePending?: boolean
     /** Present on a group leader whose group still has sessions to archive. */
     onDissolveGroup?: () => void
     onReopen?: () => void
@@ -298,6 +300,8 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
         onSyncPi,
         abortAction,
         onArchive,
+        onUnarchive,
+        unarchivePending,
         onDissolveGroup,
         onReopen,
         reopenDisabledReason,
@@ -626,6 +630,18 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                 ) : null}
                 {!sessionActive && (
                     <>
+                        {onUnarchive && (
+                            <ControlButton
+                                type="button"
+                                role="menuitem"
+                                className={`${baseItemClassName} hover:bg-[var(--app-subtle-bg)] disabled:opacity-50`}
+                                disabled={unarchivePending}
+                                onClick={() => { onClose(); onUnarchive() }}
+                            >
+                                <ArchiveIcon className="h-[18px] w-[18px] text-[var(--app-hint)]" />
+                                {t('session.action.unarchive')}
+                            </ControlButton>
+                        )}
                         {onReopen || reopenDisabledReason || reopenHint ? (
                             <>
                                 <ControlButton

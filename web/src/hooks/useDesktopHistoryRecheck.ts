@@ -34,12 +34,22 @@ export function useDesktopHistoryRecheck(
     const desktop = metadata?.codexDesktop
     const diverged = Boolean(desktop && metadata?.conversationHistoryDiverged === true)
     const blocked = Boolean(desktop && metadata?.codexDesktopHistoryBlocked)
+    // Unarchive edits metadata only. A detail refresh (including the SSE
+    // echo) must not start a worker in the tab that has the archive open.
+    // Explicit reconnect still works, and a fresh visit opens normally.
+    const archived = Boolean(desktop && session?.id === sessionId && metadata?.lifecycleState === 'archived')
+    const [archiveView, setArchiveView] = useState<{ api: ApiClient | null; sessionId: string } | null>(null)
+    const held = archived || (archiveView?.sessionId === sessionId && archiveView.api === api && !session?.active)
+    useEffect(() => {
+        if (archived) setArchiveView({ api, sessionId })
+        else if (!held) setArchiveView(null)
+    }, [api, sessionId, archived, held])
     const eligible = Boolean(desktop && metadata?.flavor === 'codex' && session?.id === sessionId
         && !desktop.missing && !desktop.projectIndex && !metadata.codexDesktopHistoryBlocked && !metadata.codexRuntime
-        && metadata.lifecycleState !== 'archived')
+        && !held)
     const key = JSON.stringify([sessionId, metadata?.machineId, metadata?.codexSessionId, desktop?.home])
     const [attempt, setAttempt] = useState<{ api: ApiClient | null; key: string; state: DesktopHistoryStatus } | null>(null)
-    const current = attempt?.key === key && attempt.api === api ? attempt : null
+    const current = !held && attempt?.key === key && attempt.api === api ? attempt : null
     const online = useOnlineStatus()
     const busy = current?.state === 'connecting' || current?.state === 'checking' || current?.state === 'reconnecting'
     const recovered = Boolean(session?.active && !diverged && !blocked)
@@ -118,5 +128,5 @@ export function useDesktopHistoryRecheck(
         }
     }, [api, key, sessionId, opening])
 
-    return { status, retry: retryable ? retry : undefined, opening }
+    return { status, retry: retryable ? retry : undefined, opening, archiveView: held }
 }

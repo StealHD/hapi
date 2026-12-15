@@ -448,6 +448,7 @@ export default {
   'session.inactive.checking': 'Проверяем соединение…',
   'session.inactive.disconnectedResume': 'Агент не подключён. При отправке сообщения будет выполнена попытка переподключения.',
   'session.inactive.disconnected': 'Агент не подключён.',
+  'session.inactive.archivedDesktop': 'Сессия в архиве. Сначала разархивируйте её через меню в правом верхнем углу.',
   'session.inactive.autoResume': 'Сессия в архиве. Отправьте сообщение, чтобы открыть её снова.',
   'session.inactive.cannotResume': 'Сессия в архиве и не может быть возобновлена.',
 
@@ -503,6 +504,9 @@ export default {
   'session.action.syncPi': 'Синхронизировать историю Pi',
   'session.action.archive': 'Архивировать',
   'session.archived.title': 'Сессия архивирована',
+  'session.action.unarchive': 'Разархивировать',
+  'session.unarchived.title': 'Сессия разархивирована',
+  'session.unarchived.error': 'Не удалось разархивировать сессию. Обновите страницу и повторите попытку.',
   'session.action.reopen': 'Открыть заново',
   'session.action.reopenCursorChecking': 'Проверка доступности данных чата Cursor на записанной машине.',
   'session.action.reopenCursorMissing': 'Данные чата Cursor больше недоступны на записанной машине.',
@@ -983,6 +987,13 @@ export default {
 
   // Кнопки редактора
   'composer.settings': 'Настройки',
+  'composer.pending.model': 'Смена модели…',
+  'composer.pending.effort': 'Изменение уровня рассуждения…',
+  'composer.pending.permission': 'Обновление разрешений…',
+  'composer.pending.mode': 'Смена режима…',
+  'composer.pending.fast': 'Изменение быстрого режима…',
+  'composer.pending.switch': 'Передача управления…',
+  'composer.pending.clear': 'Очистка чата…',
   'composer.settingsOnMac': "Измените настройки на Mac, управляющем этой сессией.",
   'composer.replyShort': 'Ответ',
   'composer.defaultEffortShort': 'По умолч.',

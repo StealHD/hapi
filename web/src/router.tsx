@@ -590,7 +590,7 @@ function SessionPage() {
     const { machines: mentionMachines, isLoading: loadingMachines, error: machinesError } = useMachines(api, true)
     const machineOnline = loadingMachines || machinesError || !session?.metadata?.machineId
         ? undefined : mentionMachines.some(machine => machine.id === session.metadata?.machineId && machine.active)
-    const { status: desktopHistory, retry: retryDesktop, opening } = useDesktopHistoryRecheck(
+    const { status: desktopHistory, retry: retryDesktop, opening, archiveView } = useDesktopHistoryRecheck(
         api, sessionId, session, refetchSession, refetchMessages, machineOnline, sseDisconnected
     )
     const desktopOpenKey = desktop && !desktop.projectIndex && !desktop.missing && !desktopHistory && session?.active
@@ -1129,7 +1129,7 @@ function SessionPage() {
         )
     }
 
-    if (desktop?.projectIndex && !session.active && !session.metadata?.conversationHistoryDiverged && session.metadata?.lifecycleState !== 'archived') {
+    if (desktop?.projectIndex && !session.active && !session.metadata?.conversationHistoryDiverged && !archiveView) {
         const machine = mentionMachines.find(m => m.id === session.metadata?.machineId)
         const path = session.metadata?.path
         const canCreate = machine?.active && path && projectInWorkspace(path, machine.metadata?.workspaceRoots ?? [])

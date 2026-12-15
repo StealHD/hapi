@@ -92,6 +92,9 @@ async function openQuestion(
             return route.fulfill({ json: { success: true, models: [{
                 id: session.model, displayName: 'Test model', isDefault: true,
                 serviceTiers: ['fast'], supportedReasoningEfforts: ['low', 'high'],
+            }, {
+                id: 'alternative', displayName: 'Alternative', isDefault: false,
+                serviceTiers: ['fast'], supportedReasoningEfforts: ['low', 'high'],
             }] } })
         }
         if (path.endsWith('/messages')) return route.fulfill({ json: { messages, page: { direction: 'latest', epoch: 0, limit: 50, hasMore: false } } })
@@ -293,14 +296,18 @@ async function watchTranscript(viewport: Locator) {
             return rect.top > top && rect.bottom < bottom
         })
         if (!anchor) throw new Error('No visible history message to measure')
+        const status = document.querySelector('.chat-composer-status')!
+        const toolbar = document.querySelector('[data-composer-toolbar]')!
         const read = () => ({
             scrollTop: el.scrollTop,
             scrollHeight: el.scrollHeight,
             messageTop: anchor.getBoundingClientRect().top,
             cardTop: card.getBoundingClientRect().top,
+            statusTop: status.getBoundingClientRect().top,
+            toolbarTop: toolbar.getBoundingClientRect().top,
         })
         const start = read()
-        const drift = { scrollTop: 0, scrollHeight: 0, messageTop: 0, cardTop: 0 }
+        const drift = { scrollTop: 0, scrollHeight: 0, messageTop: 0, cardTop: 0, statusTop: 0, toolbarTop: 0 }
         let frame = 0
         const sample = () => {
             const value = read()
@@ -715,6 +722,55 @@ async function expectSteadyOpening(page: Page, trigger: Locator, selector: strin
     await trigger.tap()
     await expect(panel).toBeHidden()
 }
+
+test('PWA configuration feedback stays out of the composer and the transcript flow', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('hapi-composer-toolbar-layout', JSON.stringify({
+        mode: 'left', left: ['model', 'permission', 'context'], right: [], hidden: [],
+    })))
+    await openQuestion(page, true, 'ready', false, [], 18, { mode: 'desktop', permissionMode: 'default' })
+    const viewport = page.locator('.chat-scroll-y')
+    await page.evaluate(() => document.fonts.ready.then(() => undefined))
+    await expect.poll(() => viewport.evaluate(el => el.scrollTop > 400)).toBe(true)
+    const toolbar = page.getByTestId('composer-toolbar-items')
+    const model = toolbar.locator('[data-composer-item="model"] button')
+    const stable = await watchTranscript(viewport)
+    for (const [action, label, trigger, option] of [
+        ['model', '正在切换模型…', model, page.getByRole('button', { name: 'Alternative' })],
+        ['service-tier', '正在切换快速模式…', model, page.getByRole('switch', { name: '快速模式' })],
+        ['model-reasoning-effort', '正在调整推理强度…', page.locator('.chat-effort-trigger'), page.getByRole('button', { name: 'High', exact: true })],
+        ['permission-mode', '正在更新权限…', toolbar.locator('[data-composer-item="permission"] button'), page.getByRole('button', { name: 'Read Only', exact: true })],
+    ] as const) {
+        let finish!: () => void
+        const gate = new Promise<void>(resolve => { finish = resolve })
+        await page.route('**/api/sessions/desktop/' + action, async route => {
+            await gate
+            await route.fulfill({ json: { ok: true } })
+        }, { times: 1 })
+        const notice = page.locator('.chat-control-notice')
+        await trigger.tap()
+        try {
+            await option.tap()
+            await expect(notice).toHaveText(label)
+            await expect(notice).toHaveAttribute('data-chat-glass')
+            await expect(model).toBeDisabled()
+            if (action === 'service-tier') {
+                await expect(page.locator('.composer-picker .chat-control-notice')).toBeVisible()
+                await expect(option).toBeDisabled()
+            }
+            await expect(notice).toBeInViewport({ ratio: 1 })
+            expect(await notice.evaluate(el => {
+                const box = el.getBoundingClientRect()
+                return !el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+            })).toBe(true)
+        } finally {
+            finish()
+        }
+        await expect(notice).toHaveCount(0)
+        await expect(model).toBeEnabled()
+        if (action === 'service-tier') await model.tap()
+    }
+    await stable()
+})
 
 for (const mode of ['queue', 'desktop'] as const) {
     test(`PWA joins the active Fast glyph to the model with ${mode} control`, async ({ page }) => {

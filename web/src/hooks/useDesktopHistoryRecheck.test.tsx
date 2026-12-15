@@ -33,6 +33,36 @@ function setup() {
 afterEach(() => vi.restoreAllMocks())
 
 describe('desktop history recheck', () => {
+    it('does not turn unarchive into a desktop open, but opens normally on the next visit', () => {
+        const { mount, watchCodexDesktop } = setup()
+        const restored = chat({ conversationHistoryDiverged: false })
+        const archived = chat({ conversationHistoryDiverged: false, lifecycleState: 'archived' })
+        const view = mount(archived)
+        expect(inactiveSessionCanResume(archived, 2)).toBe(false)
+        view.rerender(restored)
+        expect(view.result.current.status).toBeNull()
+        expect(view.result.current.opening).toBe(false)
+        expect(inactiveSessionCanResume(restored, 2)).toBe(true)
+        act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+        expect(watchCodexDesktop).not.toHaveBeenCalled()
+        view.rerender({ ...chat({ codexDesktop: undefined }), id: 'other' })
+        view.rerender(restored)
+        expect(watchCodexDesktop).toHaveBeenCalledExactlyOnceWith('desktop')
+        view.unmount()
+    })
+
+    it('resumes normal tracking after an explicit reconnect from a restored archive', () => {
+        const { mount, watchCodexDesktop } = setup()
+        const view = mount(chat({ conversationHistoryDiverged: false, lifecycleState: 'archived' }))
+        view.rerender(chat({ conversationHistoryDiverged: false }))
+        view.rerender(chat({ conversationHistoryDiverged: false }, true))
+        expect(view.result.current.archiveView).toBe(false)
+        expect(watchCodexDesktop).not.toHaveBeenCalled()
+        view.rerender(chat({ conversationHistoryDiverged: false }))
+        expect(watchCodexDesktop).toHaveBeenCalledExactlyOnceWith('desktop')
+        view.unmount()
+    })
+
     it('waits for the selected chat to become visible and joins an in-flight recheck on remount', async () => {
         const { mount, watchCodexDesktop, session, messages } = setup()
         const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)

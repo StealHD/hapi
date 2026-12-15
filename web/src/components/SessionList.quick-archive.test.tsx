@@ -139,6 +139,51 @@ describe('session row render isolation', () => {
 })
 
 describe('session row hover archive', () => {
+    const desktop = { home: 'a'.repeat(64), createdAt: 1, updatedAt: 2 }
+    it('undoes a quick archive for Mac without trying a worker reopen', async () => {
+        const archiveSession = vi.fn().mockResolvedValue(undefined)
+        const unarchiveSession = vi.fn().mockResolvedValue(undefined)
+        const reopenSession = vi.fn()
+        renderList([makeSession({ id: 'mac', metadata: {
+            path: '/work', name: 'Mac', flavor: 'codex', codexDesktop: desktop,
+        } })], { archiveSession, reopenSession, unarchiveSession })
+        fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+        await waitFor(() => expect(toasts[0]?.action?.label).toBe('Unarchive'))
+        await act(async () => toasts[0]?.action?.onClick())
+        expect(unarchiveSession).toHaveBeenCalledExactlyOnceWith('mac')
+        expect(reopenSession).not.toHaveBeenCalled()
+    })
+
+    it('keeps Reopen for an offline session and exposes Unarchive only for an archived row', async () => {
+        const unarchiveSession = vi.fn().mockResolvedValue(undefined)
+        const reopenSession = vi.fn()
+        const session = (id: string, archived: boolean) => makeSession({ id, active: false, metadata: {
+            path: '/work', name: id, flavor: 'codex', codexDesktop: desktop, lifecycleState: archived ? 'archived' : 'running'
+        } })
+        renderList([session('Offline', false), session('Archived', true)], { unarchiveSession, reopenSession })
+        fireEvent.contextMenu(screen.getByText('Offline').closest('button')!)
+        expect(screen.queryByRole('menuitem', { name: 'Unarchive' })).toBeNull()
+        expect(screen.getByRole('menuitem', { name: 'Reopen' })).toBeVisible()
+        fireEvent.keyDown(document, { key: 'Escape' })
+        fireEvent.contextMenu(screen.getByText('Archived').closest('button')!)
+        expect(screen.queryByRole('menuitem', { name: 'Reopen' })).toBeNull()
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Unarchive' }))
+        await waitFor(() => expect(toasts.map(toast => toast.title)).toEqual(['Session unarchived']))
+        expect(unarchiveSession).toHaveBeenCalledExactlyOnceWith('Archived')
+        expect(reopenSession).not.toHaveBeenCalled()
+    })
+
+    it('retains Reopen for ordinary archived sessions and surfaces an unarchive failure', async () => {
+        const unarchiveSession = vi.fn().mockRejectedValue(new ApiError('stale', 409))
+        renderList([makeSession({ id: 'closed', active: false, metadata: {
+            path: '/work', name: 'Ordinary', lifecycleState: 'archived'
+        } })], { unarchiveSession })
+        fireEvent.contextMenu(screen.getByText('Ordinary').closest('button')!)
+        expect(screen.getByRole('menuitem', { name: 'Reopen' })).toBeVisible()
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Unarchive' }))
+        await waitFor(() => expect(toasts[0]?.title).toContain('Could not unarchive'))
+    })
+
     it('archives an idle session in one click and offers Reopen in the toast', async () => {
         const archiveSession = vi.fn(async () => {})
         const reopenSession = vi.fn(async () => ({ ok: true as const, sessionId: 'idle', resumed: true }))

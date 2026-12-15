@@ -205,6 +205,19 @@ it('shows archived sessions expanded when filtering to archived only', () => {
     expect(rowOrder()).toEqual(['archivedNew', 'archivedOther'])
 })
 
+it('finds archived worktrees and missing desktop rows even with Follow Codex enabled', () => {
+    localStorage.setItem('hapi-session-list-status', 'archived')
+    localStorage.setItem('hapi-session-list-sort', 'codex')
+    const rowOrder = renderSessions([
+        { ...checkout, active: false },
+        { id: 'missing', path: '/ordinary', active: false, lastUserMessageAt: 5100,
+            metadata: { flavor: 'codex', codexDesktop: { ...checkout.metadata.codexDesktop, missing: true } } },
+        { id: 'offline', path: '/ordinary', active: false, lastUserMessageAt: 5200, metadata: { lifecycleState: 'running' } },
+        MIXED_ROWS[1]!,
+    ])
+    expect(rowOrder().sort()).toEqual(['checkout', 'missing'])
+})
+
 it('keeps the default project order for equally relevant search results', () => {
     window.localStorage.setItem('hapi-session-list-layout', 'projects')
     window.localStorage.setItem('hapi-session-list-sort', 'created')

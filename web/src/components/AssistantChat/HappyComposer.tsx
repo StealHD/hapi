@@ -26,6 +26,7 @@ import {
     useState
 } from 'react'
 import { ComposerChoice, ComposerPicker, type ComposerSection } from './ComposerPicker'
+import { ComposerControlFeedback } from './ComposerControlFeedback'
 import { isDictateHotkeyBlockedTarget, shouldInvokeComposerDictateShortcut } from '@/lib/composerDictateShortcut'
 import { useChatShortcuts } from '@/hooks/useChatShortcuts'
 import { formatChatShortcut, isChatShortcutEvent, isGlobalChatShortcutInScope, matchesChatShortcut } from '@/lib/chatShortcuts'
@@ -345,6 +346,8 @@ export function HappyComposer(props: {
     onServiceTierChange?: (serviceTier: string | null) => void
     hideOpenCodePlan?: boolean
     configurationPending?: boolean
+    controlPendingLabel?: string
+    onDismissControlError?: () => void
     settingsNotice?: { message: string; action?: { label: string; onClick: () => void; pending?: boolean } }
     modelCatalogNotice?: { message: string; retry?: () => void }
     controlError?: string | null
@@ -1993,6 +1996,12 @@ export function HappyComposer(props: {
         ? 'absolute z-10 bottom-12 mb-2'
         : 'absolute z-10 bottom-[100%] mb-2'
 
+    // The PWA Fast switch keeps its picker open. Use its existing heading
+    // space so even a keyboard-height viewport can show progress.
+    const pendingLabel = props.controlPendingLabel ?? t('composer.controlPending')
+    const pendingInPicker = isStandalone && showSettings && showFastModeSettings && showModelSettings
+        && (settingsSection === 'model' || settingsSection === null) && configurationPending && !controlError
+
     const overlays = useMemo(() => {
         const allSettings = settingsSection === null
         const sheetModelAreaOn = allSettings || settingsSection === 'model'
@@ -2049,8 +2058,9 @@ export function HappyComposer(props: {
                     {sheetModelSettings ? (
                         <section>
                             {fastSwitch ? (
-                                <div className="flex items-center justify-between">
+                                <div className="composer-model-heading relative flex items-center justify-between">
                                     <h3>{t('misc.model')}</h3>
+                                    {pendingInPicker && <ComposerControlFeedback pending={pendingLabel} />}
                                     {fastSwitch}
                                 </div>
                             ) : <h3>{t('misc.model')}</h3>}
@@ -2207,6 +2217,8 @@ export function HappyComposer(props: {
         modelEffortControlsDisabled,
         showFastModeSettings,
         isStandalone,
+        pendingInPicker,
+        pendingLabel,
         agentFlavor,
         modelOptions,
         codexReasoningEffortOptions,
@@ -2259,6 +2271,13 @@ export function HappyComposer(props: {
     return (
         <ComposerParkingContext.Provider value={isParkingScratchlist}>
         <div ref={shell} className={"chat-composer-shell " + shellClassName} data-testid="composer-shell" data-expanded={isExpanded || undefined}>
+            {!pendingInPicker && (configurationPending || controlError) && (
+                <ComposerControlFeedback
+                    pending={pendingLabel}
+                    error={controlError}
+                    onDismiss={props.onDismissControlError}
+                />
+            )}
             <div className={innerClassName}>
                 <ComposerPrimitive.Root className={rootClassName} onSubmit={handleSubmit}>
                     {overlays}
@@ -2333,13 +2352,6 @@ export function HappyComposer(props: {
                     {dictationActive && dictation.error ? (
                         <div role="alert" className="mb-2 rounded-md bg-[var(--app-subtle-bg)] px-3 py-2 text-sm text-red-600">
                             {dictation.error}
-                        </div>
-                    ) : null}
-
-                    {configurationPending || controlError ? (
-                        <div role={controlError ? 'alert' : 'status'}
-                            className="mb-2 rounded-md bg-[var(--app-subtle-bg)] px-3 py-2 text-sm text-[var(--app-fg)]">
-                            {controlError ?? t('composer.controlPending')}
                         </div>
                     ) : null}
 

@@ -21,6 +21,7 @@ export function useSessionActions(
     abortSession: (expectedTurnId?: string) => Promise<void>
     isAborting: boolean
     archiveSession: () => Promise<void>
+    unarchiveSession: () => Promise<void>
     reopenSession: () => Promise<ReopenSessionResponse>
     switchSession: () => Promise<void>
     setPermissionMode: (mode: PermissionMode) => Promise<void>
@@ -104,6 +105,16 @@ export function useSessionActions(
             await api.archiveSession(sessionId)
         },
         onSuccess: () => void invalidateSession(),
+    })
+
+    const unarchiveMutation = useMutation({
+        mutationFn: async () => {
+            if (!api || !sessionId) throw new Error('Session unavailable')
+            await api.unarchiveSession(sessionId)
+        },
+        // Unarchive changes Hub metadata only. Even a conflict means our
+        // menu may be stale, so refresh both views without claiming liveness.
+        onSettled: invalidateSession,
     })
 
     const reopenMutation = useMutation<ReopenSessionResponse, Error, void>({
@@ -333,6 +344,7 @@ export function useSessionActions(
         abortSession: abortMutation.mutateAsync,
         isAborting: abortMutation.isPending,
         archiveSession: archiveMutation.mutateAsync,
+        unarchiveSession: unarchiveMutation.mutateAsync,
         reopenSession: reopenMutation.mutateAsync,
         switchSession: switchMutation.mutateAsync,
         setPermissionMode: permissionMutation.mutateAsync,
@@ -352,6 +364,7 @@ export function useSessionActions(
         deleteSession: deleteMutation.mutateAsync,
         isPending: abortMutation.isPending
             || archiveMutation.isPending
+            || unarchiveMutation.isPending
             || reopenMutation.isPending
             || switchMutation.isPending
             || permissionMutation.isPending

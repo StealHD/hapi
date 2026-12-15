@@ -1117,6 +1117,14 @@ export class ApiClient {
         })
     }
 
+    async unarchiveSession(sessionId: string): Promise<void> {
+        const response = await this.request<{ ok: boolean }>(`/api/sessions/${encodeURIComponent(sessionId)}/unarchive`, {
+            method: 'POST',
+            body: JSON.stringify({})
+        })
+        if (response?.ok !== true) throw new Error('Session unarchive was not confirmed')
+    }
+
     async acknowledgeModelError(sessionId: string, eventId: string): Promise<void> {
         await this.request(`/api/sessions/${encodeURIComponent(sessionId)}/model-error/acknowledge`, {
             method: 'POST',

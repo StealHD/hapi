@@ -21,6 +21,16 @@ const TURN_RECOVERY_WINDOW_MS = 10 * 60_000
 // snapshot. Cap retries so genuine concurrent contention still surfaces to the
 // HTTP caller as 409 instead of spinning forever.
 const METADATA_RETRY_ATTEMPTS = 5
+
+function withoutArchiveFields(metadata: Record<string, unknown>): Record<string, unknown> {
+    const next = { ...metadata }
+    delete next.lifecycleState
+    delete next.archivedBy
+    delete next.archiveReason
+    next.lifecycleStateSince = Date.now()
+    return next
+}
+
 type RuntimeConfigKey = 'permissionMode' | 'model' | 'modelReasoningEffort' | 'effort' | 'serviceTier' | 'collaborationMode' | 'copilotAgentMode'
 type AgentSessionIdField = 'dshSessionId' | 'codexSessionId' | 'claudeSessionId' | 'geminiSessionId' | 'opencodeSessionId' | 'grokSessionId' | 'cursorSessionId' | 'piSessionId' | 'agySessionId' | 'copilotSessionId'
 
@@ -1939,6 +1949,27 @@ export class SessionCache {
         throw new Error('Model-error notification metadata stayed contended')
     }
 
+    /** A list-only restore must not perform the resume path's protocol migration
+     * or retry against a newer archive. Use the raw row to retain unknown fields. */
+    unarchiveSession(session: Session): boolean {
+        if (session.active || session.metadata?.lifecycleState !== 'archived') return false
+        const { id, namespace, createdAt, metadataVersion } = session
+        const restored = this.store.runInTransaction(() => {
+            const stored = this.store.sessions.getSessionByNamespace(id, namespace)
+            if (!stored || stored.active || stored.createdAt !== createdAt || stored.metadataVersion !== metadataVersion) return false
+            const metadata = stored.metadata as Record<string, unknown> | null
+            if (metadata?.lifecycleState !== 'archived') return false
+            const result = this.store.sessions.updateSessionMetadata(
+                id, withoutArchiveFields(metadata), metadataVersion, namespace,
+                { touchUpdatedAt: false, allowUnarchive: true }
+            )
+            if (result.result === 'error') throw new Error('Failed to unarchive session')
+            return result.result === 'success'
+        })
+        this.refreshSession(id)
+        return restored
+    }
+
     /**
      * Clear archive-related metadata on an archived session so it can be resumed.
      * - Removes `lifecycleState`, `archivedBy`, `archiveReason`, and stamps
@@ -1966,11 +1997,7 @@ export class SessionCache {
                 throw new Error('Session metadata missing')
             }
 
-            const next: Record<string, unknown> = { ...currentMetadata }
-            delete next.lifecycleState
-            delete next.archivedBy
-            delete next.archiveReason
-            next.lifecycleStateSince = Date.now()
+            const next = withoutArchiveFields(currentMetadata)
 
             let cursorSessionProtocol: 'acp' | 'stream-json' | undefined
             if (currentMetadata.flavor === 'cursor') {

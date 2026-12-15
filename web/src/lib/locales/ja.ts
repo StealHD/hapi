@@ -517,6 +517,7 @@ export default {
   'session.inactive.checking': '接続を確認中…',
   'session.inactive.disconnectedResume': 'エージェントは未接続です。メッセージを送ると再接続を試みます。',
   'session.inactive.disconnected': 'エージェントは未接続です。',
+  'session.inactive.archivedDesktop': 'このセッションはアーカイブされています。右上のメニューからアーカイブを解除してください。',
   'session.inactive.autoResume': 'このセッションはアーカイブされています。メッセージを送ると再開できます。',
   'session.inactive.cannotResume': 'このセッションはアーカイブされており、再開できません。',
 
@@ -572,6 +573,9 @@ export default {
   'session.action.syncPi': 'Pi 履歴を同期',
   'session.action.archive': 'アーカイブ',
   'session.archived.title': 'セッションをアーカイブしました',
+  'session.action.unarchive': 'アーカイブ解除',
+  'session.unarchived.title': 'アーカイブを解除しました',
+  'session.unarchived.error': 'アーカイブを解除できませんでした。更新して再試行してください。',
   'session.action.reopen': '再開',
   'session.action.reopenCursorChecking': '記録されたマシン上で Cursor のチャットデータがまだ利用可能か確認しています。',
   'session.action.reopenCursorMissing': '記録されたマシン上の Cursor チャットデータは利用できなくなりました。',
@@ -1064,6 +1068,13 @@ export default {
 
   // 入力欄のボタン
   'composer.settings': '設定',
+  'composer.pending.model': 'モデルを切り替え中…',
+  'composer.pending.effort': '推論強度を変更中…',
+  'composer.pending.permission': '権限を更新中…',
+  'composer.pending.mode': 'モードを切り替え中…',
+  'composer.pending.fast': '高速モードを切り替え中…',
+  'composer.pending.switch': '制御権を切り替え中…',
+  'composer.pending.clear': '会話をクリア中…',
   'composer.settingsOnMac': "このセッションを制御する Mac で設定を変更してください。",
   'composer.replyShort': '回答待ち',
   'composer.defaultEffortShort': '標準',

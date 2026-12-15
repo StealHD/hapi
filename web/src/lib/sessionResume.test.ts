@@ -20,6 +20,15 @@ function makeSession(overrides: Partial<Session> = {}): Session {
 }
 
 describe('sessionResume', () => {
+    it('requires unarchive before opening a desktop thread', () => {
+        const session = makeSession({ metadata: {
+            path: '/workspace', host: 'Mac', flavor: 'codex', lifecycleState: 'archived',
+            codexSessionId: 'thread', codexDesktop: { home: 'a'.repeat(64), createdAt: 1, updatedAt: 1 },
+        } })
+        expect(inactiveSessionCanResume(session, 10)).toBe(false)
+        expect(inactiveSessionBannerKey(session, false, false)).toBe('session.inactive.archivedDesktop')
+    })
+
     it('does not report a reconnect or unconfirmed disconnect as an archive', () => {
         const session = makeSession()
         expect(inactiveSessionBannerKey(session, true, true)).toBe('session.inactive.checking')

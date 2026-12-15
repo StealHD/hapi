@@ -57,6 +57,32 @@ describe('useSessionActions - local archive progress', () => {
     })
 })
 
+describe('useSessionActions - unarchiveSession', () => {
+    it.each([true, false])('refreshes both queries without marking a session active (success %s)', async success => {
+        const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+        const archived = { id: 'session-A', active: false, metadata: { lifecycleState: 'archived' } }
+        client.setQueryData(['session', archived.id], { session: archived })
+        client.setQueryData(['sessions'], { sessions: [archived] })
+        const unarchiveSession = vi.fn(async () => {
+            if (!success) throw new ApiError('Stale session', 409, 'metadata_conflict')
+        })
+        const reopenSession = vi.fn()
+        const api = { unarchiveSession, reopenSession } as unknown as ApiClient
+        const { result } = renderHook(() => useSessionActions(api, archived.id), { wrapper: createWrapper(client) })
+        await act(async () => {
+            const pending = result.current.unarchiveSession()
+            if (success) await pending
+            else await expect(pending).rejects.toMatchObject({ status: 409 })
+        })
+        expect(unarchiveSession).toHaveBeenCalledExactlyOnceWith(archived.id)
+        expect(reopenSession).not.toHaveBeenCalled()
+        expect(client.getQueryState(['session', archived.id])?.isInvalidated).toBe(true)
+        expect(client.getQueryState(['sessions'])?.isInvalidated).toBe(true)
+        expect(client.getQueryData(['session', archived.id])).toEqual({ session: archived })
+        expect(client.getQueryData(['sessions'])).toEqual({ sessions: [archived] })
+    })
+})
+
 describe('useSessionActions - reopenSession', () => {
     it('invokes api.reopenSession with the session id and forwards the response', async () => {
         const reopen = vi.fn(async (_sessionId: string) => ({

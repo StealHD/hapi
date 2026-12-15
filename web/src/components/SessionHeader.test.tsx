@@ -95,6 +95,25 @@ describe('resolveSessionHeaderMachineLabel', () => {
 })
 
 describe('SessionHeader', () => {
+    it('offers Unarchive instead of trying to start an archived Mac thread', async () => {
+        const unarchiveSession = vi.fn().mockResolvedValue(undefined)
+        const reopenSession = vi.fn()
+        renderHeaderWithApi(baseSession({
+            active: false, metadata: {
+                path: '/repo', host: 'Mac', flavor: 'codex', lifecycleState: 'archived', codexSessionId: 'native',
+                codexDesktop: { home: 'a'.repeat(64), createdAt: 1, updatedAt: 2 },
+            }
+        }), {
+            unarchiveSession, reopenSession, getMachines: vi.fn().mockResolvedValue({ machines: [] }),
+            getScratchlist: vi.fn().mockResolvedValue({ entries: [] }),
+        } as unknown as ApiClient)
+        fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+        expect(screen.queryByRole('menuitem', { name: 'Reopen' })).toBeNull()
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Unarchive' }))
+        await waitFor(() => expect(unarchiveSession).toHaveBeenCalledExactlyOnceWith('session-1'))
+        expect(reopenSession).not.toHaveBeenCalled()
+    })
+
     it('moves view options into More and keeps Files reachable on narrow screens', () => {
         const original = window.matchMedia
         const media = vi.spyOn(window, 'matchMedia').mockImplementation(query => ({

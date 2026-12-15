@@ -11,26 +11,6 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
     "verification"
   ],
   "recorded_on": "2026-12-13",
-  "result": "Web 和 PWA 采用 Liquid Glass 深浅色和浮动导航，最近会话支持按主机、项目原地展开。创建表单支持透过悬浮操作栏滚动，目录选择按来源和主机恢复草稿。纠正切换 Hub 时的地址同步，创建完成只在原页面自动打开会话。",
-  "status": "completed",
-  "task_id": "2026-12-13-hapi-web-liquid-glass-workspace",
-  "unresolved": [
-    "WebKit 的纯文本技能补全与部分后台置顶时的 2px 偏移在原版同样复现。iPhone 主屏幕 PWA 的触控手感待真机验收。"
-  ],
-  "validation": [
-    "冻结锁文件安装、四个包的类型检查及 Web 正式构建通过。Web 单测 5277 项通过，另有 1 项已标记的预期失败。",
-    "Chrome 和 WebKit 验证切换 Hub、登录恢复、创建草稿隔离、延迟创建、活动视图和键盘布局。旧安装更新到新版后保留自选主题。",
-    "已验证隔离 Hub 加载正式资源以及预缓存完整性。通过发布脚本的保护逻辑测试和 31 项客户端相关测试。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
-    "verification"
-  ],
-  "recorded_on": "2026-12-13",
   "result": "PWA 浏览页从当前按钮展开主机和根目录菜单，空间不足时向上展开。会话发送框按底部安全区留白，键盘弹出后保留 12px。",
   "status": "completed",
   "task_id": "2026-12-13-pwa-workspace-picker-composer-inset",
@@ -388,6 +368,26 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   "validation": [
     "全仓类型检查及 Web 构建通过。Web 5325 项通过、1 项预期失败，CLI 相关测试 99 项通过。",
     "Mac 上复现账号资料超时丢弃额度，改后单次查询 3.77 秒收到周额度。Chrome 和 WebKit 手机模拟验证了提示自动消失和部分额度显示。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "interface",
+    "verification"
+  ],
+  "recorded_on": "2026-12-15",
+  "result": "会话设置提交使用延迟显示的玻璃浮层，不再撑高发送区。模型菜单内可直接查看快速模式切换进度。HAPI 增加同账号会话取消归档入口，列表按真实归档状态筛选，恢复时保留原会话与历史保护，不自动启动进程。已更新模拟预览，未发布。",
+  "status": "completed",
+  "task_id": "2026-12-15-hapi-control-feedback-unarchive",
+  "unresolved": [
+    "全仓测试在 CLI 阶段失败。使用规范化临时目录复测仍有 macOS 责任归属重执行与 OpenCode Linux ss 两个用例未通过。在基线临时副本中前者通过，后者复现；在副本中为 Linux 测试显式指定平台后相关三个文件 88 项通过。正式环境和 iPhone 真机未验证新功能。"
+  ],
+  "validation": [
+    "全仓类型检查和 Web 构建通过。Web 5338 项通过，另有 1 项预期失败。Hub 2584 项通过、3 项跳过。Shared 649 项、Relay 118 项通过。",
+    "Chrome 和 WebKit 手机视口共 82 项通过，另验证菜单、短视口、归档列表长按和详情取消归档均符合预期。"
   ]
 }
 ```

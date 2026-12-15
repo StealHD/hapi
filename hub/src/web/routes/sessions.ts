@@ -1190,6 +1190,18 @@ export function createSessionsRoutes(
         return c.json({ success: true as const })
     })
 
+    app.post('/sessions/:id/unarchive', (c) => {
+        const engine = requireSyncEngine(c, getSyncEngine)
+        if (engine instanceof Response) return engine
+        const result = requireSessionFromParam(c, engine)
+        if (result instanceof Response) return result
+        // An old link may be readable, but must not unarchive its merge target.
+        if (result.sessionId !== c.req.param('id') || !engine.unarchiveSession(result.sessionId, c.get('namespace'))) {
+            return c.json({ error: 'Cannot unarchive this session. Refresh and try again.', code: 'metadata_conflict' }, 409)
+        }
+        return c.json({ ok: true })
+    })
+
     app.post('/sessions/:id/archive', async (c) => {
         // tiann/hapi#916: relax the blanket `requireActive: true` guard so
         // the endpoint is idempotent for already-archived rows AND can clean

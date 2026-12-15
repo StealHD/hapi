@@ -40,6 +40,16 @@ describe('ApiClient error mapping', () => {
         expect(apiErrorMessage(undefined, 'fallback')).toBe('fallback')
     })
 
+    it('unarchives only the requested Hub row and requires an explicit acknowledgement', async () => {
+        const api = new ApiClient('test-token')
+        fetchMock.mockResolvedValueOnce(Response.json({ ok: true }))
+        await api.unarchiveSession('s /?')
+        expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/sessions/s%20%2F%3F/unarchive',
+            expect.objectContaining({ method: 'POST', body: '{}' }))
+        fetchMock.mockResolvedValueOnce(Response.json({ ok: false }))
+        await expect(api.unarchiveSession('s')).rejects.toThrow('not confirmed')
+    })
+
     it('posts only nested answers to the encoded request path and requires a delivery status', async () => {
         const api = new ApiClient('test-token')
         const body = { answers: { choice: { answers: ['Alpha', 'user_note: details'] } }, mode: 'auto' }

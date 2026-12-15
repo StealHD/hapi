@@ -324,6 +324,90 @@
     box-shadow: 0 0 0 1.5px var(--app-dialog-bg);
 }
 
+/* The pane, or the expanded editor, is the containing block. Never add
+   pending feedback to the measured footer or to the transcript scrollport. */
+.chat-control-feedback {
+    position: absolute;
+    z-index: 5;
+    inset: 10px 12px auto;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+}
+
+/* Prefer the space above the collapsed composer. Leave an open tray or
+   picker in place and use the top of the chat when that space is occupied. */
+[data-floating-composer] .chat-footer:not(:has(.composer-picker, .chat-panel-area > :not([hidden])))
+    .chat-composer-shell:not([data-expanded]) > .chat-control-feedback {
+    top: auto;
+    bottom: calc(var(--chat-footer-height, 0px) + 8px);
+}
+
+.chat-composer-shell[data-expanded] > .chat-control-feedback {
+    top: max(calc(env(safe-area-inset-top, 0px) + 3.75rem), 35%);
+}
+
+.composer-model-heading:has(.chat-control-feedback) h3 {
+    visibility: hidden;
+}
+
+.composer-model-heading > .chat-control-feedback {
+    inset: 0 44px 0 0;
+    align-items: center;
+    justify-content: flex-start;
+}
+
+.composer-model-heading .chat-control-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.chat-control-feedback:has([role="alert"]) {
+    z-index: 15;
+}
+
+.chat-control-feedback .chat-control-notice {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    max-width: min(100%, 32rem);
+    min-height: 36px;
+    overflow: clip;
+    border-radius: 20px;
+    color: var(--app-fg);
+    font-size: .8125rem;
+    font-weight: 500;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.chat-control-notice:has(button) .chat-control-text {
+    max-height: min(7rem, 20dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    pointer-events: auto;
+}
+
+.chat-control-notice button {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    margin: -8px -10px -8px -4px;
+    border-radius: 50%;
+    color: var(--app-icon-fg);
+    pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .chat-control-feedback { animation: chat-panel-fade .12s ease-out; }
+}
+
 /* One interaction for every entry above the PWA composer. The independent
    glass layer remains still when a button or an answer is pressed. */
 .chat-composer-status {
