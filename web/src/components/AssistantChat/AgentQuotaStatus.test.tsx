@@ -67,7 +67,18 @@ describe('selectComposerQuotaBuckets', () => {
             .toEqual(['codex-primary'])
     })
 
-    it('returns nothing for agents without an ok account', () => {
+    it('shows partial Codex limits but does not show unauthenticated or other providers’ errors', () => {
+        const failed: AgentQuotasResponse = {
+            ...response, accounts: response.accounts.map(account => ({ ...account, status: 'error' }))
+        }
+        expect(selectComposerQuotaBuckets(failed, 'codex').map(b => b.id)).toEqual(['codex-primary'])
+        expect(selectComposerQuotaBuckets(failed, 'claude')).toEqual([])
+        expect(selectComposerQuotaBuckets({
+            ...response, accounts: response.accounts.map(account => ({ ...account, status: 'unauthenticated' }))
+        }, 'codex')).toEqual([])
+    })
+
+    it('returns nothing for unavailable or missing agents', () => {
         expect(selectComposerQuotaBuckets(response, 'agy')).toEqual([])
         expect(selectComposerQuotaBuckets(response, 'pi')).toEqual([])
         expect(selectComposerQuotaBuckets(response, null)).toEqual([])

@@ -10,26 +10,6 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   "control_topics": [
     "verification"
   ],
-  "recorded_on": "2026-12-11",
-  "result": "手机 PWA 从打开的搜索面板进入创建项目、浏览或设置时，先绘制收起面板的列表，再写入浏览历史。原生右滑返回可直接接续操作，连续点两个目标只进入第一个。",
-  "status": "completed",
-  "task_id": "2026-12-11-hapi-pwa-back-swipe-snapshot",
-  "unresolved": [
-    "实际 iPhone 主屏幕 PWA 的手势手感待真机复测。"
-  ],
-  "validation": [
-    "Web 生产构建、类型检查、326 项定向单测和 Chromium、WebKit 共 46 项底栏端到端测试通过。旧 d001b6f6 在三个入口、两种浏览器的六项离开时绘制顺序断言均失败。",
-    "以手机尺寸在 Mac 系统 WKWebView 触发原生返回手势。旧 VPS 的三个入口各两次，松手到移除历史截图为 3015–3033 毫秒。候选构建在三个入口各三次为 15–33 毫秒，首次点击均能重新打开搜索。",
-    "从 d001b6f6 的已安装 PWA 经重新加载更新，验证筛选保留及点击上方留白收起。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
-    "verification"
-  ],
   "recorded_on": "2026-12-13",
   "result": "Web 和 PWA 采用 Liquid Glass 深浅色和浮动导航，最近会话支持按主机、项目原地展开。创建表单支持透过悬浮操作栏滚动，目录选择按来源和主机恢复草稿。纠正切换 Hub 时的地址同步，创建完成只在原页面自动打开会话。",
   "status": "completed",
@@ -388,6 +368,26 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   ],
   "validation": [
     "Web 类型检查、生产构建、5323 项单元测试通过，另有 1 项预期失败。Chrome 与 WebKit 手机视口 78 项回归通过。模拟预览实测开关往返、模型和强度保持、布局设置移动及只读限制。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "interface",
+    "verification"
+  ],
+  "recorded_on": "2026-12-15",
+  "result": "Mac 控制权提示 4 秒后自动收起，保留其他错误和审批。Codex 额度查询区分账号和限额请求，保留及时返回的额度，Web 展示可用的部分结果。只更新测试预览，未部署正式环境。",
+  "status": "completed",
+  "task_id": "2026-12-15-hapi-mac-control-quota-partial",
+  "unresolved": [
+    "正式环境尚未应用本次 Runner 与 Web 修复，待手机真机复测。"
+  ],
+  "validation": [
+    "全仓类型检查及 Web 构建通过。Web 5325 项通过、1 项预期失败，CLI 相关测试 99 项通过。",
+    "Mac 上复现账号资料超时丢弃额度，改后单次查询 3.77 秒收到周额度。Chrome 和 WebKit 手机模拟验证了提示自动消失和部分额度显示。"
   ]
 }
 ```

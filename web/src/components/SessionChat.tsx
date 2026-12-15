@@ -839,7 +839,14 @@ function SessionChatInner(props: SessionChatProps) {
     const [historyActionPending, setHistoryActionPending] = useState(false)
     const [configurationPending, setConfigurationPending] = useState(false)
     const controlInFlight = useRef(false)
-    const [controlError, setControlError] = useState<string | null>(null)
+    const [controlError, setControlError] = useState<{ message: string; transient: boolean } | null>(null)
+    useEffect(() => {
+        if (!controlError?.transient) return
+        const timer = window.setTimeout(() => {
+            setControlError(current => current === controlError ? null : current)
+        }, 4_000)
+        return () => window.clearTimeout(timer)
+    }, [controlError])
     const abortInFlight = useRef(false)
     const isChatMounted = useRef(false)
     useEffect(() => {
@@ -2057,16 +2064,19 @@ function SessionChatInner(props: SessionChatProps) {
 
     const reportControlError = useCallback((error: unknown, messageOverride?: string) => {
         haptic.notification('error')
-        if (messageOverride) {
-            setControlError(messageOverride)
-            return
-        }
         const message = error instanceof ApiError && error.code === 'desktop_permission_changed'
             ? t('composer.permissionChanged')
             : apiErrorMessage(error, error instanceof ApiError
                 ? `${t('dialog.error.default')} (HTTP ${error.status})`
                 : t('dialog.error.default'))
-        setControlError(message)
+        // A Mac ownership notice is informational. Permission changes and
+        // unconfirmed operations must stay visible until the user acts.
+        const onMac = (error instanceof ApiError && error.code === 'desktop_control_unavailable')
+            || message.startsWith('Another Mac client controls this thread.')
+        setControlError({
+            message: messageOverride ?? (onMac ? t('composer.settingsOnMac') : message),
+            transient: onMac
+        })
     }, [haptic, t])
 
     const runSessionControl = useCallback(async <Result,>(request: () => Promise<Result>) => {
@@ -2870,7 +2880,7 @@ function SessionChatInner(props: SessionChatProps) {
                         contextModel={contextUsage?.model ?? props.session.model}
                         controlledByUser={controlledByUser}
                         configurationPending={configurationPending}
-                        controlError={controlError}
+                        controlError={controlError?.message ?? null}
                         phoneLayout={phoneLayout}
                         onClearConversation={props.session.metadata?.capabilities?.concurrentClients ? handleClearConversation : undefined}
                         onConversationCleared={handleConversationCleared}

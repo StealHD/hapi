@@ -25,7 +25,10 @@ import { getAgentAvailability } from './agentAvailability'
 import { getAgentLaunchCommand } from './agentLaunchCommand'
 
 const CACHE_TTL_MS = 60_000
-const DEFAULT_PROVIDER_PROBE_TIMEOUT_MS = 5_000
+// The Hub bounds the whole machine RPC at 20s. Allow a slow Codex
+// connection without holding up usable limits for optional profile data.
+const CODEX_PROBE_TIMEOUT_MS = 15_000
+const CODEX_ACCOUNT_GRACE_MS = 750
 // agy 1.5.x needs about 4s for `models` and 6s for a headless `/usage`, so the
 // shared 5s provider timeout failed every Antigravity quota read.
 const AGY_PROBE_TIMEOUT_MS = 10_000
@@ -35,7 +38,7 @@ const AGY_PROBE_TIMEOUT_MS = 10_000
 // machine quota request.
 const AGY_PROBE_BUDGET_MS = 20_000 - 3_000
 const AGY_ERROR_CACHE_TTL_MS = 60_000
-const CLAUDE_PROBE_TIMEOUT_MS = DEFAULT_PROVIDER_PROBE_TIMEOUT_MS
+const CLAUDE_PROBE_TIMEOUT_MS = 5_000
 const CLAUDE_INIT_REQ_ID = 'hapi-claude-quota-init'
 const CLAUDE_STATUS_REQ_ID = 'hapi-claude-quota-status'
 const CLAUDE_USAGE_REQ_ID = 'hapi-claude-quota-usage'
@@ -510,7 +513,7 @@ export function recordAgyTier(tierName: string | null | undefined, env: NodeJS.P
 
 export async function probeCodexQuota(
     env: NodeJS.ProcessEnv = process.env,
-    timeoutMs: number = DEFAULT_PROVIDER_PROBE_TIMEOUT_MS
+    timeoutMs: number = CODEX_PROBE_TIMEOUT_MS
 ): Promise<AgentQuotaAccount> {
     const updatedAt = Date.now()
     const availability = getAgentAvailability('codex', env)
@@ -525,105 +528,101 @@ export async function probeCodexQuota(
     }
 
     const client = new CodexAppServerClient({ cwd: homedir() })
-    let timeoutHandle: ReturnType<typeof setTimeout> | null = null
-    const timeoutPromise = new Promise<never>((_, reject) => {
-        timeoutHandle = setTimeout(() => {
-            reject(new Error('Codex quota probe timed out'))
-        }, timeoutMs)
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined
+    let graceHandle: ReturnType<typeof setTimeout> | undefined
+    const deadline = new Promise<never>((_, reject) => {
+        timeoutHandle = setTimeout(() => reject(new Error('Codex quota probe timed out')), timeoutMs)
     })
+    const bounded = <T>(request: Promise<T>) => Promise.race([request, deadline])
 
     try {
-        return await Promise.race([
-            (async (): Promise<AgentQuotaAccount> => {
-                await client.connect()
-                await client.initialize({
-                    clientInfo: {
-                        name: 'hapi-codex-quota',
-                        version: '1.0.0'
-                    },
-                    capabilities: {
-                        experimentalApi: true
-                    }
-                })
+        await bounded(client.connect())
+        await bounded(client.initialize({
+            clientInfo: { name: 'hapi-codex-quota', version: '1.0.0' },
+            capabilities: { experimentalApi: true }
+        }))
 
-                let accountReadError: unknown = null
-                let rateLimitsReadError: unknown = null
-                const [accountRes, rateLimitsRes] = await Promise.all([
-                    client.readAccount().catch((error): AccountReadResponse => {
-                        accountReadError = error
-                        return {}
-                    }),
-                    client.readRateLimits().catch((error): AccountRateLimitsReadResponse => {
-                        rateLimitsReadError = error
-                        return {}
-                    })
-                ])
-
-                const account = accountRes.account
-                if (!account && accountRes.requiresOpenaiAuth) {
-                    return {
-                        agent: 'codex',
-                        available: true,
-                        status: 'unauthenticated',
-                        buckets: [],
-                        note: 'Not signed in to Codex',
-                        updatedAt
-                    }
-                }
-
-                const email = asNonEmptyString(account?.email)
-                const accountType = asNonEmptyString(account?.type)
-                const accountLabel = email ?? (accountType === 'apiKey' ? 'OpenAI API Key' : null)
-                const planLabel = formatPlanName(
-                    asNonEmptyString(account?.planType) ?? asNonEmptyString(rateLimitsRes.rateLimits?.planType)
-                )
-                const resetCount = asFiniteNumber(rateLimitsRes.rateLimitResetCredits?.availableCount)
-                const creditsLabel = formatCodexCredits(rateLimitsRes.rateLimits, resetCount)
-                const buckets = extractCodexQuotaBuckets(rateLimitsRes)
-
-                if (accountType === 'apiKey' && buckets.length === 0 && !rateLimitsReadError) {
-                    return {
-                        agent: 'codex',
-                        available: true,
-                        status: 'custom_provider',
-                        accountLabel,
-                        planLabel: planLabel ?? 'API Key',
-                        creditsLabel,
-                        buckets: [],
-                        note: 'Authenticated via OpenAI API key',
-                        updatedAt
-                    }
-                }
-
-                const readError = rateLimitsReadError ?? accountReadError
-                if (readError !== null) {
-                    return {
-                        agent: 'codex',
-                        available: true,
-                        status: 'error',
-                        accountLabel,
-                        planLabel,
-                        creditsLabel,
-                        buckets,
-                        note: readError instanceof Error ? readError.message : 'Failed to query Codex quota',
-                        updatedAt
-                    }
-                }
-
-                return {
-                    agent: 'codex',
-                    available: true,
-                    status: 'ok',
-                    accountLabel,
-                    planLabel,
-                    creditsLabel,
-                    buckets,
-                    note: rateLimitsRes.rateLimits?.spendControlReached ? 'Spend control limit reached' : null,
-                    updatedAt
-                }
-            })(),
-            timeoutPromise
+        // Both reads use the same client and deadline. Settle them separately
+        // so a timeout on one cannot discard the other's successful response.
+        let accountReadError: unknown = null
+        let rateLimitsReadError: unknown = null
+        const accountRead = bounded(client.readAccount()).catch((error): AccountReadResponse => {
+            accountReadError = error
+            return {}
+        })
+        const rateLimitsRes = await bounded(client.readRateLimits()).catch((error): AccountRateLimitsReadResponse => {
+            rateLimitsReadError = error
+            return {}
+        })
+        const buckets = extractCodexQuotaBuckets(rateLimitsRes)
+        const accountRes = buckets.length === 0 ? await accountRead : await Promise.race([
+            accountRead,
+            new Promise<AccountReadResponse>(resolve => {
+                graceHandle = setTimeout(() => resolve({}), CODEX_ACCOUNT_GRACE_MS)
+            })
         ])
+
+        const account = accountRes.account
+        if (!account && accountRes.requiresOpenaiAuth) {
+            return {
+                agent: 'codex',
+                available: true,
+                status: 'unauthenticated',
+                buckets: [],
+                note: 'Not signed in to Codex',
+                updatedAt
+            }
+        }
+
+        const email = asNonEmptyString(account?.email)
+        const accountType = asNonEmptyString(account?.type)
+        const accountLabel = email ?? (accountType === 'apiKey' ? 'OpenAI API Key' : null)
+        const planLabel = formatPlanName(
+            asNonEmptyString(account?.planType) ?? asNonEmptyString(rateLimitsRes.rateLimits?.planType)
+        )
+        const resetCount = asFiniteNumber(rateLimitsRes.rateLimitResetCredits?.availableCount)
+        const creditsLabel = formatCodexCredits(rateLimitsRes.rateLimits, resetCount)
+
+        if (accountType === 'apiKey' && buckets.length === 0 && !rateLimitsReadError) {
+            return {
+                agent: 'codex',
+                available: true,
+                status: 'custom_provider',
+                accountLabel,
+                planLabel: planLabel ?? 'API Key',
+                creditsLabel,
+                buckets: [],
+                note: 'Authenticated via OpenAI API key',
+                updatedAt
+            }
+        }
+
+        const readError = rateLimitsReadError ?? accountReadError
+        if (readError !== null) {
+            return {
+                agent: 'codex',
+                available: true,
+                status: 'error',
+                accountLabel,
+                planLabel,
+                creditsLabel,
+                buckets,
+                note: readError instanceof Error ? readError.message : 'Failed to query Codex quota',
+                updatedAt
+            }
+        }
+
+        return {
+            agent: 'codex',
+            available: true,
+            status: 'ok',
+            accountLabel,
+            planLabel,
+            creditsLabel,
+            buckets,
+            note: rateLimitsRes.rateLimits?.spendControlReached ? 'Spend control limit reached' : null,
+            updatedAt
+        }
     } catch (error) {
         return {
             agent: 'codex',
@@ -634,6 +633,7 @@ export async function probeCodexQuota(
             updatedAt
         }
     } finally {
+        if (graceHandle) clearTimeout(graceHandle)
         if (timeoutHandle) clearTimeout(timeoutHandle)
         // Bound disconnect cleanup so a hung subprocess cannot stall the RPC response
         await Promise.race([
@@ -1404,7 +1404,6 @@ export async function getAgentQuotasResponse(options?: {
 }): Promise<AgentQuotasResponse> {
     const refresh = options?.refresh === true
     const env = options?.env ?? process.env
-    const probeTimeoutMs = options?.probeTimeoutMs ?? DEFAULT_PROVIDER_PROBE_TIMEOUT_MS
     const now = Date.now()
     const latestLiveUpdateAt = getLatestLiveQuotaUpdateAt(env)
 
@@ -1424,7 +1423,7 @@ export async function getAgentQuotasResponse(options?: {
     const startedAt = Date.now()
     const promise = (async (): Promise<AgentQuotasResponse> => {
         const accounts = await Promise.all([
-            probeCodexQuota(env, probeTimeoutMs),
+            probeCodexQuota(env, options?.probeTimeoutMs),
             probeAgyQuota(env, { refresh }),
             probeClaudeQuota(env)
         ])

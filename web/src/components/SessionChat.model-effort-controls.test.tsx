@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import type { ApiClient } from '@/api/client'
+import { ApiError, type ApiClient } from '@/api/client'
 import type { Session } from '@/types/api'
 import { I18nProvider } from '@/lib/i18n-context'
 import { ToastProvider } from '@/lib/toast-context'
@@ -80,12 +80,13 @@ function makeSession(opts: { flavor: string; controlledByUser?: boolean; shared?
     } as unknown as Session
 }
 
-function renderChat(session: Session): void {
+function renderChat(session: Session, overrides: Partial<ApiClient> = {}): void {
     const api = {
         forkConversation: vi.fn(),
         rewindConversation: vi.fn(),
         forkPreview: vi.fn(),
-        fetchTranscriptionProviders: vi.fn(async () => [])
+        fetchTranscriptionProviders: vi.fn(async () => []),
+        ...overrides
     } as unknown as ApiClient
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const node = (
@@ -134,7 +135,40 @@ function capturedProps(): { onModelChange?: unknown; onEffortChange?: unknown; o
 describe('SessionChat locally driven model and effort controls', () => {
     afterEach(() => {
         cleanup()
+        vi.useRealTimers()
         captured.props = null
+    })
+
+    it('dismisses only the latest Mac ownership notice after four seconds', async () => {
+        vi.useFakeTimers()
+        const onMac = new ApiError('ownership', 409, 'desktop_control_unavailable')
+        const setPermissionMode = vi.fn()
+            .mockRejectedValueOnce(onMac)
+            .mockRejectedValueOnce(new ApiError('conflict', 409, 'operation_rejected', JSON.stringify({
+                error: 'Another Mac client controls this thread. Change settings there or retry after it releases the thread.'
+            })))
+            .mockRejectedValueOnce(onMac)
+            .mockRejectedValueOnce(new ApiError('permission changed', 409, 'desktop_permission_changed'))
+        renderChat(makeSession({ flavor: 'codex' }), { setPermissionMode })
+        const change = () => act(async () => {
+            await (captured.props!.onPermissionModeChange as (mode: string) => Promise<void>)('default')
+        })
+        const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+        await change()
+        const first = captured.props!.controlError
+        expect(first).toMatch(/Mac/)
+        await tick(3_000)
+        await change()
+        await tick(3_999)
+        expect(captured.props!.controlError).toBe(first)
+        await tick(1)
+        expect(captured.props!.controlError).toBeNull()
+        await change()
+        await tick(500)
+        await change()
+        await tick(5_000)
+        expect(captured.props!.controlError).toBeTruthy()
+        expect(captured.props!.controlError).not.toEqual(first)
     })
 
     it('hides the model and effort controls for a locally driven Claude session', () => {

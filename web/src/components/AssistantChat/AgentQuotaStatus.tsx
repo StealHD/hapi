@@ -23,7 +23,8 @@ export function selectComposerQuotaBuckets(
 ): AgentQuotaBucket[] {
     if (!response || !agentFlavor) return []
     const account = response.accounts.find((entry) => entry.agent === agentFlavor)
-    if (!account || account.status !== 'ok') return []
+    // Codex can return valid limits while the separate account read fails.
+    if (!account || (account.status !== 'ok' && !(account.agent === 'codex' && account.status === 'error'))) return []
     return QUOTA_WINDOWS.flatMap((window) => {
         const bucket = account.buckets.find((entry) => !entry.group && entry.window === window)
         return bucket ? [bucket] : []

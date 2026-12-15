@@ -1286,6 +1286,45 @@ process.exit(2)
         }
     })
 
+    it('retains Codex limits after five seconds even when account metadata never arrives', async () => {
+        vi.useFakeTimers()
+        try {
+            vi.spyOn(agentAvailability, 'getAgentAvailability').mockReturnValue({ agent: 'codex', available: true })
+            vi.spyOn(CodexAppServerClient.prototype, 'connect').mockResolvedValue(undefined)
+            vi.spyOn(CodexAppServerClient.prototype, 'initialize').mockResolvedValue({})
+            const disconnect = vi.spyOn(CodexAppServerClient.prototype, 'disconnect').mockResolvedValue(undefined)
+            vi.spyOn(CodexAppServerClient.prototype, 'readAccount').mockImplementation(() => new Promise(() => {}))
+            vi.spyOn(CodexAppServerClient.prototype, 'readRateLimits').mockImplementation(() =>
+                new Promise(resolve => setTimeout(() => resolve({
+                    rateLimits: { primary: { usedPercent: 15, windowDurationMins: 10080, resetsAt: 1775559600 } }
+                }), 6_000)))
+            const pending = probeCodexQuota({})
+            await vi.advanceTimersByTimeAsync(7_000)
+            expect(disconnect).toHaveBeenCalledTimes(1)
+            expect(await pending).toMatchObject({
+                status: 'ok', accountLabel: null, buckets: [{ window: 'weekly', remainingPercent: 85 }]
+            })
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    it('keeps limits received just before the shared deadline and honors explicit sign-out', async () => {
+        vi.spyOn(agentAvailability, 'getAgentAvailability').mockReturnValue({ agent: 'codex', available: true })
+        vi.spyOn(CodexAppServerClient.prototype, 'connect').mockResolvedValue(undefined)
+        vi.spyOn(CodexAppServerClient.prototype, 'initialize').mockResolvedValue({})
+        vi.spyOn(CodexAppServerClient.prototype, 'disconnect').mockResolvedValue(undefined)
+        vi.spyOn(CodexAppServerClient.prototype, 'readRateLimits').mockResolvedValue({
+            rateLimits: { primary: { usedPercent: 35, windowDurationMins: 300, resetsAt: 1775559600 } }
+        })
+        vi.spyOn(CodexAppServerClient.prototype, 'readAccount')
+            .mockImplementationOnce(() => new Promise(() => {}))
+            .mockResolvedValueOnce({ requiresOpenaiAuth: true })
+        const partial = await probeCodexQuota({}, 40)
+        expect(partial.buckets).toMatchObject([{ window: '5h', remainingPercent: 65 }])
+        expect(await probeCodexQuota({})).toMatchObject({ status: 'unauthenticated', buckets: [] })
+    })
+
     it('reports failed Codex account and rateLimits reads with status error while preserving partial account metadata', async () => {
         vi.spyOn(agentAvailability, 'getAgentAvailability').mockImplementation((agent) => ({
             agent,
