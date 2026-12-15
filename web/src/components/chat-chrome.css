@@ -255,12 +255,12 @@
     }
 }
 
-.chat-composer-surface [data-composer-item="fast"] .composer-selector[aria-pressed="true"] {
+.chat-composer-surface [data-composer-item="fast"] .composer-selector:is([aria-pressed="true"], [data-fast="true"]) {
     background: var(--app-button);
     color: var(--app-button-text);
 }
 
-.chat-composer-surface [data-composer-item="fast"] .composer-selector[aria-pressed="true"] > svg {
+.chat-composer-surface [data-composer-item="fast"] .composer-selector:is([aria-pressed="true"], [data-fast="true"]) > svg {
     color: inherit;
 }
 
@@ -643,22 +643,19 @@
 
 .chat-panel-area > [data-composer-panel] {
     opacity: 0;
-    transform: translateY(5px);
 }
 
 .chat-panel-area > [data-composer-panel][data-open] {
     opacity: 1;
-    transform: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
     .chat-panel-area > [data-composer-panel] {
-        transition: opacity .14s ease-out, transform .18s cubic-bezier(.22, .75, .18, 1);
+        transition: opacity .14s ease-out;
     }
     @starting-style {
         .chat-panel-area > [data-composer-panel][data-open] {
             opacity: 0;
-            transform: translateY(5px);
         }
     }
 }
@@ -713,10 +710,6 @@
     width: var(--tray-width);
     --tray-limit: max(0px, calc(var(--app-viewport-height, 100dvh) - var(--tray-y) - 8rem));
     padding-inline: 0;
-}
-
-[data-floating-composer] .chat-footer:has(> [data-expanded]) [data-composer-panel]:not([data-open]) {
-    transform: translateY(-5px);
 }
 
 [data-floating-composer] .chat-footer:has(> [data-expanded]) .chat-composer-status {

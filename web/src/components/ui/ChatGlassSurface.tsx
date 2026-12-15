@@ -2,7 +2,7 @@ import { createContext, useContext, type ComponentPropsWithRef, type ReactNode }
 import * as Popover from '@radix-ui/react-popover'
 import { GlassCard } from '@/components/liquid-glass/glass-card'
 import { GlassLayer } from '@/components/liquid-glass/glass-layer'
-import { chatPanelOptics, composerGlassOptics } from './glass-optics'
+import { composerGlassOptics } from './glass-optics'
 import './chat-glass.css'
 
 // Radix portals also inherit the material selected by the session.
@@ -43,7 +43,7 @@ export function ChatGlassSurface({ scrollClassName, children, ...props }: Compon
     if (!glass) return <div {...props}>{children}</div>
 
     return <GlassCard {...props} data-chat-glass="" data-glass-skip=""
-        {...chatGlass} optics={chatPanelOptics}>
+        {...chatGlass} optics={composerGlassOptics}>
         {scrollClassName ? <div className={scrollClassName}>{children}</div> : children}
     </GlassCard>
 }

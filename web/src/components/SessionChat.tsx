@@ -56,7 +56,7 @@ import type { PendingSchedule } from '@/components/AssistantChat/ScheduleTimePic
 import { resolvePendingSchedule } from '@/components/AssistantChat/ScheduleTimePicker'
 import { HappyThread } from '@/components/AssistantChat/HappyThread'
 import { QueuedMessagesBar } from '@/components/AssistantChat/QueuedMessagesBar'
-import { HostModelPanel } from '@/components/AssistantChat/HostModelPanel'
+import { HostModelPanel, resolveHostSettings } from '@/components/AssistantChat/HostModelPanel'
 import { AsyncQuestionsPanel } from '@/components/AssistantChat/AsyncQuestionsPanel'
 import { PermissionControlProvider } from '@/components/ToolCard/PermissionControl'
 import { isAsyncRequestUserInput } from '@/components/ToolCard/requestUserInput'
@@ -1324,6 +1324,7 @@ function SessionChatInner(props: SessionChatProps) {
         preferSession: props.session.metadata?.capabilities?.concurrentClients === true,
         enabled: agentFlavor === 'codex' && props.session.active && !controlledByUser
     })
+    const hostSettings = hostControlsModel ? resolveHostSettings(props.session, codexModelsState.models, t) : undefined
     const effectiveCodexServiceTier = agentFlavor === 'codex'
         ? getEffectiveCodexServiceTier(
             props.session.serviceTier,
@@ -2746,9 +2747,7 @@ function SessionChatInner(props: SessionChatProps) {
                                     disabled={readOnly || props.isSending || isScratchlistParking}
                                 />
                             ) : null}
-                            {hostControlsModel && (
-                                <HostModelPanel session={props.session} models={codexModelsState.models} />
-                            )}
+                            {hostSettings && <HostModelPanel settings={hostSettings} />}
                             <QueuedMessagesBar
                                 sessionId={props.session.id}
                                 compactionPendingMessageIds={agentFlavor === 'codex' && props.session.active
@@ -2770,6 +2769,7 @@ function SessionChatInner(props: SessionChatProps) {
 
                         <HappyComposer
                         floating={floatingComposer}
+                        hostSettings={hostSettings}
                         focusInputRef={focusComposerRef}
                         key={`composer-${props.session.id}`}
                         sessionId={props.session.id}

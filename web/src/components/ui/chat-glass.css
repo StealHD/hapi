@@ -25,7 +25,7 @@
     --glass-tint: color-mix(in srgb, var(--app-dialog-bg) 92%, var(--app-fg));
 }
 
-[data-chat-glass]:is(.scratchlist-drawer, .composer-tool-panel),
+[data-chat-glass]:is(.scratchlist-drawer, .composer-tool-panel, .glass-panel),
 .composer-glass[data-glass-host] {
     outline: 1px solid var(--app-badge-warning-border);
     outline-offset: -1px;
@@ -55,8 +55,24 @@
     [data-chat-glass] > canvas { display: none; }
 }
 
+/* Anchor the glass at its final dimensions from the first frame. Scaling
+   a measured canvas also scales its text and refracted backdrop. Keep the
+   canvas bleed out of WebKit's scroll bounds; long lists scroll inside. */
+[data-chat-glass]:is(.session-action-surface, .composer-picker, .composer-context-details) {
+    overflow: clip;
+    animation: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    [data-chat-glass]:is(.session-action-surface, .composer-picker, .composer-context-details) {
+        animation: chat-panel-fade .14s ease-out;
+    }
+    @keyframes chat-panel-fade {
+        from { opacity: 0; }
+    }
+}
+
 .session-action-surface[data-chat-glass] {
-    overflow: visible;
     padding: 0;
 }
 

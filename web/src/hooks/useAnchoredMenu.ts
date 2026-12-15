@@ -121,7 +121,7 @@ export function useAnchoredMenu(options: {
 
         const frame = window.requestAnimationFrame(() => {
             const firstItem = menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')
-            firstItem?.focus()
+            firstItem?.focus({ preventScroll: true })
         })
 
         return () => window.cancelAnimationFrame(frame)

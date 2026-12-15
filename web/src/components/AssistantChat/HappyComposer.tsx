@@ -47,6 +47,7 @@ import { applySuggestion } from '@/utils/applySuggestion'
 import { usePlatform } from '@/hooks/usePlatform'
 import { usePWAInstall } from '@/hooks/usePWAInstall'
 import { StatusChevron } from './ComposerPanels'
+import type { HostSettings } from './HostModelPanel'
 import { composerBackdrop } from '@/components/ui/ChatGlassSurface'
 import { GlassLayer } from '@/components/liquid-glass/glass-layer'
 import { useComposerToolbarLayout } from '@/hooks/useComposerToolbarLayout'
@@ -338,6 +339,7 @@ export function HappyComposer(props: {
     onEffortChange?: (effort: string | null) => void
     /** Codex Fast mode (service tier): current value ('fast' or null/standard). */
     serviceTier?: string | null
+    hostSettings?: HostSettings
     /** When provided, a Fast-mode toggle renders (Codex GPT-5.5 / GPT-5.4 only). */
     onServiceTierChange?: (serviceTier: string | null) => void
     hideOpenCodePlan?: boolean
@@ -2448,6 +2450,7 @@ export function HappyComposer(props: {
                                 )}
                             </div>
                             <ComposerButtons
+                                hostSettings={props.hostSettings}
                                 canSend={canSend && !configurationPending}
                                 controlsDisabled={controlsDisabled}
                                 showSettingsButton={showSettingsButton}

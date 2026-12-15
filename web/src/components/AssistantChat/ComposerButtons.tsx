@@ -9,12 +9,13 @@ import type { PermissionModeTone } from '@hapi/protocol'
 import { PlusIcon, ScheduleIcon } from '@/components/icons'
 import { ContextRing, ContextUsageButton, type ContextUsage } from './ContextUsage'
 import { AttachmentPicker } from './AttachmentPicker'
-import { useComposerPicker } from './ComposerPanels'
+import { type HostSection, useComposerPanels, useComposerPicker } from './ComposerPanels'
+import type { HostSettings } from './HostModelPanel'
 import { ScheduleTimePicker } from './ScheduleTimePicker'
 import type { PendingSchedule } from './ScheduleTimePicker'
 import { useFue } from '@/lib/use-fue'
 import { FueCallout, FueDot } from '@/components/Fue'
-import { Children, isValidElement, useCallback, useRef, type ReactElement, type ReactNode, type Ref } from 'react'
+import { Children, isValidElement, useCallback, useLayoutEffect, useRef, type ReactElement, type ReactNode, type Ref } from 'react'
 import { useComposerToolbarLayout, type ComposerToolbarItemId, type ComposerToolbarLayout } from '@/hooks/useComposerToolbarLayout'
 import { useNarrowViewport } from '@/hooks/useNarrowViewport'
 import type { ComposerSendIntent } from '@/lib/messageDelivery'
@@ -835,6 +836,7 @@ export function ComposerButtons(props: {
     // resume. Keep the custom mobile picker disabled in that state instead of
     // accepting a file that assistant-ui cannot attach.
     attachmentsEnabled?: boolean
+    hostSettings?: HostSettings
     permissionValueLabel?: string
     permissionTone?: PermissionModeTone
     permissionValueButtonRef?: Ref<HTMLButtonElement>
@@ -894,6 +896,33 @@ export function ComposerButtons(props: {
     const schedule = useComposerPicker('schedule', scheduleDisabled || !props.onSchedule || layout.hidden.includes('schedule'))
     const attachmentsEnabled = props.attachmentsEnabled ?? true
     const toolbarJustifyContent = getComposerToolbarJustifyContent(layout.mode)
+    const panels = useComposerPanels()
+    useLayoutEffect(() => {
+        if (panels?.modelOpen && layout.hidden.includes(panels.modelSection)) panels.close()
+    }, [layout.hidden, panels])
+
+    // Each read-only indicator occupies its own configured toolbar slot.
+    const hostButton = (item: Exclude<HostSection, 'effort'>) => {
+        const settings = props.hostSettings
+        if (!settings || !panels?.hostControlsModel) return null
+        const label = item === 'permission' ? t('misc.permissionMode') + ' · ' + settings.permission
+            : item === 'fast' ? t('misc.fastMode') + ' · ' + settings.tier
+            : settings.modelLabel + ' · ' + (settings.name ?? t('composer.hostUnreported'))
+        return (
+            <ControlButton type="button" className="composer-selector"
+                data-host-item={item} data-panel-trigger="model" aria-controls={panels.modelId}
+                data-tone={item === 'permission' ? settings.tone : undefined}
+                data-fast={item === 'fast' ? settings.fast : undefined}
+                aria-expanded={panels.modelOpen && panels.modelSection === item}
+                title={label} aria-label={label} onClick={() => panels.toggleModel(item)}>
+                {item === 'permission' ? <PermissionIcon /> : item === 'fast' ? (
+                    <><FastModeIcon /><span>{t('misc.fastModeFast')}</span></>
+                ) : (
+                    <><span>{settings.name ?? t('misc.model')}</span><ChevronIcon /></>
+                )}
+            </ControlButton>
+        )
+    }
     const api = useAui()
     const handleAttachmentFiles = useCallback(async (files: readonly File[]) => {
         const composer = api.composer()
@@ -944,7 +973,7 @@ export function ComposerButtons(props: {
                     >
                         <PermissionIcon />
                     </ControlButton>
-                ) : null}
+                ) : hostButton('permission')}
                 </ToolbarItemSlot>
 
                 <ToolbarItemSlot item="context">
@@ -985,7 +1014,7 @@ export function ComposerButtons(props: {
                         <FastModeIcon />
                         <span>{t('misc.fastModeFast')}</span>
                     </ControlButton>
-                ) : null}
+                ) : hostButton('fast')}
                 </ToolbarItemSlot>
 
                 <ToolbarItemSlot item="model">
@@ -1003,7 +1032,7 @@ export function ComposerButtons(props: {
                         <span>{props.modelValueLabel}</span>
                         <ChevronIcon />
                     </ControlButton>
-                ) : null}
+                ) : hostButton('model')}
                 </ToolbarItemSlot>
 
                 <ToolbarItemSlot item="effort">

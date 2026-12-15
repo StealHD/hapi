@@ -19,7 +19,8 @@ async function openQuestion(
     initial: 'ready' | 'unconfirmed' = 'ready',
     batch: boolean | 'mixed' = false,
     queued: string[] = [],
-    historyCount = 0
+    historyCount = 0,
+    settings: { mode?: 'queue' | 'desktop'; serviceTier?: string; permissionMode?: string } = {}
 ) {
     const now = Date.now()
     const history = Array.from({ length: historyCount }, (_, i) => {
@@ -47,8 +48,9 @@ async function openQuestion(
         active: true, activeAt: now, thinking: false, thinkingAt: 0, hasConversationContent: true,
         contentRevision: 1, readState: { version: 1, readRevision: 1, manualUnread: false },
         metadata: { name: '版本选择', machineId: 'mac', host: 'Mac', flavor: 'codex', path: '/work',
-            codexSessionId: 'thread', codexDesktop: { mode: 'queue', home: 'a'.repeat(64), createdAt: now, updatedAt: now } },
+            codexSessionId: 'thread', codexDesktop: { mode: settings.mode ?? 'queue', home: 'a'.repeat(64), createdAt: now, updatedAt: now } },
         model: 'gpt-test-session', modelReasoningEffort: null,
+        serviceTier: settings.serviceTier, permissionMode: settings.permissionMode,
         metadataVersion: 1, agentState: { requests }, agentStateVersion: 1,
         pendingRequests: Object.entries(requests).map(([id, entry]) =>
             ({ id, kind: id === 'approval' ? 'permission' : 'input', tool: entry.tool, since: entry.createdAt })),
@@ -86,6 +88,12 @@ async function openQuestion(
         if (path === '/api/sessions') return route.fulfill({ json: { sessions: [session] } })
         if (path === '/api/sessions/desktop') return route.fulfill({ json: { session } })
         if (path === '/api/machines') return route.fulfill({ json: { machines: [] } })
+        if (settings.mode === 'desktop' && path.endsWith('/codex-models')) {
+            return route.fulfill({ json: { success: true, models: [{
+                id: session.model, displayName: 'Test model', isDefault: true,
+                serviceTiers: ['fast'], supportedReasoningEfforts: ['low', 'high'],
+            }] } })
+        }
         if (path.endsWith('/messages')) return route.fulfill({ json: { messages, page: { direction: 'latest', epoch: 0, limit: 50, hasMore: false } } })
         if (path.includes('/permissions/')) {
             calls.push({ path, body: route.request().postDataJSON() })
@@ -665,16 +673,162 @@ test('holding an answer near the edge does not move its hit target or light the 
     expect(calls).toEqual([])
 })
 
+// Sample before tapping. A final bounding box alone misses scale or translation
+// during entry. Radix measures the content offscreen before placing it.
+async function expectSteadyOpening(page: Page, trigger: Locator, selector: string) {
+    const watch = await page.evaluateHandle(selector => {
+        const frames: number[][] = []
+        let frame: number
+        const sample = () => {
+            const rect = document.querySelector(selector)?.getBoundingClientRect()
+            if (rect && rect.height && rect.bottom > 0 && rect.top < innerHeight) {
+                frames.push([rect.x, rect.y, rect.width, rect.height])
+            }
+            frame = requestAnimationFrame(sample)
+        }
+        sample()
+        return () => {
+            cancelAnimationFrame(frame)
+            return frames
+        }
+    }, selector)
+    await trigger.tap()
+    const panel = page.locator(selector)
+    await expect(panel).toBeVisible()
+    await panel.evaluate(async node => {
+        await Promise.all(node.getAnimations().map(animation => animation.finished.catch(() => {})))
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    })
+    const frames = await watch.evaluate(stop => stop())
+    await watch.dispose()
+    expect(frames.length).toBeGreaterThan(1)
+    for (const [index, key] of ['left', 'top', 'width', 'height'].entries()) {
+        const values = frames.map(frame => frame[index])
+        expect(Math.max(...values) - Math.min(...values), selector + ' ' + key).toBeLessThanOrEqual(1)
+    }
+    await trigger.tap()
+    await expect(panel).toBeHidden()
+}
+
+for (const mode of ['queue', 'desktop'] as const) {
+    test(`PWA popovers stay in place with ${mode} control`, async ({ page }) => {
+        const { errors } = await openQuestion(page, true, 'ready', false, [], 18, { mode, serviceTier: 'fast', permissionMode: 'default' })
+        await page.evaluate(() => document.fonts.ready.then(() => undefined))
+        const toolbar = page.getByTestId('composer-toolbar-items')
+        if (mode === 'desktop') {
+            await expect(toolbar.locator('[data-composer-item="fast"] button')).toHaveAttribute('aria-pressed', 'true')
+            await expect(toolbar.locator('[data-composer-item="model"] button')).toHaveText('Test model')
+            await expect(toolbar.locator('[data-composer-item="permission"] button')).toBeEnabled()
+            await expect(toolbar.locator('[data-host-item]')).toHaveCount(0)
+        }
+        const transcript = page.locator('.chat-scroll-y')
+        await expect.poll(() => transcript.evaluate(el => el.scrollTop > 400)).toBe(true)
+        const stable = await watchTranscript(transcript)
+        await expectSteadyOpening(page, page.locator('.chat-effort-trigger'), mode === 'queue' ? '.chat-host-model' : '.composer-picker')
+        await expectSteadyOpening(page, toolbar.locator('.composer-context'), '.composer-context-details')
+        await expectSteadyOpening(page, page.locator('.chat-header-action[aria-haspopup="menu"]'), '.session-action-surface')
+        await stable()
+        expect(errors).toEqual([])
+    })
+
+    test(`PWA keeps independent toolbar slots and split alignment with ${mode} control`, async ({ page }) => {
+        await page.setViewportSize({ width: 430, height: 844 })
+        await openQuestion(page, true, 'ready', false, [], 0, { mode, serviceTier: 'fast', permissionMode: 'default' })
+        const toolbar = page.getByTestId('composer-toolbar-items')
+        const items = toolbar.locator(':scope > [data-composer-item]')
+        const left = ['model', 'context']
+        const right = ['permission', 'fast']
+        const applyLayout = async (hidden: string[]) => {
+            const visible = (item: string) => !hidden.includes(item)
+            await page.evaluate(layout => {
+                localStorage.setItem('hapi-composer-toolbar-layout', JSON.stringify(layout))
+                window.dispatchEvent(new Event('hapi-composer-toolbar-layout-change'))
+            }, {
+                mode: 'split', left: left.filter(visible), right: right.filter(visible),
+                hidden: [...hidden, 'attachment', 'settings', 'expand', 'effort', 'terminal', 'abort', 'switch', 'voiceMic', 'scratchlist', 'schedule'],
+            })
+            await expect.poll(() => items.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-composer-item'))))
+                .toEqual([...left, ...right].filter(visible))
+        }
+        await applyLayout([])
+        const button = (item: string) => toolbar.locator(`[data-composer-item="${item}"] button`)
+        const permission = button('permission')
+        const fast = button('fast')
+        const model = button('model')
+        for (const control of [permission, fast, model]) await expect(control).toBeInViewport({ ratio: 0.99 })
+        const bounds = (await toolbar.boundingBox())!
+        expect((await model.boundingBox())!.x).toBeCloseTo(bounds.x, 0)
+        const last = (await fast.boundingBox())!
+        expect(last.x + last.width).toBeCloseTo(bounds.x + bounds.width, 0)
+        if (mode === 'queue') {
+            await fast.tap()
+            await expect(page.getByRole('region', { name: '快速模式' })).toBeVisible()
+        }
+        await applyLayout(['fast'])
+        await expect(page.locator('.chat-host-model')).toBeHidden()
+        await applyLayout(['model'])
+        await applyLayout(['permission'])
+        await applyLayout(['permission', 'fast', 'model'])
+        await applyLayout([])
+        await page.reload()
+        await expect(toolbar.locator('button')).toHaveCount(4)
+        await expect(model).toBeVisible()
+        await expect(permission).toBeVisible()
+        await expect(fast).toBeVisible()
+    })
+}
+
+test('PWA respects hidden Mac indicators and leaves the remaining ones usable', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('hapi-composer-toolbar-layout', JSON.stringify({
+        mode: 'left', left: ['model', 'fast', 'context'], right: [], hidden: ['permission', 'effort'],
+    })))
+    await openQuestion(page)
+    const toolbar = page.getByTestId('composer-toolbar-items')
+    await expect(toolbar.locator('[data-host-item="permission"]')).toHaveCount(0)
+    await expect(page.getByTestId('host-model-trigger')).toHaveCount(0)
+    await expect(toolbar.locator('[data-host-item="fast"]')).toHaveAttribute('data-fast', 'false')
+    await toolbar.locator('[data-host-item="fast"]').tap()
+    await expect(page.locator('.chat-host-model')).toContainText('Mac 暂未上报')
+    await toolbar.locator('.composer-context').tap()
+    await expect(page.locator('.chat-host-model')).toBeHidden()
+    await expect(page.locator('.composer-context-details')).toBeVisible()
+})
+
 test('Mac model details preserve a note without sending settings or answers', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 })
     const writes: string[] = []
     page.on('request', request => {
         const path = new URL(request.url()).pathname
-        if (request.method() !== 'GET' && /\/(?:model|model-reasoning-effort|effort|permissions|control|messages)(?:\/|$)/.test(path)) {
+        if (request.method() !== 'GET' && /\/(?:model|model-reasoning-effort|service-tier|permission-mode|effort|permissions|control|messages)(?:\/|$)/.test(path)) {
             writes.push(path)
         }
     })
-    const { status, calls } = await openQuestion(page)
+    const { status, calls } = await openQuestion(page, true, 'ready', false, [], 0, { serviceTier: 'fast', permissionMode: 'read-only' })
     const effort = page.getByTestId('host-model-trigger')
+    const toolbar = page.getByTestId('composer-toolbar-items')
+    const fast = toolbar.locator('[data-composer-item="fast"] button')
+    const shield = toolbar.locator('[data-composer-item="permission"] button')
+    const model = toolbar.locator('[data-composer-item="model"] button')
+    await expect(fast).toHaveAttribute('data-fast', 'true')
+    await expect(shield).toHaveAttribute('data-tone', 'warning')
+    await expect(model).toHaveText('gpt-test-session')
+    for (const [button, title, value] of [
+        [shield, '权限模式', '只读'], [fast, '快速模式', '快速'], [model, '模型', 'gpt-test-session'],
+    ] as const) {
+        await button.tap()
+        const info = page.getByRole('region', { name: title, exact: true })
+        await expect(info.locator('dd')).toHaveText(value)
+        await expect(button).toHaveAttribute('aria-expanded', 'true')
+        await expect(toolbar.locator('[data-host-item][aria-expanded="true"]')).toHaveCount(1)
+        await expect(effort).toHaveAttribute('aria-expanded', 'false')
+    }
+    await model.focus()
+    await page.keyboard.press('Escape')
+    await expect(model).toBeFocused()
+    await expect(page.locator('.chat-host-model')).toBeHidden()
+    await shield.tap()
+    await shield.tap()
+    await expect(page.locator('.chat-host-model')).toBeHidden()
     const panel = page.getByRole('region', { name: '待回复' })
     await status.tap()
     await panel.getByRole('radio', { name: '精简版' }).tap()

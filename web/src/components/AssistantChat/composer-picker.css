@@ -96,6 +96,10 @@
     text-overflow: ellipsis;
 }
 
+.composer-selector[data-host-item="permission"]:not([data-tone]) {
+    color: var(--app-hint);
+}
+
 .composer-selector[data-tone="warning"] {
     color: var(--app-badge-warning-text);
 }
@@ -203,7 +207,7 @@
     display: none;
 }
 
-.chat-composer-surface [data-composer-toolbar] [data-panel-trigger][aria-expanded="true"] {
+.chat-composer-surface [data-composer-toolbar] [data-panel-trigger]:not(.composer-selector)[aria-expanded="true"] {
     color: var(--app-link);
     background: var(--app-selection-tint);
     border-radius: 50%;

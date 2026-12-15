@@ -4,6 +4,7 @@ import {
 } from 'react'
 
 type Picker = 'attachment' | 'schedule'
+export type HostSection = 'permission' | 'fast' | 'model' | 'effort'
 type Panel = 'questions' | 'queue' | 'model' | Picker
 type Panels = {
     id: string
@@ -18,7 +19,8 @@ type Panels = {
     modelId: string
     hostControlsModel: boolean
     modelOpen: boolean
-    toggleModel: () => void
+    modelSection: HostSection
+    toggleModel: (section: HostSection) => void
     tray: HTMLDivElement | null
     registerTray: (tray: HTMLDivElement | null) => void
     picker: Picker | null
@@ -124,7 +126,11 @@ export function ComposerPanelsProvider({ compact, hostControlsModel, children }:
     const setQueueOpen = useCallback((open: boolean) => {
         setActive(current => open ? 'queue' : current === 'queue' ? null : current)
     }, [])
-    const toggleModel = useCallback(() => setActive(current => current === 'model' ? null : 'model'), [])
+    const [modelSection, setModelSection] = useState<HostSection>('effort')
+    const toggleModel = useCallback((section: HostSection) => {
+        setModelSection(section)
+        setActive(current => current === 'model' && modelSection === section ? null : 'model')
+    }, [modelSection])
     const close = useCallback(() => setActive(null), [])
 
     // A control can disappear on a permission change or a switch to the editor.
@@ -133,18 +139,18 @@ export function ComposerPanelsProvider({ compact, hostControlsModel, children }:
     }, [active, hostControlsModel, close])
 
     useEffect(() => {
-        if (!tray || !picker) return
+        if (!tray || (!picker && active !== 'model')) return
         const dismiss = (event: PointerEvent) => {
             // Let the original button handle its own tap, including a second
             // tap to close. Other controls remain directly actionable.
             const target = event.target
             if (target instanceof Element && tray.parentElement?.contains(target)
-                && target.closest(`[data-composer-panel="${picker}"], [data-panel-trigger="${picker}"]`)) return
-            setPicker(picker, false)
+                && target.closest(`[data-composer-panel="${active}"], [data-panel-trigger="${active}"]`)) return
+            setActive(current => current === active ? null : current)
         }
         document.addEventListener('pointerdown', dismiss, true)
         return () => document.removeEventListener('pointerdown', dismiss, true)
-    }, [picker, setPicker, tray])
+    }, [active, picker, tray])
 
     useEffect(() => {
         if (!active) return
@@ -155,7 +161,9 @@ export function ComposerPanelsProvider({ compact, hostControlsModel, children }:
             if (!(event.target instanceof Element) || !event.target.closest('[data-composer-panel], [data-panel-trigger]')) return
             event.preventDefault()
             close()
-            footer.querySelector<HTMLButtonElement>(`[data-panel-trigger="${active}"]`)?.focus({ preventScroll: true })
+            const trigger = footer.querySelector<HTMLButtonElement>(`[data-panel-trigger="${active}"][aria-expanded="true"]`)
+                ?? footer.querySelector<HTMLButtonElement>(`[data-panel-trigger="${active}"]`)
+            trigger?.focus({ preventScroll: true })
         }
         footer.addEventListener('keydown', handleEscape)
         return () => footer.removeEventListener('keydown', handleEscape)
@@ -170,9 +178,9 @@ export function ComposerPanelsProvider({ compact, hostControlsModel, children }:
             setVisible(null)
             return
         }
-        // Keep the closing content inert for the 180ms CSS transition. A
+        // Keep the closing content inert for the 140ms CSS transition. A
         // second tap cancels this cleanup without resetting the form.
-        const timer = window.setTimeout(() => setVisible(null), 190)
+        const timer = window.setTimeout(() => setVisible(null), 150)
         return () => window.clearTimeout(timer)
     }, [active, visible])
 
@@ -180,10 +188,10 @@ export function ComposerPanelsProvider({ compact, hostControlsModel, children }:
         id, expanded: active === 'questions', setExpanded, hasStatusToggle: compact && mounted,
         registerToggle: compact ? registerToggle : undefined,
         queueSlot, registerQueueSlot, queueOpen: active === 'queue', setQueueOpen,
-        modelId, hostControlsModel, modelOpen: active === 'model', toggleModel, close,
+        modelId, hostControlsModel, modelOpen: active === 'model', modelSection, toggleModel, close,
         tray, registerTray, picker, setPicker,
         closing: active ? null : visible
-    }), [active, close, compact, hostControlsModel, id, modelId, mounted, queueSlot,
+    }), [active, close, compact, hostControlsModel, id, modelId, modelSection, mounted, queueSlot,
         registerToggle, setExpanded, setQueueOpen, toggleModel, visible, tray, picker, setPicker])
 
     return <PanelContext.Provider value={value}>{children}</PanelContext.Provider>

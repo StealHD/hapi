@@ -7,43 +7,6 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
 
 ```json
 {
-  "control_topics": ["verification"],
-  "recorded_on": "2026-12-10",
-  "result": "手机 PWA 在列表空白处轻点即可收起搜索与筛选。搜索范围、筛选类别和更多选项加入短过渡，搜索和筛选即时生效。",
-  "status": "completed",
-  "task_id": "2026-12-10-hapi-pwa-search-panel-interactions",
-  "unresolved": [],
-  "validation": [
-    "Web 类型检查、生产构建、320 项会话列表测试和 Chromium、WebKit 共 26 项浏览器测试通过。",
-    "固定 Wi-Fi 预览 0a566138e981bfbe 验证了空白轻点、搜索条件保留和分组切换动效。",
-    "2026-12-11 用包含上下安全区和前台恢复修复的生产构建复测，Web 类型检查、320 项相关测试和 Chromium、WebKit 共 28 项回归通过。触屏验收确认点空白收起后保留搜索条件，分组切换过渡为 180 ms，减少动态效果时为 0 ms。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
-    "verification"
-  ],
-  "recorded_on": "2026-12-11",
-  "result": "手机 PWA 的搜索面板开关与会话列表分别更新，筛选按钮先反馈选择，上方页面留白支持轻点收起。从浏览返回时先显示底栏，再恢复已筛选的列表和滚动位置。",
-  "status": "completed",
-  "task_id": "2026-12-11-hapi-pwa-dock-responsiveness",
-  "unresolved": [
-    "iPhone 主屏幕 PWA 的触控体验待真机确认。"
-  ],
-  "validation": [
-    "Web 生产构建、类型检查和 324 项相关测试通过。",
-    "Chromium 和 WebKit 共 30 项回归通过。新增 1140 条模拟会话的用例验证先反馈筛选、浏览返回后保留选择和滚动、轻点上方留白收起。旧 1.2.4 构建在两种浏览器均复现顶部留白点击无效。",
-    "回放 1136 条会话并降低浏览器 CPU 速度，验证筛选反馈、浏览返回和连续点击。",
-    "固定 Wi-Fi 预览更新到 b1097824334df122，按浏览返回流程验证筛选保留和顶部留白收起。"
-  ]
-}
-```
-
-```json
-{
   "control_topics": [
     "verification"
   ],
@@ -387,6 +350,46 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   "validation": [
     "全仓类型检查通过。Hub 2578 项、Shared 649 项、Relay 118 项、CLI 相关测试 532 项通过，CLI 相关测试另有 25 项跳过。",
     "Web 构建通过，5322 项单元测试通过，另有 1 项预期失败。Chrome 和 WebKit 共 48 项回归通过，覆盖浮层、玻璃样式、输入框焦点与滚动位置。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "interface",
+    "verification"
+  ],
+  "recorded_on": "2026-12-15",
+  "result": "PWA 的强度、会话菜单和上下文详情在最终位置淡入，玻璃背景与草稿夹统一。Mac 控制的会话在输入工具栏显示只读权限、Fast 和模型，复用强度详情，保留原有编辑门禁和隐藏配置。已更新本地模拟预览，未发布或升级正式站与 Runner。",
+  "status": "completed",
+  "task_id": "2026-12-15-hapi-pwa-popover-host-status",
+  "unresolved": [
+    "本次修复待 iPhone 真机复测。"
+  ],
+  "validation": [
+    "Web 类型检查和生产构建通过。Web 单元测试 5323 项通过，另有 1 项预期失败。",
+    "Chrome 和 WebKit 移动视口 70 项回归通过，含只读查看无写请求、隐藏设置和草稿保留。390 像素宽模拟会话中，三种浮层在两种控制状态下逐帧位置和尺寸变化均为 0 像素。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "interface",
+    "verification"
+  ],
+  "recorded_on": "2026-12-15",
+  "result": "PWA 将 Mac 会话原来合并的权限、快速模式、模型拆回三个独立工具。沿用可编辑会话的排序、分组和显示偏好，每个只读按钮显示对应详情，强度入口保留概览。已更新模拟预览，未提交或发布。",
+  "status": "completed",
+  "task_id": "2026-12-15-hapi-pwa-independent-host-controls",
+  "unresolved": [
+    "待 iPhone 真机复测。"
+  ],
+  "validation": [
+    "Web 类型检查、生产构建通过，5323 项测试通过，另有 1 项预期失败。Chrome 与 WebKit 的 74 项移动回归通过。",
+    "从设置页前移模型、隐藏并恢复权限，两种会话的按钮相对位置及宽度一致。验证分组、独立隐藏、直接切换与收起、刷新保留及只读入口无写入。"
   ]
 }
 ```

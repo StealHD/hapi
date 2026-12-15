@@ -415,9 +415,10 @@ export function StatusBar(props: {
                 {props.inputTranslation ? <InputTranslationChip {...props.inputTranslation} /> : null}
                 {props.effortControl === null ? null : glass && panels?.hostControlsModel ? (
                     <ControlButton type="button" data-glass-flat data-panel-trigger="model" data-testid="host-model-trigger"
-                        className="chat-effort-trigger" aria-controls={panels.modelId} aria-expanded={panels.modelOpen}
+                        className="chat-effort-trigger" aria-controls={panels.modelId}
+                        aria-expanded={panels.modelOpen && panels.modelSection === 'effort'}
                         title={t('composer.hostModelDetails')} aria-label={hostEffort ?? t('composer.effortDefault')}
-                        onClick={panels.toggleModel}>
+                        onClick={() => panels.toggleModel('effort')}>
                         <span data-reasoning-status>{hostEffort ?? t('composer.defaultEffortShort')}</span>
                         <StatusChevron />
                     </ControlButton>
@@ -431,7 +432,7 @@ export function StatusBar(props: {
                         )}
                     </span>
                 ) : null}
-                {codexFastMode ? (
+                {codexFastMode && !panels?.hostControlsModel ? (
                     <span data-fast-status className="whitespace-nowrap text-[0.8125rem] text-[var(--app-hint)]">
                         fast
                     </span>
@@ -446,7 +447,7 @@ export function StatusBar(props: {
                         {copilotAgentModeLabel}
                     </span>
                 ) : null}
-                {displayPermissionMode ? (
+                {displayPermissionMode && !panels?.hostControlsModel ? (
                     <span className={`whitespace-nowrap text-[0.8125rem] ${permissionModeColor}`}>
                         {permissionModeLabel}
                     </span>
