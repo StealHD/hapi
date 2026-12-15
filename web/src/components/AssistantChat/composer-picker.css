@@ -134,6 +134,33 @@
     }
 }
 
+.composer-fast-switch {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    color: var(--app-hint);
+    -webkit-tap-highlight-color: transparent;
+}
+
+.composer-fast-switch > svg {
+    width: 21px;
+    height: 21px;
+}
+
+.composer-fast-switch[aria-checked="true"] {
+    color: var(--app-fg);
+}
+
+.composer-fast-switch:enabled:active {
+    background: var(--glass-track);
+}
+
+.composer-fast-switch:disabled {
+    opacity: .5;
+}
+
 .composer-context[aria-expanded="true"] {
     background: var(--app-selection-tint);
 }

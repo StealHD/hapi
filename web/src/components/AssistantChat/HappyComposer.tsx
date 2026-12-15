@@ -65,6 +65,7 @@ import { Autocomplete } from '@/components/ChatInput/Autocomplete'
 import { StatusBar, type StatusBarInputTranslation } from '@/components/AssistantChat/StatusBar'
 import {
     ComposerButtons,
+    FastModeIcon,
     UnifiedButton,
     isComposerPrimaryFillHeight,
 } from '@/components/AssistantChat/ComposerButtons'
@@ -1746,9 +1747,9 @@ export function HappyComposer(props: {
     const handleServiceTierChange = useCallback((nextServiceTier: string | null) => {
         if (!onServiceTierChange || settingsControlsDisabled) return
         onServiceTierChange(nextServiceTier)
-        dismissSettings()
+        if (!isStandalone) dismissSettings()
         haptic('light')
-    }, [onServiceTierChange, settingsControlsDisabled, haptic, dismissSettings])
+    }, [onServiceTierChange, settingsControlsDisabled, isStandalone, haptic, dismissSettings])
 
     // 'standard' (not null) is the explicit Fast-off choice so it persists
     // distinctly from an untouched/account-default session.
@@ -2002,6 +2003,15 @@ export function HappyComposer(props: {
         const sheetEffortSettings = showEffortSettings && sheetEffortAreaOn
         const sheetPermissionSettings = showPermissionSettings && (allSettings || settingsSection === 'permission')
         const sheetFastModeSettings = showFastModeSettings && sheetModelAreaOn
+        const fastSwitch = isStandalone && sheetFastModeSettings ? (
+            <ControlButton type="button" role="switch" className="composer-fast-switch"
+                aria-label={t('misc.fastMode')} title={t('misc.fastMode')}
+                aria-checked={displayedServiceTier === 'fast'} disabled={settingsControlsDisabled}
+                onMouseDown={event => event.preventDefault()}
+                onClick={() => handleServiceTierChange(displayedServiceTier === 'fast' ? 'standard' : 'fast')}>
+                <FastModeIcon active={displayedServiceTier === 'fast'} />
+            </ControlButton>
+        ) : null
         const sheetCollaborationSettings = showCollaborationSettings && settingsSection === 'collaboration'
         const sheetCopilotAgentModeSettings = showCopilotAgentModeSettings && allSettings
         if (showSettings && (sheetCollaborationSettings || sheetCopilotAgentModeSettings || sheetPermissionSettings
@@ -2038,7 +2048,12 @@ export function HappyComposer(props: {
                     ) : null}
                     {sheetModelSettings ? (
                         <section>
-                            <h3>{t('misc.model')}</h3>
+                            {fastSwitch ? (
+                                <div className="flex items-center justify-between">
+                                    <h3>{t('misc.model')}</h3>
+                                    {fastSwitch}
+                                </div>
+                            ) : <h3>{t('misc.model')}</h3>}
                             {agentFlavor === 'pi'
                                 ? piModelGroups?.map(group => (
                                     <div key={group.provider}>
@@ -2115,7 +2130,8 @@ export function HappyComposer(props: {
                             ))}
                         </section>
                     ) : null}
-                    {sheetFastModeSettings ? (
+                    {fastSwitch && !sheetModelSettings ? fastSwitch : null}
+                    {sheetFastModeSettings && !isStandalone ? (
                         <section>
                             <h3>{t('misc.fastMode')}</h3>
                             {fastModeOptions.map(option => (
@@ -2190,6 +2206,7 @@ export function HappyComposer(props: {
         showEffortSettings,
         modelEffortControlsDisabled,
         showFastModeSettings,
+        isStandalone,
         agentFlavor,
         modelOptions,
         codexReasoningEffortOptions,
@@ -2496,6 +2513,7 @@ export function HappyComposer(props: {
                                 permissionValueOpen={showSettings && settingsSection === 'permission'}
                                 onPermissionValueToggle={handlePermissionValueToggle}
                                 modelValueLabel={modelValueLabel}
+                                codexReasoningEffort={agentFlavor === 'codex' ? modelReasoningEffort : undefined}
                                 modelValueDisabled={modelEffortControlsDisabled}
                                 modelValueOpen={showSettings && settingsSection === 'model'}
                                 onModelValueToggle={handleModelValueToggle}

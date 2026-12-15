@@ -11,6 +11,7 @@ import { ContextRing, ContextUsageButton, type ContextUsage } from './ContextUsa
 import { AttachmentPicker } from './AttachmentPicker'
 import { type HostSection, useComposerPanels, useComposerPicker } from './ComposerPanels'
 import type { HostSettings } from './HostModelPanel'
+import { formatCodexReasoningEffortLabel } from './codexReasoningEffortOptions'
 import { ScheduleTimePicker } from './ScheduleTimePicker'
 import type { PendingSchedule } from './ScheduleTimePicker'
 import { useFue } from '@/lib/use-fue'
@@ -244,11 +245,27 @@ function PermissionIcon() {
     )
 }
 
-function FastModeIcon() {
+export function FastModeIcon({ active = true }: { active?: boolean }) {
     return (
-        <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-            <path d="M7 1h5L9 6h4.4a.6.6 0 0 1 .45 1L6 15.2c-.45.48-1.2.07-1-.56L6.5 10H2.6a.7.7 0 0 1-.6-1.05Z" />
+        <svg width="18" height="18" viewBox="0 0 24 24" fill={active ? 'currentColor' : 'none'}
+            stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden="true">
+            <path d="M10.3 3h7l-3.2 6.2H20L10.1 21H7.6l2.1-7.1H4L10.3 3Z" />
         </svg>
+    )
+}
+
+function ModelCaption({ name, effort, fast }: { name: string; effort?: string; fast: boolean }) {
+    // Some catalogues already include the level in the display name.
+    const includesEffort = effort && name.toLowerCase().endsWith(' ' + effort.toLowerCase())
+    const model = includesEffort ? name.slice(0, -effort.length).trimEnd() : name
+    return (
+        <>
+            {fast && <FastModeIcon />}
+            <span className="composer-model-caption">
+                <span>{model}</span>
+                {effort && <span className="composer-model-effort"> {effort}</span>}
+            </span>
+        </>
     )
 }
 
@@ -395,7 +412,7 @@ function ScratchlistToggleIcon() {
     )
 }
 
-export function ComposerToolbarItemPreview(props: { item: ComposerToolbarItemId; label: string }) {
+export function ComposerToolbarItemPreview(props: { item: ComposerToolbarItemId; label: string; standalone?: boolean }) {
     const icon = (() => {
         switch (props.item) {
             case 'attachment': return <PlusIcon className="size-[22px]" />
@@ -409,14 +426,15 @@ export function ComposerToolbarItemPreview(props: { item: ComposerToolbarItemId;
             case 'voiceMic': return <SpeakerIcon />
             case 'scratchlist': return <ScratchlistToggleIcon />
             case 'schedule': return <ScheduleIcon className="h-[18px] w-[18px]" />
-            case 'fast': return <span className="text-xs font-medium">{props.label}</span>
+            case 'fast': return <FastModeIcon />
             case 'effort':
                 return <span className="max-w-24 truncate text-xs font-medium">{props.label}</span>
             case 'model':
+                if (props.standalone) return <><FastModeIcon /><span className="text-xs">{props.label}</span></>
                 return <><span className="max-w-24 truncate text-xs font-medium">{props.label}</span><ChevronIcon /></>
         }
     })()
-    const isTextControl = props.item === 'model' || props.item === 'effort' || props.item === 'fast'
+    const isTextControl = props.item === 'model' || props.item === 'effort'
     return (
         <span
             className={`flex h-8 items-center justify-center rounded-full text-[var(--app-fg)]/60 ${isTextControl ? 'gap-1 px-3' : 'w-8'}`}
@@ -844,6 +862,7 @@ export function ComposerButtons(props: {
     permissionValueOpen?: boolean
     onPermissionValueToggle?: () => void
     modelValueLabel?: string
+    codexReasoningEffort?: string | null
     modelValueButtonRef?: Ref<HTMLButtonElement>
     modelValueDisabled?: boolean
     modelValueOpen?: boolean
@@ -882,6 +901,13 @@ export function ComposerButtons(props: {
     const scheduleButtonRef = useRef<HTMLButtonElement>(null)
 
     const standalone = useStandaloneDisplayMode()
+    const level = props.codexReasoningEffort?.trim()
+    const modelEffort = standalone && !layout.hidden.includes('effort') && level && !/^(auto|default)$/i.test(level)
+        ? formatCodexReasoningEffortLabel(level) : undefined
+    // A Mac-controlled thread may have no tier report, even when the
+    // catalogue advertises Fast as the account default.
+    const fastOn = standalone && (props.hostSettings?.fast ?? props.fastModeEnabled ?? false)
+    const modelDescription = [fastOn && t('misc.fastMode'), modelEffort].filter(Boolean).join(' · ') || undefined
     const hasSchedule = props.pendingSchedule != null
     const terminal = useTerminalAction({
         label: props.terminalLabel, onTerminal: props.onTerminal, disabled: props.terminalDisabled,
@@ -906,19 +932,16 @@ export function ComposerButtons(props: {
         const settings = props.hostSettings
         if (!settings || !panels?.hostControlsModel) return null
         const label = item === 'permission' ? t('misc.permissionMode') + ' · ' + settings.permission
-            : item === 'fast' ? t('misc.fastMode') + ' · ' + settings.tier
             : settings.modelLabel + ' · ' + (settings.name ?? t('composer.hostUnreported'))
         return (
             <ControlButton type="button" className="composer-selector"
                 data-host-item={item} data-panel-trigger="model" aria-controls={panels.modelId}
                 data-tone={item === 'permission' ? settings.tone : undefined}
-                data-fast={item === 'fast' ? settings.fast : undefined}
+                aria-description={item === 'model' ? modelDescription : undefined}
                 aria-expanded={panels.modelOpen && panels.modelSection === item}
                 title={label} aria-label={label} onClick={() => panels.toggleModel(item)}>
-                {item === 'permission' ? <PermissionIcon /> : item === 'fast' ? (
-                    <><FastModeIcon /><span>{t('misc.fastModeFast')}</span></>
-                ) : (
-                    <><span>{settings.name ?? t('misc.model')}</span><ChevronIcon /></>
+                {item === 'permission' ? <PermissionIcon /> : (
+                    <ModelCaption name={settings.name ?? t('misc.model')} effort={modelEffort} fast={fastOn} />
                 )}
             </ControlButton>
         )
@@ -934,6 +957,7 @@ export function ComposerButtons(props: {
             <div
                 data-testid="composer-toolbar-items"
                 data-composer-toolbar=""
+                data-pwa-toolbar={standalone || undefined}
                 data-compact={isNarrowViewport || standalone || undefined}
                 className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 style={{ justifyContent: toolbarJustifyContent }}
@@ -1001,7 +1025,7 @@ export function ComposerButtons(props: {
                 </ToolbarItemSlot>
 
                 <ToolbarItemSlot item="fast">
-                {props.onFastModeToggle ? (
+                {!standalone && props.onFastModeToggle ? (
                     <ControlButton
                         type="button"
                         aria-label={t('misc.fastMode')}
@@ -1014,7 +1038,7 @@ export function ComposerButtons(props: {
                         <FastModeIcon />
                         <span>{t('misc.fastModeFast')}</span>
                     </ControlButton>
-                ) : hostButton('fast')}
+                ) : null}
                 </ToolbarItemSlot>
 
                 <ToolbarItemSlot item="model">
@@ -1023,14 +1047,16 @@ export function ComposerButtons(props: {
                         ref={props.modelValueButtonRef}
                         type="button"
                         aria-label={props.modelValueLabel}
+                        aria-description={modelDescription}
                         title={t('misc.model') + ' · ' + props.modelValueLabel}
                         className="composer-selector"
                         aria-expanded={props.modelValueOpen}
                         onClick={props.onModelValueToggle}
                         disabled={props.modelValueDisabled}
                     >
-                        <span>{props.modelValueLabel}</span>
-                        <ChevronIcon />
+                        {standalone ? <ModelCaption name={props.modelValueLabel} effort={modelEffort} fast={fastOn} /> : (
+                            <><span>{props.modelValueLabel}</span><ChevronIcon /></>
+                        )}
                     </ControlButton>
                 ) : hostButton('model')}
                 </ToolbarItemSlot>

@@ -57,8 +57,7 @@ export function HostModelPanel({ settings }: { settings: HostSettings }) {
     const { name, id, modelLabel, effort, tier, permission } = settings
     const section = panels.modelSection
     const overview = section === 'effort'
-    const title = overview ? t('composer.hostModelDetails') : section === 'model' ? modelLabel
-        : section === 'fast' ? t('misc.fastMode') : t('misc.permissionMode')
+    const title = overview ? t('composer.hostModelDetails') : section === 'model' ? modelLabel : t('misc.permissionMode')
     return (
         <section id={panels.modelId} data-composer-panel="model" data-open={open ? '' : undefined}
             aria-hidden={closing || undefined} inert={closing}
@@ -76,7 +75,7 @@ export function HostModelPanel({ settings }: { settings: HostSettings }) {
                     <dt>{t('misc.effort')}</dt>
                     <dd>{effort}</dd>
                 </div>}
-                {(overview || section === 'fast') && <div>
+                {(overview || section === 'model') && <div>
                     <dt>{t('misc.fastMode')}</dt>
                     <dd>{tier}</dd>
                 </div>}

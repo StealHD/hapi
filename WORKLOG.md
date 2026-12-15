@@ -11,46 +11,6 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
     "verification"
   ],
   "recorded_on": "2026-12-11",
-  "result": "手机 PWA 折叠项目共用一个会话预览面板，视口和滚动条测量合并到下一动画帧，减少从创建项目、浏览和设置返回时的列表布局开销。",
-  "status": "completed",
-  "task_id": "2026-12-11-hapi-pwa-list-return-rendering",
-  "unresolved": [
-    "iPhone 真机的返回接续操作待用户验收。"
-  ],
-  "validation": [
-    "生产构建、Web 类型检查与 327 项定向测试通过。",
-    "Chromium 和 WebKit 共 30 项回归通过，覆盖先打开搜索与筛选再从三个入口返回、保留筛选和滚动位置、点顶部留白收起。此前 VPS 构建在两种浏览器均未通过折叠预览数量的回归断言。",
-    "以 1137 条会话在同一手机尺寸降速环境对照复测，默认返回稳定后的列表页面元素从 1056 降到 598，归档预览的返回恢复耗时下降。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
-    "verification"
-  ],
-  "recorded_on": "2026-12-11",
-  "result": "手机 PWA 经由创建项目、浏览或设置往返时保留同一份实时会话列表、搜索词和滚动位置。切换页面时关闭搜索面板，项目创建页复用已有列表订阅。",
-  "status": "completed",
-  "task_id": "2026-12-11-hapi-pwa-retain-list-across-dock-pages",
-  "unresolved": [
-    "用户 iPhone 主屏幕 PWA 的实际触感待真机验收。"
-  ],
-  "validation": [
-    "生产 Web 构建、类型检查和 Chromium、WebKit 的 38 项底栏端到端用例通过。覆盖页面返回、浏览器后退、缓存过期、重新打开面板、停留期间收到会话删除事件及直接打开设置。",
-    "用 1138 条会话回放三个入口。原 VPS 版本在六项保留筛选结果的浏览器检查中全部失败，修复后原列表行可直接交互。",
-    "Web 全量检查中设置导出的本地存储键分类有一项失败。用原 VPS 版本单独复测也缺少 hapi-device-sections 分类。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
-    "verification"
-  ],
-  "recorded_on": "2026-12-11",
   "result": "手机 PWA 从打开的搜索面板进入创建项目、浏览或设置时，先绘制收起面板的列表，再写入浏览历史。原生右滑返回可直接接续操作，连续点两个目标只进入第一个。",
   "status": "completed",
   "task_id": "2026-12-11-hapi-pwa-back-swipe-snapshot",
@@ -390,6 +350,44 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   "validation": [
     "Web 类型检查、生产构建通过，5323 项测试通过，另有 1 项预期失败。Chrome 与 WebKit 的 74 项移动回归通过。",
     "从设置页前移模型、隐藏并恢复权限，两种会话的按钮相对位置及宽度一致。验证分组、独立隐藏、直接切换与收起、刷新保留及只读入口无写入。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "interface",
+    "verification"
+  ],
+  "recorded_on": "2026-12-15",
+  "result": "PWA 快速模式以实心和空心闪电表示状态。模型按钮点按时显示浅色背景，已上报的 Codex 推理强度以紫色后缀显示。沿用独立布局与原有控制权。仅更新本地预览。",
+  "status": "completed",
+  "task_id": "2026-12-15-hapi-pwa-fast-icon-model-caption",
+  "unresolved": [
+    "待 iPhone 真机复测，未发布。"
+  ],
+  "validation": [
+    "Web 类型检查与构建通过，5323 项单元测试通过，另有 1 项预期失败。Chrome 与 WebKit 移动视口 78 项回归通过，模拟预览验证了开关、只读详情和强度显隐。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "interface",
+    "verification"
+  ],
+  "recorded_on": "2026-12-15",
+  "result": "PWA 发送框中的闪电跟随模型按钮，仅在快速模式开启时显示。模型菜单由标准和快速两个选项改为实心或空心闪电开关，保留 Mac 只读状态，普通浏览器继续使用独立控件。仅更新本机模拟预览，未发布。",
+  "status": "completed",
+  "task_id": "2026-12-15-hapi-pwa-inline-fast-switch",
+  "unresolved": [
+    "待 iPhone 真机复测。"
+  ],
+  "validation": [
+    "Web 类型检查、生产构建、5323 项单元测试通过，另有 1 项预期失败。Chrome 与 WebKit 手机视口 78 项回归通过。模拟预览实测开关往返、模型和强度保持、布局设置移动及只读限制。"
   ]
 }
 ```

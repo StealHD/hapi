@@ -255,13 +255,61 @@
     }
 }
 
-.chat-composer-surface [data-composer-item="fast"] .composer-selector:is([aria-pressed="true"], [data-fast="true"]) {
+.chat-composer-surface [data-composer-item="fast"] .composer-selector[aria-pressed="true"] {
     background: var(--app-button);
     color: var(--app-button-text);
 }
 
-.chat-composer-surface [data-composer-item="fast"] .composer-selector:is([aria-pressed="true"], [data-fast="true"]) > svg {
-    color: inherit;
+/* One visible capsule inside a 44px target. The Fast glyph is part of
+   the label, so disabling Fast leaves no empty slot in the toolbar. */
+.chat-composer-surface [data-pwa-toolbar] [data-composer-item="model"] .composer-selector {
+    position: relative;
+    isolation: isolate;
+    padding-inline: 10px;
+    gap: 6px;
+    background: transparent;
+    color: var(--app-fg);
+    -webkit-tap-highlight-color: transparent;
+}
+
+[data-pwa-toolbar] [data-composer-item="model"] .composer-selector::before {
+    content: "";
+    position: absolute;
+    inset: 6px 0;
+    border-radius: inherit;
+    background: var(--glass-track);
+    z-index: -1;
+    pointer-events: none;
+}
+
+[data-pwa-toolbar] [data-composer-item="model"] .composer-selector:is(:enabled:active, [aria-expanded="true"])::before {
+    background: color-mix(in srgb, var(--app-fg) 14%, transparent);
+}
+
+.composer-model-caption {
+    display: flex;
+    align-items: baseline;
+    gap: .3em;
+    font-size: .84375rem;
+    font-weight: 400;
+    letter-spacing: .005em;
+}
+
+.composer-model-caption > :first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.composer-model-effort {
+    flex-shrink: 0;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #7635b7;
+}
+
+:is([data-theme="dark"], [data-theme="oled"]) .composer-model-effort {
+    color: #c796ff;
 }
 
 .chat-header .chat-control-icon {

@@ -20,7 +20,7 @@ async function openQuestion(
     batch: boolean | 'mixed' = false,
     queued: string[] = [],
     historyCount = 0,
-    settings: { mode?: 'queue' | 'desktop'; serviceTier?: string; permissionMode?: string } = {}
+    settings: { mode?: 'queue' | 'desktop'; serviceTier?: string; permissionMode?: string; effort?: string } = {}
 ) {
     const now = Date.now()
     const history = Array.from({ length: historyCount }, (_, i) => {
@@ -49,7 +49,7 @@ async function openQuestion(
         contentRevision: 1, readState: { version: 1, readRevision: 1, manualUnread: false },
         metadata: { name: '版本选择', machineId: 'mac', host: 'Mac', flavor: 'codex', path: '/work',
             codexSessionId: 'thread', codexDesktop: { mode: settings.mode ?? 'queue', home: 'a'.repeat(64), createdAt: now, updatedAt: now } },
-        model: 'gpt-test-session', modelReasoningEffort: null,
+        model: 'gpt-test-session', modelReasoningEffort: settings.effort ?? null,
         serviceTier: settings.serviceTier, permissionMode: settings.permissionMode,
         metadataVersion: 1, agentState: { requests }, agentStateVersion: 1,
         pendingRequests: Object.entries(requests).map(([id, entry]) =>
@@ -95,6 +95,12 @@ async function openQuestion(
             }] } })
         }
         if (path.endsWith('/messages')) return route.fulfill({ json: { messages, page: { direction: 'latest', epoch: 0, limit: 50, hasMore: false } } })
+        if (settings.mode === 'desktop' && path.endsWith('/service-tier')) {
+            const body = route.request().postDataJSON()
+            calls.push({ path, body })
+            session.serviceTier = body.serviceTier
+            return route.fulfill({ json: { ok: true } })
+        }
         if (path.includes('/permissions/')) {
             calls.push({ path, body: route.request().postDataJSON() })
             for (const member of Object.values(requests)) if (member.desktopAnswer) member.desktopAnswer = 'queued'
@@ -711,12 +717,58 @@ async function expectSteadyOpening(page: Page, trigger: Locator, selector: strin
 }
 
 for (const mode of ['queue', 'desktop'] as const) {
+    test(`PWA joins the active Fast glyph to the model with ${mode} control`, async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem('hapi-composer-toolbar-layout', JSON.stringify({
+            mode: 'left', left: ['fast', 'model', 'context'], right: [], hidden: [],
+        })))
+        const { calls } = await openQuestion(page, true, 'ready', false, [], 0, { mode, serviceTier: 'fast', effort: 'ultra' })
+        const toolbar = page.getByTestId('composer-toolbar-items')
+        const model = toolbar.locator('[data-composer-item="model"] button')
+        const bolt = model.locator('svg')
+        await expect(toolbar.locator('[data-composer-item="fast"]')).toHaveCount(0)
+        await expect(page.locator('[data-fast-status]')).toHaveCount(0)
+        await expect(bolt).toBeVisible()
+        await expect(model).toHaveCSS('height', '44px')
+        await expect(model.locator('.composer-model-effort')).toHaveText('Ultra')
+        const color = await model.evaluate(el => getComputedStyle(el).color)
+        await expect(model.locator('.composer-model-effort')).not.toHaveCSS('color', color)
+        const width = (await model.boundingBox())!.width
+        await model.tap()
+        await expect(model).toHaveAttribute('aria-expanded', 'true')
+        await expect(model).toHaveCSS('color', color)
+        const toggle = page.getByRole('switch', { name: '快速模式' })
+        if (mode === 'desktop') {
+            await expect(page.locator('.composer-picker').getByRole('button', { name: /^(快速|标准)$/ })).toHaveCount(0)
+            await expect(toggle).toHaveText('')
+            await expect(toggle).toHaveAttribute('aria-checked', 'true')
+            await expect(toggle.locator('svg')).toHaveAttribute('fill', 'currentColor')
+            await toggle.tap()
+            await expect(toggle).toHaveAttribute('aria-checked', 'false')
+            await expect(toggle.locator('svg')).toHaveAttribute('fill', 'none')
+            await expect(bolt).toHaveCount(0)
+            expect((await model.boundingBox())!.width).toBeLessThan(width - 12)
+            await expect(model.locator('.composer-model-effort')).toHaveText('Ultra')
+            await toggle.tap()
+            await expect(toggle).toHaveAttribute('aria-checked', 'true')
+            await expect(bolt).toBeVisible()
+            expect(calls).toEqual(['standard', 'fast'].map(serviceTier => ({
+                path: '/api/sessions/desktop/service-tier', body: { serviceTier }
+            })))
+        } else {
+            await expect(toggle).toHaveCount(0)
+            await expect(page.locator('.chat-host-model')).toContainText('快速模式')
+            expect(calls).toEqual([])
+        }
+        await model.tap()
+        await expect(model).toHaveAttribute('aria-expanded', 'false')
+    })
+
     test(`PWA popovers stay in place with ${mode} control`, async ({ page }) => {
         const { errors } = await openQuestion(page, true, 'ready', false, [], 18, { mode, serviceTier: 'fast', permissionMode: 'default' })
         await page.evaluate(() => document.fonts.ready.then(() => undefined))
         const toolbar = page.getByTestId('composer-toolbar-items')
         if (mode === 'desktop') {
-            await expect(toolbar.locator('[data-composer-item="fast"] button')).toHaveAttribute('aria-pressed', 'true')
+            await expect(toolbar.locator('[data-composer-item="model"] button svg')).toBeVisible()
             await expect(toolbar.locator('[data-composer-item="model"] button')).toHaveText('Test model')
             await expect(toolbar.locator('[data-composer-item="permission"] button')).toBeEnabled()
             await expect(toolbar.locator('[data-host-item]')).toHaveCount(0)
@@ -731,50 +783,47 @@ for (const mode of ['queue', 'desktop'] as const) {
         expect(errors).toEqual([])
     })
 
-    test(`PWA keeps independent toolbar slots and split alignment with ${mode} control`, async ({ page }) => {
+    test(`PWA keeps the model and permission slots in their configured groups with ${mode} control`, async ({ page }) => {
         await page.setViewportSize({ width: 430, height: 844 })
         await openQuestion(page, true, 'ready', false, [], 0, { mode, serviceTier: 'fast', permissionMode: 'default' })
         const toolbar = page.getByTestId('composer-toolbar-items')
         const items = toolbar.locator(':scope > [data-composer-item]')
         const left = ['model', 'context']
-        const right = ['permission', 'fast']
+        const right = ['permission']
         const applyLayout = async (hidden: string[]) => {
             const visible = (item: string) => !hidden.includes(item)
             await page.evaluate(layout => {
                 localStorage.setItem('hapi-composer-toolbar-layout', JSON.stringify(layout))
                 window.dispatchEvent(new Event('hapi-composer-toolbar-layout-change'))
             }, {
-                mode: 'split', left: left.filter(visible), right: right.filter(visible),
+                mode: 'split', left: left.filter(visible), right: [...right, 'fast'].filter(visible),
                 hidden: [...hidden, 'attachment', 'settings', 'expand', 'effort', 'terminal', 'abort', 'switch', 'voiceMic', 'scratchlist', 'schedule'],
             })
             await expect.poll(() => items.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-composer-item'))))
                 .toEqual([...left, ...right].filter(visible))
         }
         await applyLayout([])
-        const button = (item: string) => toolbar.locator(`[data-composer-item="${item}"] button`)
-        const permission = button('permission')
-        const fast = button('fast')
-        const model = button('model')
-        for (const control of [permission, fast, model]) await expect(control).toBeInViewport({ ratio: 0.99 })
+        const permission = toolbar.locator('[data-composer-item="permission"] button')
+        const model = toolbar.locator('[data-composer-item="model"] button')
+        await expect(model.locator('svg')).toBeVisible()
+        await expect(model.locator('.composer-model-effort')).toHaveCount(0)
         const bounds = (await toolbar.boundingBox())!
         expect((await model.boundingBox())!.x).toBeCloseTo(bounds.x, 0)
-        const last = (await fast.boundingBox())!
+        const last = (await permission.boundingBox())!
         expect(last.x + last.width).toBeCloseTo(bounds.x + bounds.width, 0)
         if (mode === 'queue') {
-            await fast.tap()
-            await expect(page.getByRole('region', { name: '快速模式' })).toBeVisible()
+            await model.tap()
+            await expect(page.locator('.chat-host-model')).toBeVisible()
         }
-        await applyLayout(['fast'])
-        await expect(page.locator('.chat-host-model')).toBeHidden()
         await applyLayout(['model'])
+        await expect(page.locator('.chat-host-model')).toBeHidden()
         await applyLayout(['permission'])
         await applyLayout(['permission', 'fast', 'model'])
         await applyLayout([])
         await page.reload()
-        await expect(toolbar.locator('button')).toHaveCount(4)
+        await expect(toolbar.locator('button')).toHaveCount(3)
         await expect(model).toBeVisible()
         await expect(permission).toBeVisible()
-        await expect(fast).toBeVisible()
     })
 }
 
@@ -786,8 +835,9 @@ test('PWA respects hidden Mac indicators and leaves the remaining ones usable', 
     const toolbar = page.getByTestId('composer-toolbar-items')
     await expect(toolbar.locator('[data-host-item="permission"]')).toHaveCount(0)
     await expect(page.getByTestId('host-model-trigger')).toHaveCount(0)
-    await expect(toolbar.locator('[data-host-item="fast"]')).toHaveAttribute('data-fast', 'false')
-    await toolbar.locator('[data-host-item="fast"]').tap()
+    const model = toolbar.locator('[data-host-item="model"]')
+    await expect(model.locator('svg')).toHaveCount(0)
+    await model.tap()
     await expect(page.locator('.chat-host-model')).toContainText('Mac 暂未上报')
     await toolbar.locator('.composer-context').tap()
     await expect(page.locator('.chat-host-model')).toBeHidden()
@@ -806,18 +856,17 @@ test('Mac model details preserve a note without sending settings or answers', as
     const { status, calls } = await openQuestion(page, true, 'ready', false, [], 0, { serviceTier: 'fast', permissionMode: 'read-only' })
     const effort = page.getByTestId('host-model-trigger')
     const toolbar = page.getByTestId('composer-toolbar-items')
-    const fast = toolbar.locator('[data-composer-item="fast"] button')
     const shield = toolbar.locator('[data-composer-item="permission"] button')
     const model = toolbar.locator('[data-composer-item="model"] button')
-    await expect(fast).toHaveAttribute('data-fast', 'true')
+    await expect(model.locator('svg')).toBeVisible()
     await expect(shield).toHaveAttribute('data-tone', 'warning')
     await expect(model).toHaveText('gpt-test-session')
     for (const [button, title, value] of [
-        [shield, '权限模式', '只读'], [fast, '快速模式', '快速'], [model, '模型', 'gpt-test-session'],
+        [shield, '权限模式', '只读'], [model, '模型', 'gpt-test-session'],
     ] as const) {
         await button.tap()
         const info = page.getByRole('region', { name: title, exact: true })
-        await expect(info.locator('dd')).toHaveText(value)
+        await expect(info.locator('dd').first()).toHaveText(value)
         await expect(button).toHaveAttribute('aria-expanded', 'true')
         await expect(toolbar.locator('[data-host-item][aria-expanded="true"]')).toHaveCount(1)
         await expect(effort).toHaveAttribute('aria-expanded', 'false')

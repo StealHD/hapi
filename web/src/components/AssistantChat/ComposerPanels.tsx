@@ -4,7 +4,7 @@ import {
 } from 'react'
 
 type Picker = 'attachment' | 'schedule'
-export type HostSection = 'permission' | 'fast' | 'model' | 'effort'
+export type HostSection = 'permission' | 'model' | 'effort'
 type Panel = 'questions' | 'queue' | 'model' | Picker
 type Panels = {
     id: string

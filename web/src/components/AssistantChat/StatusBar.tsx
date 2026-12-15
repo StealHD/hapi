@@ -432,7 +432,7 @@ export function StatusBar(props: {
                         )}
                     </span>
                 ) : null}
-                {codexFastMode && !panels?.hostControlsModel ? (
+                {codexFastMode && !glass ? (
                     <span data-fast-status className="whitespace-nowrap text-[0.8125rem] text-[var(--app-hint)]">
                         fast
                     </span>

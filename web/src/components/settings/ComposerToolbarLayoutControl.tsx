@@ -8,9 +8,11 @@ import {
     useComposerToolbarLayout,
     type ComposerToolbarGroup,
     type ComposerToolbarItemId,
+    type ComposerToolbarLayout,
     type ComposerToolbarLayoutMode,
 } from '@/hooks/useComposerToolbarLayout'
 import { useTranslation } from '@/lib/use-translation'
+import { useStandaloneDisplayMode } from '@/hooks/useStandaloneDisplayMode'
 import { SettingsChoiceGroup } from './SettingsPrimitives'
 
 const ITEM_LABEL_KEYS: Record<ComposerToolbarItemId, string> = {
@@ -32,7 +34,21 @@ const ITEM_LABEL_KEYS: Record<ComposerToolbarItemId, string> = {
 
 export function ComposerToolbarLayoutControl() {
     const { t } = useTranslation()
-    const { layout, setLayout, resetLayout } = useComposerToolbarLayout()
+    const standalone = useStandaloneDisplayMode()
+    const { layout: saved, setLayout: save, resetLayout } = useComposerToolbarLayout()
+    // Fast is part of the model on the home screen. Exclude it from drag
+    // indices, but retain its independent position for ordinary browser tabs.
+    const layout = standalone ? {
+        mode: saved.mode,
+        left: saved.left.filter(item => item !== 'fast'),
+        right: saved.right.filter(item => item !== 'fast'),
+        hidden: saved.hidden.filter(item => item !== 'fast'),
+    } : saved
+    const setLayout = (next: ComposerToolbarLayout) => {
+        if (!standalone) return save(next)
+        const group = saved.hidden.includes('fast') ? 'hidden' : saved.right.includes('fast') ? 'right' : 'left'
+        save(moveComposerToolbarItem(next, 'fast', group, saved[group].indexOf('fast')))
+    }
     const [draggedItem, setDraggedItem] = useState<ComposerToolbarItemId | null>(null)
     const [selectedItem, setSelectedItem] = useState<ComposerToolbarItemId | null>(null)
 
@@ -111,7 +127,7 @@ export function ComposerToolbarLayoutControl() {
                 aria-pressed={selectedItem === item}
                 className={`cursor-grab rounded-full transition-colors hover:bg-[var(--app-bg)] active:cursor-grabbing ${selectedItem === item ? 'bg-[var(--app-bg)] ring-1 ring-[var(--app-link)]' : ''} ${draggedItem === item ? 'opacity-35' : ''}`}
             >
-                <ComposerToolbarItemPreview item={item} label={label} />
+                <ComposerToolbarItemPreview item={item} label={label} standalone={standalone} />
             </ControlButton>
         )
     }
