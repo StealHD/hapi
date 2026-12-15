@@ -134,3 +134,32 @@ describe('exact Codex checkpoint summary lookup', () => {
         expect(await f.lookup.find({ id: 'thread', path: f.path + '.missing' }, 'turn', 'compact', { attempts: 1 })).toBeNull();
     });
 });
+
+describe('Codex rollout context readings', () => {
+    const token = { type: 'event_msg', payload: { type: 'token_count', info: {
+        last_token_usage: { input_tokens: 700, cached_input_tokens: 500, output_tokens: 20, reasoning_output_tokens: 10 },
+        total_token_usage: { input_tokens: 1_234_567 }, model_context_window: 1000
+    } } };
+    it('checks both the bound thread and the header and never follows a replaced rollout', async () => {
+        const f = await fixture(lines(meta, token));
+        expect(await f.lookup.latestContext({ ...f.thread, id: 'other' })).toBeUndefined();
+        expect(await f.lookup.latestContext({ ...f.thread, parentThreadId: 'parent' })).toBeUndefined();
+        const first = await f.lookup.latestContext(f.thread);
+        expect(first?.value).toEqual({ contextSize: 720, cacheRead: 500, contextWindow: 1000,
+            source: 'rollout', updatedAt: expect.any(Number) });
+        await rename(f.path, f.path + '.old');
+        await writeFile(f.path, lines({ ...meta, payload: { id: 'thread', session_id: 'other' } }, token));
+        expect(await f.lookup.latestContext(f.thread)).toBeUndefined();
+    });
+    it('retains a complete estimate after a long line and ignores nested child scopes', async () => {
+        const f = await fixture(lines(meta, { type: 'response_item', payload: { text: 'x'.repeat(200_000) } },
+            { type: 'event_msg', payload: { type: 'token_count', info: {
+                last_token_usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 }, last_usage_includes_reasoning: true
+            } } },
+            { ...token, payload: { ...token.payload, scope: { role: 'child' } } },
+            { ...token, payload: { ...token.payload, info: { ...token.payload.info, thread_id: 'other' } } }));
+        expect((await f.lookup.latestContext(f.thread))?.value).toEqual({
+            contextSize: 0, source: 'compaction', updatedAt: expect.any(Number)
+        });
+    });
+});

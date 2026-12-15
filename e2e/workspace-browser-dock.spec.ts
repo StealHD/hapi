@@ -61,7 +61,10 @@ for (const width of [393, 1280]) {
         const scroller = page.locator('.app-scroll-y').filter({ has: target })
         const bounds = (await dock.boundingBox())!
         const y = bounds.y + bounds.height / 2
+        const shade = () => page.locator('.workspace-browser-tools').evaluate(el => getComputedStyle(el, '::after').backgroundImage)
+        await expect.poll(shade).toBe('none')
         await scroller.evaluate(el => { el.scrollTop = el.scrollHeight })
+        await expect.poll(shade).toContain('linear-gradient')
         await expect.poll(async () => {
             const row = (await last.boundingBox())!
             return row.y + row.height <= bounds.y

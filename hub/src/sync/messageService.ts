@@ -14,6 +14,8 @@ import {
 import { AGENT_MESSAGE_PAYLOAD_TYPE, isObject, isSessionReceiptMessageLocalId } from '@hapi/protocol'
 import type {
     MessageContextResponse,
+    SessionOutlineQuery,
+    SessionOutlineResponse,
     MessageDeliveryMode,
     MessagesResponse,
     QueuedStateResponse
@@ -22,6 +24,7 @@ import type { Server } from 'socket.io'
 import { randomUUID } from 'node:crypto'
 import type { Store, CancelQueuedMessageResult } from '../store'
 import { EventPublisher } from './eventPublisher'
+import { outlineLabel } from './sessionOutline'
 import { JOB_WAKE_MESSAGE_LOCAL_ID_PREFIX } from './sessionJobWake'
 import type { InputTranslationService } from './inputTranslation'
 
@@ -257,6 +260,42 @@ export class MessageService {
     getMessages(sessionId: string, limit: number = 200): DecryptedMessage[] {
         const stored = this.store.messages.getMessages(sessionId, limit)
         return toVisibleDecryptedMessages(stored)
+    }
+
+    getSessionOutline(sessionId: string, query: SessionOutlineQuery): SessionOutlineResponse {
+        const epoch = this.store.messages.getMessageEpoch(sessionId)
+        const reset = query.epoch !== undefined && query.epoch !== epoch
+        const before = !reset && query.beforeAt !== undefined && query.beforeSeq !== undefined
+            ? { at: query.beforeAt, seq: query.beforeSeq }
+            : null
+        const search = query.q?.replace(/\s+/g, ' ').trim() ?? ''
+        const items: SessionOutlineResponse['items'] = []
+        let hasMore = false
+        for (const message of this.store.messages.iterateInvokedMessages(sessionId, before)) {
+            if (message.localId?.startsWith(PEER_MESSAGE_LOCAL_ID_PREFIX)
+                || message.localId?.startsWith(JOB_WAKE_MESSAGE_LOCAL_ID_PREFIX)
+                || isSessionReceiptMessageLocalId(message.localId)) continue
+            const label = outlineLabel(message.content, search)
+            if (!label) continue
+            if (items.length === query.limit) {
+                hasMore = true
+                break
+            }
+            items.push({
+                messageId: message.id, seq: message.seq, createdAt: message.createdAt,
+                invokedAt: message.invokedAt, label
+            })
+        }
+        items.reverse()
+        const oldest = items[0]
+        return {
+            items,
+            page: {
+                epoch, reset, hasMore,
+                nextBeforeAt: oldest?.invokedAt ?? oldest?.createdAt ?? null,
+                nextBeforeSeq: oldest?.seq ?? null
+            }
+        }
     }
 
     getMessageContext(sessionId: string, messageId: string): MessageContextResponse | null {

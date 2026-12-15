@@ -1,6 +1,10 @@
+import { ChatGlassSurface } from '@/components/ui/ChatGlassSurface'
+import './composer-picker.css'
 import { ControlButton } from '@/components/ui/glass-controls'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { useCallback, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useCallback, useRef, type ChangeEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { useComposerPicker } from './ComposerPanels'
 import { CloseIcon, PlusIcon } from '@/components/icons'
 import { useTranslation } from '@/lib/use-translation'
 
@@ -83,7 +87,7 @@ function PickerAction(props: {
             type="button"
             data-testid={props.testId}
             onClick={props.onClick}
-            className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl border border-[var(--app-border)] bg-[var(--app-secondary-bg)] px-3 py-3 text-sm font-medium text-[var(--app-fg)] transition-colors hover:border-[var(--app-link)] hover:bg-[var(--app-subtle-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-link)] active:scale-[0.98]"
+            className="composer-source-action flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl border border-[var(--app-border)] bg-[var(--app-secondary-bg)] px-3 py-3 text-sm font-medium text-[var(--app-fg)] transition-colors hover:border-[var(--app-link)] hover:bg-[var(--app-subtle-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-link)] active:scale-[0.98]"
         >
             <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--app-subtle-bg)] text-[var(--app-fg)]/70">
                 {props.icon}
@@ -95,7 +99,7 @@ function PickerAction(props: {
 
 export function AttachmentPicker(props: AttachmentPickerProps) {
     const { t } = useTranslation()
-    const [open, setOpen] = useState(false)
+    const { tray, open, setOpen, visible, triggerProps, panelProps } = useComposerPicker('attachment', props.disabled)
     const photosInputRef = useRef<HTMLInputElement>(null)
     const cameraInputRef = useRef<HTMLInputElement>(null)
     const filesInputRef = useRef<HTMLInputElement>(null)
@@ -118,71 +122,104 @@ export function AttachmentPicker(props: AttachmentPickerProps) {
         } else {
             filesInputRef.current?.click()
         }
-    }, [])
+    }, [setOpen])
+
+    const trigger = (
+        <ControlButton
+            {...triggerProps}
+            {...(tray && { onClick: () => setOpen(!open) })}
+            type="button"
+            data-testid="composer-attachment-picker-trigger"
+            aria-label={t('composer.attach')}
+            title={t('composer.attach')}
+            disabled={props.disabled}
+            data-glass-flat
+            className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--app-fg)]/60 transition-colors hover:bg-[var(--app-bg)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+            <PlusIcon className="size-[22px]" />
+        </ControlButton>
+    )
+    const actions = (
+        <div className="grid grid-cols-3 gap-2 pt-3">
+            <PickerAction
+                testId="composer-attachment-picker-photos"
+                label={t('composer.attachmentPicker.photos')}
+                icon={<PhotoIcon />}
+                onClick={() => openSource('photos')}
+            />
+            <PickerAction
+                testId="composer-attachment-picker-camera"
+                label={t('composer.attachmentPicker.camera')}
+                icon={<CameraIcon />}
+                onClick={() => openSource('camera')}
+            />
+            <PickerAction
+                testId="composer-attachment-picker-files"
+                label={t('composer.attachmentPicker.files')}
+                icon={<FileIcon />}
+                onClick={() => openSource('files')}
+            />
+        </div>
+    )
 
     return (
-        <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
-            <DialogPrimitive.Trigger asChild>
-                <ControlButton
-                    type="button"
-                    data-testid="composer-attachment-picker-trigger"
-                    aria-label={t('composer.attach')}
-                    title={t('composer.attach')}
-                    disabled={props.disabled}
-                    data-glass-flat
-                    className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--app-fg)]/60 transition-colors hover:bg-[var(--app-bg)] hover:text-[var(--app-fg)] disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                    <PlusIcon className="size-[22px]" />
-                </ControlButton>
-            </DialogPrimitive.Trigger>
-
-            <DialogPrimitive.Portal>
-                <DialogPrimitive.Overlay className="fixed inset-0 z-[70] bg-black/45" />
-                <DialogPrimitive.Content
-                    data-testid="composer-attachment-picker"
-                    className="glass-panel fixed inset-x-0 bottom-0 z-[71] mx-auto w-full max-w-lg rounded-t-[28px] border border-[var(--app-border)] bg-[var(--app-dialog-bg)] p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-2xl animate-slide-up sm:bottom-4 sm:rounded-2xl"
-                >
-                    <div className="flex items-center justify-between gap-3 px-1">
-                        <DialogPrimitive.Title className="text-base font-semibold text-[var(--app-fg)]">
-                            {t('composer.attachmentPicker.title')}
-                        </DialogPrimitive.Title>
-                        <DialogPrimitive.Close asChild>
-                            <ControlButton
-                                type="button"
-                                aria-label={t('button.close')}
-                                title={t('button.close')}
-                                className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-link)]"
+        <>
+            {tray ? (
+                <>
+                    {trigger}
+                    {visible && createPortal(
+                        <ChatGlassSurface
+                            {...panelProps}
+                            role="dialog"
+                            aria-label={t('composer.attachmentPicker.title')}
+                            data-testid="composer-attachment-picker"
+                            className="composer-source-panel composer-tool-panel mx-auto w-full max-w-content"
+                            scrollClassName="composer-tool-scroll p-3"
+                        >
+                            <h3 className="px-1 text-sm font-semibold">{t('composer.attachmentPicker.title')}</h3>
+                            <p className="sr-only">{t('composer.attachmentPicker.description')}</p>
+                            {actions}
+                        </ChatGlassSurface>,
+                        tray
+                    )}
+                </>
+            ) : (
+                <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
+                    <DialogPrimitive.Trigger asChild>{trigger}</DialogPrimitive.Trigger>
+                    <DialogPrimitive.Portal>
+                        <DialogPrimitive.Overlay className="fixed inset-0 z-[70] bg-black/45" />
+                        <DialogPrimitive.Content asChild>
+                            <ChatGlassSurface
+                                data-testid="composer-attachment-picker"
+                                className="composer-source-panel glass-panel fixed inset-x-0 bottom-0 z-[71] mx-auto w-full max-w-lg rounded-t-[28px] border border-[var(--app-border)] bg-[var(--app-dialog-bg)] shadow-2xl animate-slide-up sm:bottom-4 sm:rounded-2xl"
                             >
-                                <CloseIcon className="h-4 w-4" />
-                            </ControlButton>
-                        </DialogPrimitive.Close>
-                    </div>
-                    <DialogPrimitive.Description className="sr-only">
-                        {t('composer.attachmentPicker.description')}
-                    </DialogPrimitive.Description>
+                                <div className="composer-source-scroll overflow-y-auto overscroll-contain rounded-[inherit] p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
+                                    <div className="flex items-center justify-between gap-3 px-1">
+                                        <DialogPrimitive.Title className="text-base font-semibold text-[var(--app-fg)]">
+                                            {t('composer.attachmentPicker.title')}
+                                        </DialogPrimitive.Title>
+                                        <DialogPrimitive.Close asChild>
+                                            <ControlButton
+                                                type="button"
+                                                aria-label={t('button.close')}
+                                                title={t('button.close')}
+                                                className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--app-hint)] transition-colors hover:bg-[var(--app-subtle-bg)] hover:text-[var(--app-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--app-link)]"
+                                            >
+                                                <CloseIcon className="h-4 w-4" />
+                                            </ControlButton>
+                                        </DialogPrimitive.Close>
+                                    </div>
+                                    <DialogPrimitive.Description className="sr-only">
+                                        {t('composer.attachmentPicker.description')}
+                                    </DialogPrimitive.Description>
 
-                    <div className="grid grid-cols-3 gap-2 pt-3">
-                        <PickerAction
-                            testId="composer-attachment-picker-photos"
-                            label={t('composer.attachmentPicker.photos')}
-                            icon={<PhotoIcon />}
-                            onClick={() => openSource('photos')}
-                        />
-                        <PickerAction
-                            testId="composer-attachment-picker-camera"
-                            label={t('composer.attachmentPicker.camera')}
-                            icon={<CameraIcon />}
-                            onClick={() => openSource('camera')}
-                        />
-                        <PickerAction
-                            testId="composer-attachment-picker-files"
-                            label={t('composer.attachmentPicker.files')}
-                            icon={<FileIcon />}
-                            onClick={() => openSource('files')}
-                        />
-                    </div>
-                </DialogPrimitive.Content>
-            </DialogPrimitive.Portal>
+                                    {actions}
+                                </div>
+                            </ChatGlassSurface>
+                        </DialogPrimitive.Content>
+                    </DialogPrimitive.Portal>
+                </DialogPrimitive.Root>
+            )}
 
             <input
                 ref={photosInputRef}
@@ -217,6 +254,6 @@ export function AttachmentPicker(props: AttachmentPickerProps) {
                 data-testid="composer-attachment-input-files"
                 onChange={handleInputChange}
             />
-        </DialogPrimitive.Root>
+        </>
     )
 }

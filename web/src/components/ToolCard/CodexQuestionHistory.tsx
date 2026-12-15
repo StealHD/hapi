@@ -1,4 +1,6 @@
 import { isObject } from '@hapi/protocol'
+import { useQuestionLocator } from './PermissionControl'
+import { useTranslation } from '@/lib/use-translation'
 import type { ChatToolCall } from '@/chat/types'
 import { isAsyncRequestUserInput, parseRequestUserInputAnswers, parseRequestUserInputInput } from './requestUserInput'
 
@@ -24,7 +26,26 @@ export function isHistoricalCodexQuestion(tool: ChatToolCall): boolean {
     return expired || result?.status === 'resolved' || tool.permission?.status !== 'pending'
 }
 
+export function isPendingCodexQuestion(tool: ChatToolCall): boolean {
+    return tool.permission?.status === 'pending' && tool.permission.id.startsWith('codex-async-question:')
+        && isAsyncRequestUserInput(tool.name, tool.input) && !isHistoricalCodexQuestion(tool)
+}
+
+function PendingQuestionLink({ text, onClick }: { text: string; onClick: () => void }) {
+    const { t } = useTranslation()
+    return (
+        <button
+            type="button"
+            className="text-left underline decoration-[var(--app-border)] underline-offset-4 hover:text-[var(--app-link)]"
+            title={t('chat.asyncQuestions.locate')}
+            onClick={onClick}
+        >{text}</button>
+    )
+}
+
 export function CodexQuestionHistory({ tool }: { tool: ChatToolCall }) {
+    const locate = useQuestionLocator()
+    const target = isPendingCodexQuestion(tool) ? tool.permission?.id : undefined
     const { questions } = parseRequestUserInputInput(tool.input)
     if (!questions.length) return null
     // A queued or unconfirmed local choice is not evidence of an answer.
@@ -39,7 +60,9 @@ export function CodexQuestionHistory({ tool }: { tool: ChatToolCall }) {
                 const text = answer && [...answer.selected, answer.userNote].filter(Boolean).join('\n')
                 return (
                     <div key={question.id}>
-                        <p>{question.question}</p>
+                        {target && locate ? (
+                            <PendingQuestionLink text={question.question} onClick={() => locate(target)} />
+                        ) : <p>{question.question}</p>}
                         {text ? <p className="mt-1 text-[var(--app-hint)]">{text}</p> : null}
                     </div>
                 )

@@ -34,6 +34,33 @@ for (const device of [
                 await use(device.isMobile && browserName !== 'firefox')
             },
         })
+        test('outline jumps outside the initial transcript with one context request and pinned controls', async ({ page }) => {
+            await page.goto('/e2e-fixtures/history-load-fixture.html?navigationShell=1')
+            await expect(page.getByText('Fixture message 1200', { exact: true })).toBeInViewport()
+            const target = page.locator('[id="hapi-message-user-text:m-206"]')
+            await expect(target).toHaveCount(0)
+            const before = await geometry(page)
+            const requests = () => page.evaluate(() => window.__probe.requests.map(request => request.direction))
+            expect(await requests()).not.toContain('outline')
+            await page.getByRole('button', { name: 'Open history', exact: true }).click()
+            const search = page.getByRole('searchbox', { name: 'Search outline items' })
+            await search.fill('Fixture message 206')
+            await page.getByRole('button', { name: /Fixture message 206/ }).click()
+            await expect(search).toHaveCount(0)
+            await expect(target).toBeInViewport()
+            await expect.poll(() => target.evaluate(el => Math.abs(
+                el.getBoundingClientRect().top - el.closest('.chat-scroll-y')!.getBoundingClientRect().top
+                - Number.parseFloat(getComputedStyle(el).scrollMarginTop)
+            ))).toBeLessThanOrEqual(2)
+            const calls = await requests()
+            expect(calls.filter(call => call === 'context')).toHaveLength(1)
+            expect(calls).not.toContain('before')
+            const after = await geometry(page)
+            expect(after.headerTop).toBe(before.headerTop)
+            expect(after.rootTop).toBe(0)
+            expect(after.composerBottom).toBeCloseTo(after.viewportHeight, 0)
+        })
+
         test('history selection keeps header and composer pinned to the app', async ({ page }) => {
             const errors: string[] = []
             page.on('pageerror', error => errors.push(error.message))

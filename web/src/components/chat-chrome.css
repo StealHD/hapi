@@ -37,26 +37,6 @@
         font-size: 0.8125rem;
     }
 
-    .chat-tools-trigger {
-        color: var(--app-hint);
-    }
-
-    .chat-tools-trigger[data-state="open"],
-    .chat-tools-trigger[data-active],
-    .chat-tools-trigger:hover {
-        color: var(--app-link);
-        background: color-mix(in srgb, var(--app-link) 10%, transparent);
-    }
-
-    .chat-tools-panel {
-        display: grid;
-        gap: 2px;
-        width: min(15rem, calc(100vw - 24px));
-        max-height: var(--radix-popover-content-available-height);
-        overflow: auto;
-        padding: 6px;
-    }
-
     .chat-composer-primary:enabled:hover {
         filter: brightness(0.93);
     }
@@ -110,6 +90,7 @@
 }
 
 [data-floating-composer] > .chat-footer {
+    overflow-x: clip;
     z-index: 1;
     pointer-events: none;
 }
@@ -128,6 +109,8 @@
 }
 
 [data-floating-composer] .chat-composer-status {
+    --status-height: 40px;
+    align-items: center;
     padding: 0 2px 6px;
 }
 
@@ -136,21 +119,10 @@
     background-color: color-mix(in srgb, var(--app-accent) 9%, var(--app-dialog-bg));
 }
 
-[data-floating-composer] .chat-composer-status > div:not(:empty) {
-    min-height: 32px;
-    padding-inline: 10px;
-    align-items: center;
-    border-radius: 18px;
-    background-color: var(--app-dialog-bg);
-    box-shadow: inset 0 0 0 1px var(--glass-rim), 0 2px 8px rgb(0 0 0 / 8%);
-}
-
-[data-floating-composer] .composer-collaboration {
-    margin-inline: -10px;
-    padding-inline: 12px;
-}
-
 .chat-composer-surface[data-glass-host] {
+    /* The glass canvas extends past the card. Focus/scrollIntoView must
+       scroll only the toolbar or editor, never the glass and its contents. */
+    overflow: clip;
     --glass-tint: var(--app-secondary-bg);
     background-color: var(--app-dialog-bg);
     box-shadow: inset 0 0 0 1px var(--glass-rim), inset 0 1px 0 var(--glass-shine);
@@ -162,8 +134,7 @@
 }
 
 @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    .chat-composer-surface[data-glass-host],
-    [data-floating-composer] .chat-composer-status > div:not(:empty) {
+    .chat-composer-surface[data-glass-host] {
         background-color: color-mix(in srgb, var(--app-dialog-bg) 85%, transparent);
         -webkit-backdrop-filter: blur(12px) saturate(130%);
         backdrop-filter: blur(12px) saturate(130%);
@@ -171,25 +142,25 @@
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-    [data-floating-composer] .chat-composer-surface[data-glass-host],
-    [data-floating-composer] .chat-composer-status > div:not(:empty) {
+    [data-floating-composer] .chat-composer-surface[data-glass-host] {
         background: var(--app-dialog-bg) !important;
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
     }
-    .chat-composer-surface > canvas { display: none; }
+    .chat-composer-surface > canvas {
+        display: none;
+    }
 }
 
 .chat-header-action[data-view-active] {
     color: var(--app-accent);
 }
 
-:is(.composer-picker, .composer-context-details, .chat-tools-panel).glass-surface {
+:is(.composer-picker, .composer-context-details).glass-surface {
     --material-alpha: 90%;
 }
 
-.chat-view-option,
-.chat-tools-panel > button {
+.chat-view-option {
     display: flex;
     min-height: 44px;
     height: auto;
@@ -205,25 +176,16 @@
     border-radius: 16px;
 }
 
-.chat-tools-panel > button > svg,
 .chat-view-option > svg {
     flex: none;
     color: var(--app-hint);
 }
 
-.chat-tools-panel > button[aria-pressed="true"],
 .chat-view-option[aria-checked="true"] {
     color: var(--app-link);
 }
 
-.chat-tools-panel > button > span.absolute {
-    position: static;
-    flex: none;
-    margin-inline-start: auto;
-}
-
-.chat-view-option:hover,
-.chat-tools-panel > button:enabled:hover {
+.chat-view-option:hover {
     background-color: var(--app-subtle-bg);
 }
 
@@ -234,25 +196,19 @@
     border-radius: 22px;
 }
 
-@media (max-width: 640px) {
-    .chat-composer-surface [data-compact]:not([data-has-pickers]) {
-        flex-wrap: wrap;
-        gap: 2px;
-    }
-
-    .chat-composer-surface [data-compact] button {
-        height: 44px;
-    }
-}
-
-/* Use the width left over after reserving send, stop and dictation. */
-.chat-composer-surface [data-has-pickers] {
-    container: composer-tools / inline-size;
-}
-
-.chat-composer-surface [data-compact][data-has-pickers] {
-    gap: 0;
+/* Keep all configured controls reachable in a single swipeable row.
+   The primary action is a separate sibling and never scrolls. */
+.chat-composer-surface [data-composer-toolbar] {
     flex-wrap: nowrap;
+    overscroll-behavior-x: contain;
+    scroll-padding-inline: 6px;
+    gap: 2px;
+}
+.chat-composer-surface [data-compact] button {
+    height: 44px;
+}
+.chat-composer-surface [data-compact] [data-composer-item] {
+    flex-shrink: 0;
 }
 
 [data-composer-item="model"], [data-composer-item="effort"] {
@@ -265,7 +221,7 @@
    into a single letter. */
 [data-composer-item="effort"] {
     flex-shrink: 0;
-    max-width: min(8rem, 31cqi);
+    max-width: 8rem;
 }
 
 [data-composer-item="model"] .composer-selector,
@@ -287,7 +243,7 @@
 
 /* Read-only sessions and customized layouts can lack the dedicated buttons. */
 .chat-composer-shell:has([data-composer-item="effort"]) [data-reasoning-status],
-.chat-composer-shell:has([data-composer-item="fast"], [data-composer-item="model"] [data-fast]) [data-fast-status] {
+.chat-composer-shell:has([data-composer-item="fast"]) [data-fast-status] {
     display: none;
 }
 
@@ -299,47 +255,470 @@
     }
 }
 
-@container composer-tools (max-width: 340px) {
-    [data-composer-item] .composer-selector {
-        padding-inline: 3px;
-        gap: 3px;
-    }
-    [data-composer-item="model"] svg:last-child {
-        display: none;
-    }
-}
-
-@container composer-tools (max-width: 315px) {
-    .chat-composer-surface [data-compact] :is(button, [data-composer-item]) {
-        min-width: clamp(32px, calc((100cqi - 128px) / 4), 44px);
-    }
-    .chat-composer-surface [data-compact] :is(.chat-tools-trigger, [data-composer-item]:not([data-composer-item="model"], [data-composer-item="effort"]) button) {
-        width: clamp(32px, calc((100cqi - 128px) / 4), 44px);
-    }
-}
-
-@container composer-tools (max-width: 279px) {
-    [data-composer-item="model"] svg {
-        display: none;
-    }
-    [data-composer-item] .composer-selector {
-        padding-inline: 2px;
-        font-size: min(.875rem, 15px);
-    }
-}
-
-@container composer-card (max-width: 330px) {
-    .chat-composer-surface .composer-action-row:has([data-variant="toolbar"]) [data-compact][data-has-pickers] {
-        flex-wrap: wrap;
-    }
-}
-
-.chat-tools-panel > button.composer-selector[aria-pressed="true"],
-[data-composer-item="fast"] .composer-selector[aria-pressed="true"] {
+.chat-composer-surface [data-composer-item="fast"] .composer-selector[aria-pressed="true"] {
     background: var(--app-button);
     color: var(--app-button-text);
 }
 
-.chat-tools-panel > button.composer-selector[aria-pressed="true"] > svg {
+.chat-composer-surface [data-composer-item="fast"] .composer-selector[aria-pressed="true"] > svg {
     color: inherit;
+}
+
+.chat-header .chat-control-icon {
+    margin-inline-end: 0;
+    color: inherit;
+}
+
+.chat-control-dot {
+    position: absolute;
+    bottom: -2px;
+    right: -3px;
+    box-shadow: 0 0 0 1.5px var(--app-dialog-bg);
+}
+
+/* One interaction for every entry above the PWA composer. The independent
+   glass layer remains still when a button or an answer is pressed. */
+.chat-composer-status {
+    --status-gap: clamp(5px, 1.8vw, 8px);
+    --status-inset: 11px;
+    --status-height: 40px;
+}
+
+.chat-composer-status:has(.chat-queue-trigger) {
+    container: chat-status / inline-size;
+    flex-wrap: nowrap;
+    column-gap: var(--status-gap);
+}
+
+.chat-composer-status > :empty,
+.chat-composer-status .chat-queue-slot:empty {
+    display: none;
+}
+
+.chat-composer-status [data-composer-pill] {
+    position: relative;
+    isolation: isolate;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    min-width: 0;
+    min-height: var(--status-height);
+    padding-inline: var(--status-inset);
+    border-radius: 999px;
+    color: var(--app-fg);
+    font-size: .8125rem;
+    font-weight: 500;
+    white-space: nowrap;
+    box-shadow: 0 2px 7px rgb(0 0 0 / 10%);
+    -webkit-tap-highlight-color: transparent;
+}
+
+.chat-composer-status [data-composer-pill]:has(> button) {
+    padding-inline: 0;
+    gap: 0;
+}
+
+.chat-composer-status [data-composer-pill] > button {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    min-height: var(--status-height);
+    padding-inline: var(--status-inset);
+    margin: 0;
+    cursor: pointer;
+    color: inherit;
+    font-size: .8125rem;
+    font-weight: 500;
+    white-space: nowrap;
+    border-radius: 999px;
+    background: transparent;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.chat-composer-status [data-composer-pill] > button:disabled {
+    cursor: default;
+}
+
+.chat-composer-status [data-composer-pill] > button + button {
+    position: relative;
+}
+
+.chat-composer-status [data-composer-pill] > button + button::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    height: 14px;
+    border-inline-start: 1px solid var(--app-border);
+}
+
+.chat-composer-status [data-composer-pill] > button + span:not(:empty) {
+    padding-inline-end: var(--status-inset);
+}
+
+.chat-composer-status [data-composer-pill] > button > span:not([aria-hidden]),
+.chat-composer-status [data-reasoning-status] {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.chat-composer-status .chat-status-label {
+    display: inline-flex;
+    align-items: baseline;
+    gap: .25em;
+}
+
+.chat-composer-status .chat-status-label > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.chat-composer-status [data-composer-pill] > button > [aria-hidden],
+.chat-status-chevron {
+    flex: none;
+}
+
+.chat-composer-status [data-composer-pill] .chat-quota-trigger {
+    --app-hint: var(--app-fg);
+}
+
+.chat-composer-status [data-composer-pill] .composer-collaboration[data-plan],
+.chat-composer-status [data-composer-pill] [aria-pressed="true"] {
+    color: var(--app-link);
+}
+
+.chat-status-chevron {
+    color: var(--app-hint);
+}
+
+.chat-composer-status [data-composer-pill]:has(> button[aria-expanded="true"])::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent);
+    pointer-events: none;
+}
+
+[aria-expanded="true"] > .chat-status-chevron {
+    rotate: 180deg;
+    color: currentColor;
+}
+
+.chat-composer-status .chat-queue-slot:not(:empty) {
+    flex: 1 1 0;
+    min-width: 56px;
+    container: queue-count / inline-size;
+    pointer-events: auto;
+}
+.chat-composer-status .chat-queue-trigger {
+    width: 100%;
+}
+
+/* Press feedback stays inside the target. The hit area never shrinks,
+   so a release near an edge still selects the same row. */
+.chat-composer-status [data-composer-pill] > button:enabled:active,
+[data-composer-panel] button:enabled:not([aria-disabled="true"]):active {
+    background-color: color-mix(in srgb, var(--app-fg) 9%, transparent);
+}
+
+[data-composer-panel] .chat-question-primary:enabled:active {
+    background-color: color-mix(in srgb, var(--app-button) 86%, var(--app-bg));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .chat-status-chevron { transition: rotate .18s ease-out; }
+    .chat-composer-status [data-composer-pill] > button,
+    [data-composer-panel] button {
+        transition: background-color .12s ease-out;
+    }
+}
+
+/* A short label still fits after dropping the decorative clock. For
+   tighter slots the clock and count remain, with the full accessible name. */
+@container queue-count (max-width: 108px) {
+    .chat-queue-trigger > svg:first-of-type { display: none; }
+}
+
+@container queue-count (max-width: 83px) {
+    .chat-queue-trigger > svg:first-of-type { display: block; }
+    .chat-queue-trigger .chat-queue-label { display: none; }
+    .chat-composer-status .chat-queue-trigger { --status-inset: 5px; gap: 3px; }
+}
+
+/* Reserve the two outer controls. The queue uses the space between them;
+   squeeze the text before shortening the hit targets. */
+.chat-composer-status:has(.chat-queue-trigger) > [data-composer-pill]:not(.chat-queue-slot) {
+    flex-wrap: nowrap;
+    margin-inline-start: 0;
+    max-width: 38%;
+    flex-shrink: 1;
+}
+.chat-composer-status:has(.chat-queue-trigger) > [data-composer-pill]:last-child {
+    max-width: 46%;
+}
+.chat-composer-status:has(.chat-queue-trigger) .chat-pending-action {
+    flex-shrink: 1;
+}
+
+.chat-queue-trigger .chat-queue-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.chat-queue-trigger .chat-queue-count {
+    flex: none;
+}
+
+@container chat-status (max-width: 376px) {
+    .chat-composer-status [data-composer-pill] {
+        --status-inset: 8px;
+    }
+    .chat-composer-status [data-composer-pill] > button {
+        gap: 4px;
+    }
+}
+
+@container chat-status (max-width: 332px) {
+    .chat-composer-status [data-composer-pill] { --status-inset: 6px; }
+    .chat-composer-status [data-composer-pill] > button {
+        gap: 3px;
+    }
+    .chat-composer-status:has(.composer-collaboration) .chat-effort-trigger svg,
+    .chat-composer-status:has(.composer-collaboration) .composer-collaboration > svg:first-child {
+        display: none;
+    }
+}
+
+/* Beside the first queued message, keep the count and management affordance
+   within one row. Expanding restores the full scrollable list. */
+.chat-queue[data-queue-expanded="false"] {
+    display: flex;
+    align-items: center;
+}
+
+.chat-queue[data-queue-expanded="false"]:not([data-chat-glass]) {
+    border-radius: 20px;
+    background: var(--app-dialog-bg);
+    box-shadow: inset 0 0 0 1px var(--glass-rim), 0 2px 8px rgb(0 0 0 / 6%);
+}
+
+.chat-queue[data-queue-expanded="false"] > button {
+    min-height: 40px;
+    flex: none;
+}
+
+.chat-queue[data-queue-expanded="false"] > ul {
+    min-width: 0;
+    flex: 1;
+}
+
+.chat-queue[data-queue-expanded="false"] li {
+    background: transparent;
+    padding-inline-start: 4px;
+    box-shadow: none;
+    align-items: center;
+}
+
+.chat-question-step:not([data-question-glass]) [aria-checked="true"] {
+    --app-tool-card-accent: var(--app-link);
+    border-color: var(--app-link);
+}
+
+.chat-question-step:not([data-question-glass]) [aria-checked="true"] > span {
+    background: var(--app-selection-tint);
+}
+
+.chat-question-step:not([data-question-glass]) .chat-question-primary:enabled {
+    background: var(--app-button);
+    color: var(--app-button-text);
+}
+
+@media (max-width: 359px), (max-height: 710px) {
+    .chat-question-step .chat-question-options {
+        margin-top: 4px;
+        gap: 0;
+    }
+    .chat-question-options [aria-checked] > span {
+        padding-block: 4px;
+        min-height: 38px;
+    }
+    .chat-question-step .chat-question-actions {
+        gap: 4px;
+        margin-top: 6px;
+        padding-top: 6px;
+    }
+    .chat-question-actions > div {
+        gap: 4px;
+    }
+    .chat-question-actions button {
+        font-size: 13px;
+        padding-inline: 7px;
+    }
+}
+
+[data-floating-composer] .chat-queue[data-chat-glass] {
+    margin: 0;
+    padding: 2px 4px;
+    min-height: 42px;
+}
+
+.chat-queue[data-chat-glass] > button {
+    min-height: 40px;
+    padding-inline: 10px;
+    color: var(--app-icon-fg);
+}
+
+.chat-queue[data-chat-glass] > ul {
+    max-height: min(32dvh, 15rem, calc(var(--tray-limit, 100dvh) - 4px));
+    border-radius: inherit;
+    gap: 0;
+    overscroll-behavior: contain;
+}
+
+.chat-queue[data-chat-glass] li {
+    align-items: center;
+    background: transparent;
+    box-shadow: none;
+}
+
+.chat-queue[data-chat-glass][data-queue-expanded="true"] li {
+    border-radius: 0;
+    margin-inline: 8px;
+    padding: 4px 0 4px 4px;
+}
+
+.chat-queue[data-chat-glass] li button {
+    min-width: 36px;
+    min-height: 36px;
+    color: var(--app-icon-fg);
+    border-radius: 50%;
+}
+
+.chat-queue[data-chat-glass] li button:enabled:is(:active, :focus-visible) {
+    background: var(--glass-track);
+}
+
+.chat-queue[data-chat-glass] li + li {
+    border-top: 1px solid color-mix(in srgb, var(--app-fg) 10%, transparent);
+}
+
+/* Panels share the same edge, reveal and exit. Each glass surface is
+   decorative and cannot turn taps inside the panel into a light source. */
+.chat-question-popover,
+.chat-host-model,
+.chat-queue[data-chat-glass] {
+    position: relative;
+    isolation: isolate;
+    border-radius: 24px;
+    color: var(--app-fg);
+}
+
+/* The chat pane is the positioning context. Only the editor contributes to
+   --chat-footer-height, so opening a panel cannot resize the transcript. */
+[data-floating-composer] > .chat-footer > .chat-panel-area {
+    position: absolute;
+    inset-inline: 0;
+    bottom: var(--chat-footer-height, 0px);
+    --tray-limit: max(0px, calc(var(--chat-pane-height, 100dvh) - var(--chat-footer-height, 0px) - 8px));
+    max-height: var(--tray-limit);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    pointer-events: none;
+}
+
+[data-floating-composer] .chat-panel-area > :not([hidden], [inert]) {
+    pointer-events: auto;
+}
+
+/* The jump button otherwise sits on the last queue action or Next. */
+[data-floating-composer]:has(> .chat-footer > .chat-panel-area > :not([hidden])) [data-chat-jump] {
+    visibility: hidden;
+}
+
+.chat-panel-area > [data-composer-panel] {
+    opacity: 0;
+    transform: translateY(5px);
+}
+
+.chat-panel-area > [data-composer-panel][data-open] {
+    opacity: 1;
+    transform: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .chat-panel-area > [data-composer-panel] {
+        transition: opacity .14s ease-out, transform .18s cubic-bezier(.22, .75, .18, 1);
+    }
+    @starting-style {
+        .chat-panel-area > [data-composer-panel][data-open] {
+            opacity: 0;
+            transform: translateY(5px);
+        }
+    }
+}
+
+.chat-host-model {
+    padding: 10px 16px 13px;
+    font-size: .875rem;
+}
+
+.chat-host-model dl > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    padding-block: 7px;
+}
+
+.chat-host-model dt {
+    color: var(--app-icon-fg);
+    flex: none;
+}
+.chat-host-model dd {
+    overflow-wrap: anywhere;
+    text-align: end;
+    font-weight: 600;
+}
+.chat-host-model p,
+.chat-host-model dd span {
+    display: block;
+    color: var(--app-hint);
+    font-size: .75rem;
+    font-weight: 400;
+}
+.chat-host-model p {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--glass-rim);
+}
+.chat-host-model p > svg {
+    flex: none;
+}
+
+/* Expanded mode retains the same toolbar and drafts. Its tray scrolls
+   independently when the on-screen keyboard reduces the available height. */
+[data-floating-composer] .chat-footer:has(> [data-expanded]) > .chat-panel-area {
+    position: fixed;
+    z-index: 61;
+    inset: var(--tray-y) auto auto var(--tray-x);
+    width: var(--tray-width);
+    --tray-limit: max(0px, calc(var(--app-viewport-height, 100dvh) - var(--tray-y) - 8rem));
+    padding-inline: 0;
+}
+
+[data-floating-composer] .chat-footer:has(> [data-expanded]) [data-composer-panel]:not([data-open]) {
+    transform: translateY(-5px);
+}
+
+[data-floating-composer] .chat-footer:has(> [data-expanded]) .chat-composer-status {
+    flex-shrink: 0;
 }

@@ -342,6 +342,87 @@ describe('MessageService message pagination', () => {
         return new MessageService(store, makeIo(() => {}), makePublisher() as any)
     }
 
+    it('pages all 1,200 prompts, searches beyond FTS and label clipping and jumps by original id', () => {
+        const store = makeStore()
+        const { id } = makeSession(store, 'outline-history')
+        const service = makeService(store)
+        const longText = 'x'.repeat(24_000) + ' full middle phrase ' + 'y'.repeat(24_000) + ' 末段关键词'
+        store.messages.copyMessagesToSession(id, Array.from({ length: 1_200 }, (_, index) => ({
+            content: { role: 'user', content: { type: 'text', text: index === 2 ? longText : 'same question' } },
+            localId: null, createdAt: 1_000 + index, invokedAt: 3_000 + Math.floor(index / 3), scheduledAt: null
+        })))
+        const other = makeSession(store, 'other-outline')
+        store.messages.addMessage(other.id, { role: 'user', content: 'other 末段关键词' })
+        const latest = service.getSessionOutline(id, { limit: 59 })
+        expect(latest.items.length).toBe(59)
+        expect(latest.items.at(-1)?.seq).toBe(1_200)
+        const items = [...latest.items]
+        let { page } = latest
+        while (page.hasMore) {
+            const next = service.getSessionOutline(id, {
+                limit: 59, beforeAt: page.nextBeforeAt!, beforeSeq: page.nextBeforeSeq!, epoch: page.epoch
+            })
+            expect(next.items.at(-1)!.seq).toBeLessThan(items[0]!.seq)
+            items.unshift(...next.items)
+            page = next.page
+        }
+        expect(new Set(items.map(item => item.messageId)).size).toBe(1_200)
+        expect(items.map(item => item.seq)).toEqual(Array.from({ length: 1_200 }, (_, index) => index + 1))
+        expect(items[2]!.label).toHaveLength(96)
+        for (const q of ['FULL   middle phrase', '末段关键词', '*末段??词']) {
+            const result = service.getSessionOutline(id, { limit: 1, q })
+            expect(result.items.map(item => item.messageId)).toEqual([items[2]!.messageId])
+            expect(result.page.hasMore).toBe(false)
+            if (q === '末段关键词') expect(result.items[0]!.label.slice(0, 24)).toContain(q)
+            expect(JSON.stringify(result).length).toBeLessThan(500)
+        }
+        const target = items[2]!.messageId
+        const context = service.getMessageContext(id, target)!
+        expect(context.messages.length).toBeLessThanOrEqual(41)
+        expect(context.messages.some(row => row.id === target)).toBe(true)
+        expect(service.getMessageContext(other.id, target)).toBeNull()
+        store.messages.bumpMessageEpoch(id)
+        const reset = service.getSessionOutline(id, {
+            limit: 2, beforeAt: latest.page.nextBeforeAt!, beforeSeq: latest.page.nextBeforeSeq!, epoch: latest.page.epoch
+        })
+        expect(reset.page.reset).toBe(true)
+        expect(reset.page.epoch).toBeGreaterThan(latest.page.epoch)
+        expect(reset.items).toEqual(latest.items.slice(-2))
+    })
+
+    it('orders by invocation and seq, ignoring pending, internal, echoed and non-user rows', () => {
+        const store = makeStore()
+        const { id } = makeSession(store, 'outline-visibility')
+        const service = makeService(store)
+        const prompt = (text: string, meta = {}) => ({ role: 'user', content: { type: 'text', text }, meta })
+        const claude = (content: unknown, extra = {}) => ({
+            role: 'agent', content: { type: 'output', data: { type: 'user', message: { content }, ...extra } }
+        })
+        const text = [{ type: 'text', text: 'native' }]
+        const values = [
+            prompt('same'), prompt('same'), { data: { message: prompt('english', { translatedFrom: '中文输入' }) } },
+            claude(text), prompt('echo', { isTranscriptEcho: true }), prompt('wake', { sentFrom: 'hapi-system' }),
+            prompt('<command-name>cli</command-name>', { sentFrom: 'cli' }), { role: 'agent', content: 'assistant' },
+            claude(text, { isSidechain: true }), claude(text, { isMeta: true }), claude('injected'),
+            claude([...text, { type: 'tool_result' }])
+        ]
+        values.forEach((content, index) => store.messages.addMessage(id, content, 'row-' + index, null, 200 + index))
+        store.messages.markMessagesInvoked(id, values.slice(1).map((_, index) => 'row-' + (index + 1)), 300)
+        store.messages.markMessagesInvoked(id, ['row-0'], 400)
+        for (const localId of ['ping-peer-1', 'hapi-job-wake:1', 'hapi-receipt:1']) {
+            store.messages.addImportedMessage(id, prompt('internal'), localId, 500)
+        }
+        store.messages.addMessage(id, prompt('pending'), 'queued')
+        store.messages.addMessage(id, prompt('scheduled'), 'scheduled', Date.now() + 10_000)
+        store.messages.addMessage(id, prompt('uncertain'), 'uncertain')
+        store.messages.setMessagesDeliveryState(id, ['uncertain'], 'indeterminate')
+        const page = service.getSessionOutline(id, { limit: 4 })
+        expect(page.items.map(item => item.label)).toEqual(['same', '中文输入', 'native', 'same'])
+        expect(page.items.map(item => item.seq)).toEqual([2, 3, 4, 1])
+        expect(page.page.hasMore).toBe(false)
+        expect(service.getSessionOutline(id, { limit: 10, q: 'English' }).items[0]?.messageId).toBe(page.items[1]!.messageId)
+    })
+
     it('returns the latest page with a composite cursor', () => {
         const store = makeStore()
         const session = makeSession(store, 'page-first')

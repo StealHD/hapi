@@ -4,12 +4,19 @@
     bottom: calc(100% + 8px);
     width: min(100%, 19rem);
     max-height: min(22rem, 55dvh);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 6px;
     border-radius: 22px;
     color: var(--app-fg);
     overflow-wrap: anywhere;
+}
+
+/* Keep the glass canvas stationary and out of the options' scroll height. */
+.composer-picker-scroll {
+    position: relative;
+    max-height: inherit;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 6px;
+    border-radius: inherit;
 }
 
 .composer-picker[data-composer-picker="collaboration"],
@@ -159,4 +166,89 @@
 
 .composer-collaboration:disabled {
     opacity: .5;
+}
+
+.composer-source-scroll {
+    max-height: calc(var(--app-viewport-height, 100dvh) - 24px);
+}
+
+.composer-source-panel[data-chat-glass]:not([data-composer-panel]) {
+    inset-inline: 12px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+    width: auto;
+}
+
+.composer-source-panel[data-chat-glass] .composer-source-scroll {
+    max-height: calc(var(--app-viewport-height, 100dvh) - env(safe-area-inset-bottom, 0px) - 24px);
+    padding-bottom: 16px;
+}
+
+/* Both pickers sit in the existing tray. Keep the original toolbar and
+   its gestures reachable, even when a keyboard shortens the viewport. */
+.chat-panel-area > .composer-tool-panel {
+    margin-bottom: 4px;
+    max-height: max(0px, calc(var(--tray-limit) - 4px));
+}
+
+.composer-tool-scroll {
+    position: relative;
+    max-height: inherit;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: inherit;
+}
+
+/* Park the drawer while picking without changing where Send routes. */
+.chat-panel-area:has(> .composer-tool-panel) > :has(> .scratchlist-drawer) {
+    display: none;
+}
+
+.chat-composer-surface [data-composer-toolbar] [data-panel-trigger][aria-expanded="true"] {
+    color: var(--app-link);
+    background: var(--app-selection-tint);
+    border-radius: 50%;
+}
+
+.composer-tool-panel .composer-source-action {
+    min-height: 76px;
+    gap: 4px;
+    padding: 10px 4px;
+}
+
+.composer-tool-panel .composer-source-action > span:first-child {
+    height: 32px;
+}
+
+[data-chat-glass] .composer-source-action,
+[data-chat-glass] .composer-schedule-preset,
+.composer-schedule-panel[data-chat-glass] input[type="datetime-local"] {
+    border-color: var(--composer-inset-rim, var(--glass-rim));
+    background: var(--composer-inset, var(--glass-track));
+}
+
+.composer-tool-panel .app-glass-segments {
+    background: var(--composer-inset, var(--glass-segment-fill));
+}
+
+[data-chat-glass] .composer-source-action > span:first-child {
+    background: transparent;
+    color: var(--app-link);
+}
+
+[data-chat-glass] :is(.composer-source-action, .composer-schedule-preset):is(:active, :focus-visible),
+[data-chat-glass] .composer-schedule-preset[aria-pressed="true"] {
+    background: var(--app-selection-tint);
+    border-color: var(--app-link);
+    color: var(--app-link);
+}
+
+[data-chat-glass] .composer-schedule-preset,
+[data-chat-glass] .composer-schedule-confirm {
+    border-radius: 999px;
+    min-height: 44px;
+}
+
+[data-chat-glass] .composer-schedule-confirm {
+    background: var(--app-button);
+    color: var(--app-button-text);
 }

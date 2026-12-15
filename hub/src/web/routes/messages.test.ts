@@ -24,6 +24,8 @@ type GetMessageContext = SyncEngine['getMessageContext']
 
 function createApp(opts: {
     active?: boolean
+    getSessionOutline?: SyncEngine['getSessionOutline']
+    resolveSessionAccess?: SyncEngine['resolveSessionAccess']
     sendMessage?: (sessionId: string, payload: unknown) => Promise<void>
     getMessagesPage?: GetMessagesPage
     getMessageContext?: GetMessageContext
@@ -68,11 +70,12 @@ function createApp(opts: {
     const getMessageContext = opts.getMessageContext ?? (() => null)
 
     const engine = {
-        resolveSessionAccess: () => ({
+        getSessionOutline: opts.getSessionOutline,
+        resolveSessionAccess: opts.resolveSessionAccess ?? (() => ({
             ok: true,
             sessionId: 'session-1',
             session: { id: 'session-1', active: opts.active !== false }
-        }),
+        })),
         sendMessage,
         getQueuedState,
         cancelQueuedMessage: async () => ({ status: 'cancelled' }),
@@ -90,6 +93,45 @@ function createApp(opts: {
 
     return { app, sentMessages, queuedStateCalls }
 }
+
+describe('GET /api/sessions/:id/outline', () => {
+    it('checks the caller namespace before any lookups or query handling', async () => {
+        for (const reason of ['access-denied', 'not-found'] as const) {
+            let read = false
+            const { app } = createApp({
+                resolveSessionAccess: (session, namespace) => {
+                    expect([session, namespace]).toEqual(['private', 'default'])
+                    return { ok: false, reason }
+                },
+                getSessionOutline: () => { read = true; throw new Error('unexpected read') }
+            })
+            const response = await app.request('/api/sessions/private/outline?limit=1000')
+            expect(response.status).toBe(reason === 'access-denied' ? 403 : 404)
+            expect(read).toBe(false)
+        }
+    })
+
+    it('uses the authorized session, even when inactive, and validates composite cursors', async () => {
+        const calls: unknown[] = []
+        const { app } = createApp({
+            active: false,
+            getSessionOutline: (id, query) => {
+                calls.push([id, query])
+                return { items: [], page: { epoch: 0, reset: false, hasMore: false, nextBeforeAt: null, nextBeforeSeq: null } }
+            }
+        })
+        const route = '/api/sessions/requested-id/outline'
+        expect((await app.request(route)).status).toBe(200)
+        expect((await app.request(route + '?limit=3&q=foo&beforeAt=0&beforeSeq=1&epoch=0')).status).toBe(200)
+        for (const query of ['limit=0', 'limit=201', 'beforeAt=1', 'beforeAt=4&beforeSeq=2', 'epoch=2', 'q=' + 'x'.repeat(513)]) {
+            expect((await app.request(route + '?' + query)).status).toBe(400)
+        }
+        expect(calls).toEqual([
+            ['session-1', { limit: 60 }],
+            ['session-1', { limit: 3, q: 'foo', beforeAt: 0, beforeSeq: 1, epoch: 0 }]
+        ])
+    })
+})
 
 describe('GET /api/sessions/:id/messages', () => {
     it('uses latest mode by default and returns the full page metadata', async () => {

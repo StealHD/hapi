@@ -518,7 +518,13 @@ export class SharedCodexRoot {
         }
         this.projection = new SharedCodexProjection(this.session, threadId, (id, content) => this.queue.committed(id, content),
             undefined, async () => record(await this.client.request('thread/read', { threadId, includeTurns: false })).thread,
-            (threadId, item, turnId, replay) => this.asyncQuestions.observeItem(threadId, item, turnId, replay), this.host.desktopReplayIds);
+            (threadId, item, turnId, replay) => this.asyncQuestions.observeItem(threadId, item, turnId, replay), this.host.desktopReplayIds,
+            {
+                previous: this.bootstrap.sessionInfo.agentState?.codexContextUsage,
+                publish: codexContextUsage => {
+                    if (!this.stopping && !this.closed) this.session.updateAgentState(state => ({ ...state, codexContextUsage }));
+                }
+            });
         this.session.updateMetadata(metadata => ({ ...metadata, codexSessionId: threadId, capabilities: {
             ...metadata.capabilities, concurrentClients: true, terminal: !this.host.attached,
             // In-place rewind needs a native + hub commit barrier. Do not

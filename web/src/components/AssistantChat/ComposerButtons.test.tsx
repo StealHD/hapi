@@ -723,29 +723,25 @@ describe('ComposerButtons compact tools', () => {
         localStorage.removeItem('hapi.fue.v1.composer-terminal-to-agent')
     })
 
-    it('keeps the main controls accessible and anchors an opened picker after the menu closes', () => {
+    it('keeps configured phone tools in the row and anchors the picker there', () => {
         stubViewport(true)
         render(composerToolbar({
             showSettingsButton: true, showTerminalButton: true, onScratchlistToggle: vi.fn(), onSchedule: vi.fn(),
         }))
-        expect(getButton('Settings')).toBeVisible()
-        expect(screen.queryByRole('button', { name: 'Terminal' })).toBeNull()
-        expect(screen.queryByRole('button', { name: 'Schedule send' })).toBeNull()
-        fireEvent.click(getButton('More tools'))
-        const menu = screen.getByRole('dialog', { name: 'More tools' })
-        expect(within(menu).getByRole('button', { name: 'Terminal' })).toBeVisible()
-        expect(within(menu).queryByRole('button', { name: 'Scratchlist drawer' })).toBeNull()
-        expect(screen.queryByRole('button', { name: 'Expand message editor' })).toBeNull()
+        const toolbar = screen.getByTestId('composer-toolbar-items')
+        expect([...toolbar.querySelectorAll('[data-composer-item]')].map(item => item.getAttribute('data-composer-item')))
+            .toEqual(expect.arrayContaining(['settings', 'expand', 'terminal', 'scratchlist', 'schedule']))
+        expect(screen.queryByRole('button', { name: 'More tools' })).toBeNull()
+        expect(getButton('Expand message editor')).toBeVisible()
         fireEvent.click(getButton('Schedule send'))
         expect(screen.queryByRole('dialog', { name: 'More tools' })).toBeNull()
         expect(screen.getByRole('dialog', { name: 'Schedule send' })).toBeVisible()
     })
 
-    it('preserves the terminal hint after closing the menu and scheduled send restrictions', () => {
+    it('preserves the terminal hint and scheduled send restrictions', () => {
         stubViewport(true)
         const onTerminal = vi.fn()
         render(composerToolbar({ showTerminalButton: true, onTerminal, onSchedule: vi.fn(), hasAttachments: true }))
-        fireEvent.click(getButton('More tools'))
         expect(getButton('Schedule send')).toBeDisabled()
         fireEvent.click(getButton('Terminal'))
         expect(screen.queryByRole('dialog', { name: 'More tools' })).toBeNull()

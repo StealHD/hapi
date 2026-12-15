@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ApiSessionClient } from '@/api/apiSession';
@@ -8,7 +8,7 @@ import type { SessionBootstrapResult } from '@/agent/sessionFactory';
 import { SharedCodexRoot, latestCompletedForkCutoff, type RootHost } from './root';
 import { codexPlanProposalId } from './plan';
 import { RPC_METHODS } from '@hapi/protocol/rpcMethods';
-import { asyncQuestionsForItem } from './asyncQuestions';
+import { asyncQuestionReplies, asyncQuestionsForItem } from './asyncQuestions';
 import { CodexAppServerClient } from '../codexAppServerClient';
 import { buildHapiMcpBridge } from '../utils/buildHapiMcpBridge';
 
@@ -47,6 +47,12 @@ vi.mock('../codexAppServerClient', () => ({
                 if (!entry) throw new Error('queued submission not found');
                 entry.input = params.input;
                 return { queuedSubmission: entry };
+            }
+            if (method === 'thread/queue/delete') {
+                const index = this.queue.findIndex(item => item.id === params.queuedSubmissionId);
+                if (index < 0) return { deleted: false };
+                this.queue.splice(index, 1);
+                return { deleted: true };
             }
             if (method === 'thread/queue/add') {
                 const entry = { id: `queued-${this.queue.length}`, clientUserMessageId: params.clientUserMessageId, input: params.input };
@@ -273,10 +279,10 @@ describe('async question delivery', () => {
 
     const q = asyncQuestionsForItem('thread', item)[0];
     const answer = { id: q.id, answers: { [q.questionItemId]: { answers: ['Web'] } } };
-    const desktop = async (mode: 'view' | 'desktop' = 'view', directory?: string) => {
+    const desktop = async (mode: 'view' | 'desktop' = 'view', directory?: string, items: unknown[] = [item]) => {
         const wake = { check: vi.fn(async () => true), wake: vi.fn(async () => {}) };
         const f = await fixture({ attached: true, desktop: mode, desktopWake: wake, directory,
-            turns: [{ id: 'turn', status: 'completed', items: [item] }] });
+            turns: [{ id: 'turn', status: 'completed', items }] });
         await f.root.activate();
         const request = vi.spyOn(f.root.client, 'request');
         const submit = f.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!;
@@ -286,6 +292,190 @@ describe('async question delivery', () => {
     const nextUserTurn = () => ({ id: 'next', status: 'completed', items: [
         { type: 'userMessage', id: 'new-input', content: [{ type: 'text', text: 'Move on' }] }
     ] });
+
+    const followUp = { ...item, id: 'async_call_2', questions: [{ title: 'Where?', options: ['Local', 'Remote'] }] };
+    const second = asyncQuestionsForItem('thread', followUp)[0];
+    const batch = { id: q.id, turnId: 'turn', answers: {
+        ...answer.answers, [second.questionItemId]: { answers: ['Local', 'user_note: laptop'] }
+    } };
+    const expectedReplies = [
+        { questionItemId: q.questionItemId, question: q.title, answer: 'Web' },
+        { questionItemId: second.questionItemId, question: second.title, answer: 'Local\nlaptop' }
+    ];
+
+    it('queues one native reply for a turn, locks every member across restart and projects the real receipts', async () => {
+        const f = await desktop('view', undefined, [item, followUp]);
+        const submit = f.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!;
+        for (const member of [q, second]) expect(f.state().requests?.[member.id]).toMatchObject({
+            desktopAnswer: 'ready', desktopQuestionTurnId: 'turn'
+        });
+        expect(await Promise.all([submit(batch), submit(batch)])).toEqual(Array(2).fill({ ok: true, status: 'queued' }));
+        expect(f.native.queue).toHaveLength(1);
+        expect(f.wake.wake).toHaveBeenCalledOnce();
+        const queued = structuredClone(f.native.queue[0]);
+        expect(asyncQuestionReplies((queued.input as { text: string }[])[0].text)).toEqual(expectedReplies);
+        for (const member of [q, second]) {
+            expect(f.state().requests?.[member.id].desktopAnswer).toBe('queued');
+            expect(f.state().completedRequests?.[member.id]).toBeUndefined();
+        }
+        await f.root.close(false);
+        const again = await desktop('view', f.metadata().path, [item, followUp]);
+        for (const member of [q, second]) expect(again.state().requests?.[member.id].desktopAnswer).toBe('unconfirmed');
+        const retry = again.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!;
+        await expect(retry(batch)).resolves.toMatchObject({ status: 'unconfirmed' });
+        await expect(retry({ id: second.id, answers: { [second.questionItemId]: { answers: ['Remote'] } } }))
+            .resolves.toMatchObject({ status: 'unconfirmed' });
+        expect(again.native.queue).toHaveLength(0);
+        again.native.thread.turns.push({ id: 'new', status: 'inProgress', items: [
+            { type: 'userMessage', id: 'native', clientId: queued.clientUserMessageId, content: queued.input }
+        ] });
+        await again.root.pollDesktop();
+        expect(again.state().completedRequests?.[q.id]).toMatchObject({ status: 'resolved', answers: answer.answers });
+        expect(again.state().completedRequests?.[second.id]).toMatchObject({ status: 'resolved',
+            answers: { [second.questionItemId]: { answers: ['user_note: Local\nlaptop'] } } });
+        expect((await again.ledger()).answers).toBeUndefined();
+    });
+
+    const externalFirst = { type: 'userMessage', id: 'from-desktop', content: [{ type: 'text',
+        text: '<send_user_message_question_reply>' + JSON.stringify([{ ...expectedReplies[0], answer: 'Terminal' }])
+            + '</send_user_message_question_reply>' }] };
+    const secondOnly = { id: second.id, answers: { [second.questionItemId]: { answers: ['Remote'] } } };
+
+    it.each(['same', 'next', 'retired'])('withdraws the exact batch after a partial desktop receipt in the %s turn', async turn => {
+        const f = await desktop('view', undefined, [item, followUp]);
+        const submit = f.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!;
+        const prior = { id: 'prior', clientUserMessageId: 'prior', input: [{ type: 'text', text: 'unrelated' }] };
+        f.native.queue.push(prior);
+        await submit(batch);
+        const nativeId = f.native.queue[1].id;
+        if (turn === 'same') f.native.thread.turns[0].items.push(externalFirst);
+        else if (turn === 'next') f.native.thread.turns.push({ id: 'next', status: 'inProgress', items: [externalFirst] });
+        else {
+            f.native.thread.turns.push(nextUserTurn());
+            await f.root.refresh();
+            expect(f.native.queue).toHaveLength(2);
+            expect((await f.ledger()).answers[q.id + ':answer'].retired).toBe(true);
+            f.native.thread.turns[1].items.push(externalFirst);
+        }
+        await f.root.refresh();
+        expect(f.native.queue).toEqual([prior]);
+        expect(f.request).toHaveBeenCalledWith('thread/queue/delete', { threadId: 'thread', queuedSubmissionId: nativeId });
+        expect((await f.ledger()).answers).toBeUndefined();
+        expect(f.state().completedRequests?.[q.id]).toMatchObject({ status: 'resolved',
+            answers: { [q.questionItemId]: { answers: ['Terminal'] } } });
+        if (turn !== 'same') {
+            expect(f.state().completedRequests?.[second.id]).toMatchObject({ status: 'canceled', reason: 'expired' });
+            await expect(submit(secondOnly)).rejects.toMatchObject({ code: 'permission_request_inactive' });
+        } else {
+            expect(f.state().requests?.[second.id].desktopAnswer).toBe('ready');
+            await expect(submit(secondOnly)).resolves.toMatchObject({ status: 'queued' });
+            const text = (f.native.queue[1].input as { text: string }[])[0].text;
+            expect(asyncQuestionReplies(text)).toEqual([{ ...expectedReplies[1], answer: 'Remote' }]);
+        }
+    });
+
+    it.each(['withdrawn', 'edited', 'lost-ack'])('handles a partial response during queue admission (%s)', async race => {
+        const f = await desktop('view', undefined, [item, followUp]);
+        const real = CodexAppServerClient.prototype.request.bind(f.root.client);
+        f.request.mockImplementation(async (method, params) => {
+            const response = await real(method, params);
+            if (method === 'thread/queue/add') {
+                f.native.thread.turns[0].items.push(externalFirst);
+                if (race === 'lost-ack') throw Object.assign(new Error('lost ACK'), { indeterminate: true });
+            }
+            if (method === 'thread/read' && race === 'edited' && f.native.queue.length) {
+                f.native.queue[0].input = [{ type: 'text', text: 'edited after listing' }];
+            }
+            return response;
+        });
+        const submit = f.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!;
+        if (race === 'withdrawn') {
+            await expect(submit(batch)).rejects.toMatchObject({ code: 'operation_rejected' });
+            expect(f.native.queue).toHaveLength(0);
+            expect((await f.ledger()).answers).toBeUndefined();
+            expect(f.state().requests?.[second.id].desktopAnswer).toBe('ready');
+        } else {
+            await expect(submit(batch)).resolves.toMatchObject({ status: 'unconfirmed' });
+            await f.root.refresh();
+            expect(f.native.queue).toHaveLength(1);
+            expect(f.request.mock.calls.some(([m]) => m === 'thread/queue/delete')).toBe(false);
+            expect(f.state().requests?.[second.id].desktopAnswer).toBe('unconfirmed');
+        }
+        expect(f.state().completedRequests?.[q.id].status).toBe('resolved');
+        expect(f.wake.wake).not.toHaveBeenCalled();
+    });
+
+    it.each(['missing', 'edited', 'replaced', 'rejected', 'uncertain'])(
+        'keeps unanswered siblings locked when the queued copy is %s', async failure => {
+            const f = await desktop('view', undefined, [item, followUp]);
+            const submit = f.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!;
+            await submit(batch);
+            if (failure === 'missing') f.native.queue.length = 0;
+            if (failure === 'edited') f.native.queue[0].input = [{ type: 'text', text: 'edited' }];
+            if (failure === 'replaced') f.native.queue[0].id = 'someone-else';
+            const real = CodexAppServerClient.prototype.request.bind(f.root.client);
+            f.request.mockImplementation(async (method, params) => {
+                if (method === 'thread/queue/delete') {
+                    if (failure === 'uncertain') throw Object.assign(new Error('lost ACK'), { indeterminate: true });
+                    return { deleted: false } as never;
+                }
+                return real(method, params);
+            });
+            f.native.thread.turns[0].items.push(externalFirst);
+            await f.root.refresh();
+            expect((await f.ledger()).answers).toBeDefined();
+            expect(f.state().requests?.[second.id].desktopAnswer).toBe('unconfirmed');
+            await expect(submit(secondOnly)).resolves.toMatchObject({ status: 'unconfirmed' });
+            expect(f.request.mock.calls.filter(([m]) => m === 'thread/queue/add')).toHaveLength(1);
+            expect(f.request.mock.calls.filter(([m]) => m === 'thread/queue/delete'))
+                .toHaveLength(['rejected', 'uncertain'].includes(failure) ? 1 : 0);
+        }
+    );
+
+    it('uses one direct input for a same-turn batch on a connected owner', async () => {
+        const f = await desktop('desktop', undefined, [item, followUp]);
+        const real = CodexAppServerClient.prototype.request.bind(f.root.client);
+        f.request.mockImplementation(async (m, p) => m === 'turn/start' ? {} as never : real(m, p));
+        const submit = f.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!;
+        await expect(submit(batch)).resolves.toMatchObject({ status: 'sending' });
+        await submit(batch);
+        const starts = f.request.mock.calls.filter(([m]) => m === 'turn/start');
+        expect(starts).toHaveLength(1);
+        const params = starts[0][1] as { input: { text: string }[] };
+        expect(asyncQuestionReplies(params.input[0].text)).toEqual(expectedReplies);
+        expect(f.native.queue).toHaveLength(0);
+    });
+
+    it.each(['wrong-turn', 'invalid-answer', 'changed-item', 'dismissed', 'concurrent-reply', 'during-save'])(
+        'does not submit any partial batch on %s', async failure => {
+            const f = await desktop('view', undefined, [item, followUp]);
+            const submit = f.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!;
+            const body = structuredClone(batch);
+            const items = f.native.thread.turns[0].items;
+            if (failure === 'wrong-turn') body.turnId = 'another';
+            if (failure === 'invalid-answer') body.answers[second.questionItemId].answers = ['Not a choice'];
+            if (failure === 'changed-item') items[1] = { ...followUp, questions: [{ title: 'Changed' }] };
+            if (failure === 'dismissed') await f.rpc.get(RPC_METHODS.Permission)!({ id: second.id, approved: false });
+            if (failure === 'concurrent-reply') items.push({ type: 'userMessage', id: 'from-desktop', content: [
+                { type: 'text', text: '<send_user_message_question_reply>' + JSON.stringify([expectedReplies[1]])
+                    + '</send_user_message_question_reply>' }
+            ] });
+            if (failure === 'during-save') {
+                const real = CodexAppServerClient.prototype.request.bind(f.root.client);
+                let reads = 0;
+                f.request.mockImplementation(async (method, params) => {
+                    if (method === 'thread/read' && ++reads === 3) items.pop();
+                    return real(method, params);
+                });
+            }
+            await expect(submit(body)).rejects.toMatchObject({
+                code: failure === 'invalid-answer' ? 'operation_rejected' : 'permission_request_inactive'
+            });
+            expect(f.native.queue).toHaveLength(0);
+            expect(f.wake.wake).not.toHaveBeenCalled();
+            expect(f.state().requests?.[q.id].desktopAnswer).toBe('ready');
+        }
+    );
 
     it.each(['card', 'approve', 'dismiss', 'check'])('rejects a stale %s before any native side effect', async path => {
         const f = await desktop();
@@ -1920,4 +2110,97 @@ it('splits queued user messages across a settings-changing slash command', async
     expect(texts[0]).not.toContain('done');
     expect(texts[0]).toContain('hello');
     expect(texts[1]).toContain('done');
+});
+
+describe('verified root context usage', () => {
+    const line = (entry: unknown) => JSON.stringify(entry) + '\n';
+    const meta = line({ type: 'session_meta', payload: { id: 'thread' } });
+    const tokenCount = (count: number, timestamp = '2025-02-04T00:00:00Z') => line({
+        type: 'event_msg', timestamp, payload: { type: 'token_count', info: {
+            model_context_window: 258_400, total_token_usage: { total_tokens: 12_345_678 },
+            last_token_usage: { input_tokens: count - 100, output_tokens: 100, cached_input_tokens: 5000, total_tokens: count }
+        } }
+    });
+
+    it('restores and refreshes the newest complete native count without projecting any billing messages', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'hapi-root-usage-'));
+        const path = join(directory, 'rollout.jsonl');
+        await writeFile(path, meta + line({ type: 'turn_context', payload: { model: 'gpt-test' } }) + tokenCount(85_000)
+            + line({ type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: 123456789 } } } })
+            + line({ type: 'event_msg', payload: { type: 'token_count', thread_id: 'child', info: { context_tokens: 7 } } }));
+        const validateHistory = vi.fn(async (_id: string, thread: unknown) => { Object.assign(thread as object, { path }); });
+        const f = await fixture({ directory, attached: true, desktop: 'view', validateHistory });
+        expect(validateHistory).toHaveBeenCalled();
+        expect(f.state().codexContextUsage).toEqual({ contextSize: 85_000, contextWindow: 258_400, cacheRead: 5000,
+            updatedAt: Date.parse('2025-02-04T00:00:00Z'), model: 'gpt-test', source: 'rollout' });
+        const updates = f.updateState.mock.calls.length;
+        await appendFile(path, tokenCount(92_000, '2025-02-04T00:01:00Z').trimEnd());
+        await f.root.refresh();
+        expect(f.state().codexContextUsage?.contextSize).toBe(85_000);
+        expect(f.updateState.mock.calls.length).toBe(updates);
+        await appendFile(path, '\n');
+        await f.root.refresh();
+        expect(f.state().codexContextUsage?.contextSize).toBe(92_000);
+        expect(f.send).not.toHaveBeenCalled();
+
+        f.native.notify('thread/tokenUsage/updated', { threadId: 'thread', tokenUsage: {
+            last: { inputTokens: 99_000, outputTokens: 1000, cachedInputTokens: 83_000 }, modelContextWindow: 250_000
+        } });
+        await f.drain();
+        await f.root.refresh();
+        expect(f.state().codexContextUsage).toMatchObject({ contextSize: 100_000, contextWindow: 250_000, cacheRead: 83_000, source: 'live' });
+        expect(f.send.mock.calls.filter(([body]) => body.type === 'token_count')).toHaveLength(1);
+    });
+
+    it('rejects unscoped, child, contradictory, total-only and invalid updates and respects explicit zero', async () => {
+        const f = await fixture();
+        f.native.notify('thread/started', { thread: { id: 'child', parentThreadId: 'thread' } });
+        for (const params of [
+            { tokenUsage: { contextTokens: 2 } },
+            { threadId: 'child', tokenUsage: { last: { totalTokens: 1 } } },
+            { threadId: 'thread', tokenUsage: { scope: { role: 'child' }, contextTokens: 1 } },
+            { threadId: 'thread', tokenUsage: { threadId: 'other', contextTokens: 1 } },
+            { threadId: 'thread', tokenUsage: { total: { inputTokens: 9000, outputTokens: 50 } } },
+            { threadId: 'thread', tokenUsage: { last: { inputTokens: -1 } } }
+        ]) f.native.notify('thread/tokenUsage/updated', params);
+        await f.drain();
+        expect(f.state().codexContextUsage).toBeNull();
+        f.native.notify('thread/tokenUsage/updated', { threadId: 'thread', tokenUsage: {
+            contextTokens: 0, modelContextWindow: 0, last: { totalTokens: 55 }, model: '/private/path' } });
+        await f.drain();
+        expect(f.state().codexContextUsage).toEqual({ contextSize: 0, source: 'live', updatedAt: expect.any(Number) });
+    });
+
+    it('preserves the last verified report while reopening the same thread, never across a fork', async () => {
+        const previous = { contextSize: 1024, updatedAt: 123, source: 'live' as const };
+        const initialState = { codexContextUsage: previous };
+        const same = await fixture({ initialState, metadata: { codexSessionId: 'thread' } });
+        expect(same.state().codexContextUsage).toEqual(previous);
+        const different = await fixture({ initialState, metadata: { codexSessionId: 'old' } });
+        expect(different.state().codexContextUsage).toBeNull();
+    });
+
+    it('discards a pre-compaction count, then reports the native retained estimate including after re-entry', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'hapi-compact-usage-'));
+        const path = join(directory, 'rollout.jsonl');
+        await writeFile(path, meta + tokenCount(204_000));
+        const f = await fixture({ directory, resumeSettings: { thread: { id: 'thread', path, turns: [] } } });
+        Object.assign(f.native.thread, { path });
+        expect(f.state().codexContextUsage?.contextSize).toBe(204_000);
+        await appendFile(path, line({ type: 'compacted', payload: {} }));
+        await f.root.refresh();
+        expect(f.state().codexContextUsage).toBeNull();
+        await appendFile(path, line({ type: 'event_msg', payload: { type: 'token_count', info: {
+            model_context_window: 258400, last_usage_includes_reasoning: true,
+            last_token_usage: { input_tokens: 0, output_tokens: 0, total_tokens: 13021 }
+        } } }));
+        f.native.notify('thread/compacted', { threadId: 'thread', turnId: 'turn' });
+        await f.drain();
+        const expected = { contextSize: 13021, contextWindow: 258400, source: 'compaction' };
+        expect(f.state().codexContextUsage).toMatchObject(expected);
+        const reopened = await fixture({ attached: true, desktop: 'view',
+            validateHistory: async (_id, thread) => { Object.assign(thread as object, { path }); } });
+        expect(reopened.state().codexContextUsage).toMatchObject(expected);
+        expect(reopened.send).not.toHaveBeenCalled();
+    });
 });

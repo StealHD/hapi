@@ -1,4 +1,5 @@
-import { useLayoutEffect, type ReactNode, type RefObject } from 'react'
+import { ChatGlassSurface } from '@/components/ui/ChatGlassSurface'
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { ControlButton } from '@/components/ui/glass-controls'
 import { CheckIcon } from '@/components/icons'
 import './composer-picker.css'
@@ -29,6 +30,7 @@ export function ComposerPicker(props: {
     children: ReactNode
 }) {
     const { panel, anchor, section } = props
+    const scrollRef = useRef<HTMLDivElement>(null)
     // Keyboard activation starts at the selected option. Pointer activation
     // leaves focus alone, especially when the software keyboard is visible.
     useLayoutEffect(() => {
@@ -44,16 +46,17 @@ export function ComposerPicker(props: {
     // sidebar or above an onscreen keyboard. Keep the triggers reachable.
     useLayoutEffect(() => {
         const node = panel.current
+        const content = scrollRef.current
         const container = node?.offsetParent
-        if (!node || !(container instanceof HTMLElement)) return
+        if (!node || !content || !(container instanceof HTMLElement)) return
         const viewport = window.visualViewport
         const update = () => {
             const bounds = container.getBoundingClientRect()
-            const trigger = anchor.current ?? container.querySelector('.chat-tools-trigger')
+            const trigger = anchor.current
             const button = trigger?.getBoundingClientRect()
             const viewportTop = (viewport?.offsetTop ?? 0) + 12
             const viewportBottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - 12
-            const desiredHeight = Math.min(352, node.scrollHeight)
+            const desiredHeight = Math.min(352, content.scrollHeight)
             const top = bounds.top - viewportTop >= desiredHeight + 8
                 ? bounds.top
                 : button?.top ?? container.querySelector('[data-composer-toolbar]')?.getBoundingClientRect().top ?? bounds.top
@@ -72,8 +75,8 @@ export function ComposerPicker(props: {
         }
         update()
         const selected = node.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
-        if (section && selected && selected.offsetTop + selected.offsetHeight > node.clientHeight) {
-            node.scrollTop = selected.offsetTop - (node.clientHeight - selected.offsetHeight) / 2
+        if (section && selected && selected.offsetTop + selected.offsetHeight > content.clientHeight) {
+            content.scrollTop = selected.offsetTop - (content.clientHeight - selected.offsetHeight) / 2
         }
         const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
         observer?.observe(container)
@@ -89,7 +92,7 @@ export function ComposerPicker(props: {
         }
     }, [panel, anchor, section])
     return (
-        <div className="composer-picker glass-panel glass-surface" data-composer-picker={section ?? 'settings'} ref={panel}
+        <ChatGlassSurface className="composer-picker glass-panel glass-surface" data-composer-picker={section ?? 'settings'} ref={panel}
             role="group" aria-label={props.label}
             onKeyDown={event => {
                 if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
@@ -101,7 +104,7 @@ export function ComposerPicker(props: {
                     : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length
                 buttons[next].focus()
             }}>
-            {props.children}
-        </div>
+            <div ref={scrollRef} className="composer-picker-scroll">{props.children}</div>
+        </ChatGlassSurface>
     )
 }

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { codexQuestionRequestId, isDesktopQuestionAnswer } from '@hapi/protocol';
 import { SessionControlError } from '@hapi/protocol/rpcMethods';
 import { DesktopAnswerRequestSchema, type DesktopAnswerResult } from '@hapi/protocol/schemas';
 import { isIndeterminateError, type CodexAppServerClient } from '../codexAppServerClient';
@@ -8,9 +9,14 @@ import { SubmissionSchema, type AnswerLedger, type SharedCodexQueue } from './qu
 
 export type DesktopWake = { check(): Promise<boolean>; wake(): Promise<void> };
 type Status = DesktopAnswerResult['status'];
+// A confirmed withdrawal is neither a native receipt nor uncertain delivery.
+type Reconciliation = Status | 'withdrawn';
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 const inactive = () => new SessionControlError('permission_request_inactive', 'The question is no longer pending.');
 const unavailable = () => new SessionControlError('desktop_control_unavailable', 'Could not verify the desktop conversation.');
+function members(clientId: string, entry: AnswerLedger[string]): string[] {
+    return entry.requestIds ?? [clientId.slice(0, -':answer'.length)];
+}
 const wakeDelays = [2_000, 5_000, 8_000];
 
 type Options = {
@@ -43,57 +49,73 @@ export class DesktopAnswers {
     }
 
     async submit(raw: unknown): Promise<DesktopAnswerResult> {
-        const { id, answers } = DesktopAnswerRequestSchema.parse(raw);
+        const { id, answers, turnId } = DesktopAnswerRequestSchema.parse(raw);
         const { queue, questions, read, direct, client, assertActive, ownsThread } = this.options;
+        const threadId = queue.threadId;
+        const itemIds = Object.keys(answers);
+        const ids = itemIds.map(itemId => codexQuestionRequestId(threadId, itemId));
+        const invalid = () => new SessionControlError('operation_rejected', 'Invalid answer for this question.');
+        if (id !== ids[0]) throw invalid();
+        const resolved = () => ids.every(key => questions.isResolved(key));
+        const current = (thread: unknown) => ids.every(key => questions.current(key, thread));
+        const clientId = id + ':answer';
         return queue.withAnswers(async (ledger, save) => {
             assertActive();
-            const pending = this.pending().find(p => p.question.id === id);
-            if (!pending?.desktopAnswer) throw inactive();
-            const { question } = pending;
-            const values = answers[question.questionItemId]?.answers;
-            if (!values?.length || values.some(v => !question.options.includes(v)
-                && v !== 'None of the above' && !v.startsWith('user_note: '))) {
-                throw new SessionControlError('operation_rejected', 'Invalid answer for this question.');
+            const pending = this.pending();
+            const group = ids.map(key => {
+                const entry = pending.find(p => p.question.id === key);
+                if (!entry?.desktopAnswer || (turnId && turnId !== entry.turnId)) throw inactive();
+                return entry;
+            });
+            const replies = group.map(({ question }) => {
+                const values = answers[question.questionItemId]?.answers;
+                if (!values || !isDesktopQuestionAnswer(values, question.options)) throw invalid();
+                return { question, values };
+            });
+            const text = questionAnswerText(replies);
+            // A legacy client may retry one member of a batch. Never admit a
+            // second copy through a different first id, even after a restart.
+            const existing = Object.entries(ledger).find(([key, entry]) =>
+                members(key, entry).some(member => ids.includes(member)));
+            if (existing && (existing[1].hash !== digest(text) || existing[0] !== clientId)) {
+                if (ids.length > 1) throw inactive();
+                return { ok: true, status: 'unconfirmed' };
             }
-            if (pending.desktopAnswer !== 'ready') return { ok: true, status: pending.desktopAnswer };
-            if (pending.submitted || ledger[id + ':answer']) return { ok: true, status: 'unconfirmed' };
-            let text: string;
-            try { text = questionAnswerText(question, values); }
-            catch { throw new SessionControlError('operation_rejected', 'An answer is required.'); }
-            const clientId = id + ':answer';
-            const threadId = queue.threadId;
+            const phase = group[0].desktopAnswer!;
+            if (group.some(p => p.desktopAnswer !== phase)) throw inactive();
+            if (phase !== 'ready') return { ok: true, status: phase };
+            if (existing || group.some(p => p.submitted)) return { ok: true, status: 'unconfirmed' };
             if (!await this.available()) {
-                questions.setDesktopAnswer(id, undefined);
+                questions.setDesktopAnswers(ids, undefined);
                 throw unavailable();
             }
             const list = await queue.list();
             const thread = await read();
-            if (questions.isResolved(id)) return { ok: true, status: 'resolved' };
-            if (!this.isReady(id) || !questions.current(id, thread)) throw inactive();
+            if (resolved()) return { ok: true, status: 'resolved' };
+            if (!ids.every(key => this.isReady(key)) || !current(thread)) throw inactive();
 
-            const previous = list.some(item => item.clientUserMessageId === clientId || item.input.some(part =>
-                typeof part.text === 'string' && asyncQuestionReplies(part.text).some(r => r.questionItemId === question.questionItemId)));
+            const previous = list.some(item => ids.some(key => item.clientUserMessageId === key + ':answer') || item.input.some(part =>
+                typeof part.text === 'string' && asyncQuestionReplies(part.text).some(r => itemIds.includes(r.questionItemId))));
             if (previous) {
-                questions.setDesktopAnswer(id, 'unconfirmed');
+                questions.setDesktopAnswers(ids, 'unconfirmed');
                 return { ok: true, status: 'unconfirmed' };
             }
             const queued = !ownsThread() || list.length !== 0;
-            const entry: AnswerLedger[string] = { queued, hash: digest(text), started: Date.now(), wakes: 0, nextWake: 0 };
+            const entry: AnswerLedger[string] = {
+                queued, hash: digest(text), started: Date.now(), wakes: 0, nextWake: 0,
+                ...(ids.length > 1 ? { requestIds: ids } : {})
+            };
             ledger[clientId] = entry;
-            questions.setDesktopAnswer(id, 'sending');
+            questions.setDesktopAnswers(ids, 'sending');
             try {
                 await save();
                 assertActive();
-                if (questions.isResolved(id)) {
-                    delete ledger[clientId]; await save();
-                    return { ok: true, status: 'resolved' };
-                }
                 // fsync can span a concurrent native turn. Never reuse the earlier admission check.
                 const latest = await read();
-                if (!questions.current(id, latest)) {
+                if (!current(latest)) {
+                    if (!resolved()) throw inactive();
                     delete ledger[clientId]; await save();
-                    if (questions.isResolved(id)) return { ok: true, status: 'resolved' };
-                    throw inactive();
+                    return { ok: true, status: 'resolved' };
                 }
                 assertActive();
                 if (!queued) {
@@ -110,22 +132,25 @@ export class DesktopAnswers {
             } catch (error) {
                 if (!isIndeterminateError(error)) {
                     delete ledger[clientId]; await save();
-                    questions.setDesktopAnswer(id, 'ready');
+                    questions.setDesktopAnswers(ids, 'ready');
                     throw error;
                 }
-                questions.setDesktopAnswer(id, 'unconfirmed');
+                questions.setDesktopAnswers(ids, 'unconfirmed');
                 return { ok: true, status: 'unconfirmed' };
             }
             // Once accepted, failures in observation or wake must never re-enable submission.
-            let status: Status = 'sending';
+            let status: Reconciliation = 'sending';
             if (queued) {
                 try {
                     await save();
-                    status = await this.reconcile(id, entry, ledger, save);
+                    status = await this.reconcile(clientId, entry, ledger, save);
                 } catch { status = 'unconfirmed'; }
             }
-            if (questions.isResolved(id)) return { ok: true, status: 'resolved' };
-            if (status !== 'resolved') questions.setDesktopAnswer(id, status);
+            if (resolved()) return { ok: true, status: 'resolved' };
+            if (status === 'withdrawn') {
+                throw new SessionControlError('operation_rejected', 'Another client answered part of this batch. Review the remaining questions.');
+            }
+            if (status !== 'resolved') questions.setDesktopAnswers(ids, status);
             return { ok: true, status };
         });
     }
@@ -136,54 +161,77 @@ export class DesktopAnswers {
         if (!queue.hasAnswerLedger && !this.pending().length) return;
         await queue.withAnswers(async (ledger, save) => {
             for (const [clientId, entry] of Object.entries(ledger)) {
-                const id = clientId.slice(0, -':answer'.length);
-                const status = await this.reconcile(id, entry, ledger, save).catch(() => 'unconfirmed' as const);
-                if (status !== 'resolved') questions.setDesktopAnswer(id, status);
+                const ids = members(clientId, entry);
+                const status = await this.reconcile(clientId, entry, ledger, save).catch(() => 'unconfirmed' as const);
+                if (status !== 'resolved' && status !== 'withdrawn') questions.setDesktopAnswers(ids, status);
             }
             const pending = this.pending().filter(p => !p.submitted && !p.desktopAnswer);
             if (!pending.length) return;
             const ready = await this.available();
-            for (const { question } of pending) questions.setDesktopAnswer(question.id, ready ? 'ready' : undefined);
+            questions.setDesktopAnswers(pending.map(p => p.question.id), ready ? 'ready' : undefined);
         });
     }
 
-    private async reconcile(id: string, entry: AnswerLedger[string], ledger: AnswerLedger, save: () => Promise<void>): Promise<Status> {
+    private async reconcile(clientId: string, entry: AnswerLedger[string], ledger: AnswerLedger, save: () => Promise<void>): Promise<Reconciliation> {
         const { queue, questions, client, ownsThread, wake, assertActive, read } = this.options;
-        const clientId = id + ':answer';
+        const ids = members(clientId, entry);
+        const hasReceipt = () => ids.some(id => questions.isResolved(id));
+        const allCurrent = () => ids.every(id => questions.current(id));
         // Recheck the binding and the history before late retries, including on
         // restart. A concurrent desktop reply always wins over a queued copy.
         // A different queued message can legitimately open the next turn
         // first. Retire the controls, keep our delivery record until a receipt.
-        if (questions.isExpired(id)) {
+        // A partial reply can itself open the next turn and expire its siblings.
+        // In that case the queued copy still conflicts with a real receipt.
+        if (!hasReceipt() && ids.some(id => questions.isExpired(id))) {
             if (!entry.retired) { entry.retired = true; await save(); }
             return 'unconfirmed';
         }
         const items = entry.queued ? await queue.list() : [];
-        const matches = items.filter(item => item.clientUserMessageId === clientId);
-        const item = matches.length === 1 ? matches[0] : undefined;
-        const exact = item && (!entry.nativeId || entry.nativeId === item.id) && item.input.length === 1
-            && item.input[0].type === 'text' && typeof item.input[0].text === 'string' && digest(item.input[0].text) === entry.hash;
-        if (exact && (questions.isResolved(id) || (Date.now() >= entry.nextWake && entry.wakes < wakeDelays.length))) await read();
-        if (questions.isResolved(id)) {
-            // If another client answered first, withdraw only our unchanged pending copy.
-            if (exact && item && entry.nativeId === item.id) {
+        const findCopy = (list: typeof items) => {
+            const matches = list.filter(item => item.clientUserMessageId === clientId);
+            const item = matches.length === 1 ? matches[0] : undefined;
+            if (!item || (entry.nativeId && entry.nativeId !== item.id) || item.input.length !== 1
+                || item.input[0].type !== 'text' || typeof item.input[0].text !== 'string'
+                || digest(item.input[0].text) !== entry.hash) return;
+            return item;
+        };
+        const item = findCopy(items);
+        const verified = item && (hasReceipt() || (Date.now() >= entry.nextWake && entry.wakes < wakeDelays.length))
+            ? await read() : undefined;
+        if (hasReceipt()) {
+            if (verified && item && entry.nativeId === item.id) {
+                // Native edits are independent of our lock. Recheck the exact
+                // id and bytes after the potentially slow history read.
+                if (!findCopy(await queue.list())) return 'unconfirmed';
                 assertActive();
-                await client.request('thread/queue/delete', { threadId: queue.threadId, queuedSubmissionId: item.id });
+                const result = record(await client.request('thread/queue/delete', {
+                    threadId: queue.threadId, queuedSubmissionId: item.id
+                }));
+                if (result.deleted !== true) return 'unconfirmed';
+            } else if (!ids.every(id => questions.isResolved(id))) {
+                // A missing, changed or unacknowledged copy may still be consumed.
+                return 'unconfirmed';
             }
             delete ledger[clientId]; await save();
-            return 'resolved';
+            if (ids.every(id => questions.isResolved(id))) return 'resolved';
+            // A positive delete ACK releases only still-live siblings. Do not
+            // replay them automatically or resurrect questions from past turns.
+            const remaining = ids.filter(id => questions.current(id, verified));
+            questions.setDesktopAnswers(remaining, 'ready');
+            return 'withdrawn';
         }
         const now = Date.now();
         if (!entry.queued) return now - entry.started < 8_000 ? 'sending' : 'unconfirmed';
-        if (!exact || !item || !questions.current(id)) return 'unconfirmed';
+        if (!item || !allCurrent()) return 'unconfirmed';
         if (now < entry.nextWake) return 'queued';
         if (entry.wakes >= wakeDelays.length || now - entry.started > 60_000) return items[0] === item ? 'unconfirmed' : 'queued';
         entry.nativeId = item.id;
         entry.nextWake = now + wakeDelays[entry.wakes++];
         await save();
         assertActive();
-        if (questions.isResolved(id)) return 'resolved';
-        if (!questions.current(id)) return 'unconfirmed';
+        if (ids.every(id => questions.isResolved(id))) return 'resolved';
+        if (!allCurrent()) return 'unconfirmed';
         // The owner drains the queue in order. Never issue another add or take over the writer.
         if (ownsThread()) await client.request('thread/resume', { threadId: queue.threadId, excludeTurns: true });
         else if (wake) await wake.wake();

@@ -1,53 +1,55 @@
-import type { ChatBlock, UserTextBlock } from '@/chat/types'
+import type { SessionOutlineItem, SessionOutlineResponse } from '@hapi/protocol/apiTypes'
 
-export type ConversationOutlineItem = {
-    id: string
-    targetMessageId: string
-    kind: 'user'
-    label: string
-    createdAt: number
-}
-
-const MAX_OUTLINE_LABEL_LENGTH = 96
-
-function collapseWhitespace(value: string): string {
-    return value.replace(/\s+/g, ' ').trim()
-}
-
-export function truncateOutlineLabel(value: string, maxLength = MAX_OUTLINE_LABEL_LENGTH): string {
-    const normalized = collapseWhitespace(value)
-    if (normalized.length <= maxLength) {
-        return normalized
-    }
-    return `${normalized.slice(0, Math.max(0, maxLength - 3)).trimEnd()}...`
-}
-
-function userBlockToOutlineItem(block: UserTextBlock): ConversationOutlineItem {
-    const label = truncateOutlineLabel(block.text) || 'Empty message'
-    return {
-        id: `outline:user-text:${block.id}`,
-        targetMessageId: `user-text:${block.id}`,
-        kind: 'user',
-        label,
-        createdAt: block.createdAt
-    }
-}
-
-function isLocatableOutlineBlock(block: ChatBlock): block is UserTextBlock {
-    return block.kind === 'user-text'
-        && !(block.invokedAt === null && block.status !== 'failed')
-}
-
-export function buildConversationOutline(blocks: readonly ChatBlock[]): ConversationOutlineItem[] {
-    const items: ConversationOutlineItem[] = []
-
-    for (const block of blocks) {
-        if (isLocatableOutlineBlock(block)) {
-            items.push(userBlockToOutlineItem(block))
+/** Pages arrive newest first, with chronological rows within each page.
+ * A reset replaces all earlier responses, even if the query cache retains them.
+ * Identity belongs to the stored message, never to its text or timestamp. */
+export function mergeOutlinePages(pages: readonly SessionOutlineResponse[]): SessionOutlineItem[] {
+    const items = new Map<string, SessionOutlineItem>()
+    let epoch: number | undefined
+    for (const page of pages) {
+        if (page.page.reset || epoch !== page.page.epoch) items.clear()
+        epoch = page.page.epoch
+        for (const item of page.items) {
+            if (!items.has(item.messageId)) items.set(item.messageId, item)
         }
     }
+    return [...items.values()].sort((a, b) => (
+        (a.invokedAt ?? a.createdAt) - (b.invokedAt ?? b.createdAt) || a.seq - b.seq
+    ))
+}
 
-    return items
+/** Wait for assistant-ui to commit the bounded context. A missing target
+ * never triggers a linear walk through the conversation's older pages. */
+export async function locateOutlineTargetMessage(
+    messageId: string,
+    viewport: HTMLElement,
+    loadContext: ((id: string) => Promise<boolean>) | undefined,
+    signal: AbortSignal
+): Promise<HTMLElement | null> {
+    const find = () => {
+        const element = document.getElementById(getConversationMessageAnchorId(`user-text:${messageId}`))
+        return element && viewport.contains(element) ? element : null
+    }
+    const rendered = find()
+    if (signal.aborted || rendered || !loadContext) return signal.aborted ? null : rendered
+    if (!await loadContext(messageId) || signal.aborted) return null
+    const target = find()
+    if (target) return target
+
+    return new Promise(resolve => {
+        const finish = () => {
+            observer.disconnect()
+            window.clearTimeout(timer)
+            signal.removeEventListener('abort', finish)
+            resolve(signal.aborted ? null : find())
+        }
+        const observer = new MutationObserver(() => {
+            if (find()) finish()
+        })
+        const timer = window.setTimeout(finish, 4_000)
+        signal.addEventListener('abort', finish, { once: true })
+        observer.observe(viewport, { childList: true, subtree: true, attributes: true, attributeFilter: ['id'] })
+    })
 }
 
 export function getConversationMessageAnchorId(messageId: string): string {

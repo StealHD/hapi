@@ -1,4 +1,7 @@
+import { ChatPopoverContent, ComposerGlass, useChatGlass } from '@/components/ui/ChatGlassSurface'
 import { ControlButton } from '@/components/ui/glass-controls'
+import { StatusChevron, useComposerPanels, useDesktopQuestionToggle } from './ComposerPanels'
+import { formatCodexReasoningEffortLabel } from './codexReasoningEffortOptions'
 import '../chat-chrome.css'
 import {
     getCodexCollaborationModeLabel,
@@ -9,7 +12,7 @@ import {
 } from '@hapi/protocol'
 import type { PermissionModeTone } from '@hapi/protocol'
 import * as Popover from '@radix-ui/react-popover'
-import { useMemo, useState } from 'react'
+import { Children, useMemo, useState } from 'react'
 import type { AgentState, CodexCollaborationMode, PermissionMode } from '@/types/api'
 import type { ConversationStatus } from '@/realtime/types'
 import {
@@ -24,6 +27,7 @@ import { useTranslation, type I18nContextValue } from '@/lib/use-translation'
 import { useDesktopAnswerLabel } from '@/components/ToolCard/PermissionControl'
 import { useSessionHeaderMetadata } from '@/hooks/useSessionHeaderMetadata'
 import {
+    isDesktopQuestionGroup,
     getPendingRequestDetail,
     getPendingRequestEntries,
     getPendingRequestStatusText,
@@ -183,7 +187,19 @@ function InputTranslationChip(props: StatusBarInputTranslation) {
     )
 }
 
+function StatusGroup(props: { floating?: boolean; className: string; children: React.ReactNode }) {
+    const showGlass = props.floating && Children.toArray(props.children).length > 0
+    return (
+        <div data-composer-pill={showGlass ? '' : undefined} className={props.className}>
+            {showGlass && <ComposerGlass />}
+            {props.children}
+        </div>
+    )
+}
+
 export function StatusBar(props: {
+    floating?: boolean
+    effortControl?: React.ReactNode
     hideConnectionStatus?: boolean
     inputTranslation?: StatusBarInputTranslation
     active: boolean
@@ -211,14 +227,25 @@ export function StatusBar(props: {
         [props.agentState?.requests]
     )
     const answerLabel = useDesktopAnswerLabel()
+    const questionToggle = useDesktopQuestionToggle()
+    const panels = useComposerPanels()
+    const glass = useChatGlass()
     const connectionStatus = useMemo(
         () => getConnectionStatus(props.active, props.thinking, pendingRequests, props.voiceStatus, props.backgroundTaskCount ?? 0, t, locale),
         [props.active, props.thinking, pendingRequests, props.voiceStatus, props.backgroundTaskCount, t, locale]
     )
 
-    const singleLabel = pendingRequests.length === 1
-        ? answerLabel(pendingRequests[0]!.id) ?? connectionStatus.text
-        : connectionStatus.text
+    const grouped = pendingRequests.length > 1 && isDesktopQuestionGroup(pendingRequests)
+    const phaseLabel = pendingRequests.length === 1 || grouped ? answerLabel(pendingRequests[0]!.id) : null
+    const fullLabel = phaseLabel ?? (grouped ? t('misc.inputRequired') : connectionStatus.text)
+    const singleLabel = grouped ? `${fullLabel} · ${pendingRequests.length}` : fullLabel
+    const shortLabel = glass && questionToggle && !phaseLabel ? t('composer.replyShort') : fullLabel
+    const statusLabel = (
+        <>
+            <span aria-hidden="true" className={`h-2 w-2 rounded-full ${connectionStatus.dotColor} ${connectionStatus.isPulsing ? 'animate-pulse' : ''}`} />
+            <span className={`whitespace-nowrap text-[0.8125rem] ${connectionStatus.color}`}>{connectionStatus.text}</span>
+        </>
+    )
     const permissionMode = props.permissionMode
     // Copilot always shows permission (including Default) so model=auto sessions
     // still surface the bottom-right mode chip. Other flavors keep Codex-style
@@ -258,29 +285,47 @@ export function StatusBar(props: {
     const compactReasoningLabel = displaysReasoning
         ? formatCompactReasoningLabel(reasoningEffort)
         : null
+    const hostEffort = compactReasoningLabel && compactReasoningLabel !== 'default'
+        ? formatCodexReasoningEffortLabel(compactReasoningLabel) : null
     const codexFastMode = shouldShowCodexFastBadge(props.agentFlavor, props.serviceTier)
 
     return (
-        <div className="chat-composer-status flex min-w-0 flex-wrap items-baseline has-[.composer-collaboration]:items-center justify-between gap-x-2 gap-y-1 px-2 pb-1">
-            <div className="flex min-w-0 max-w-full flex-wrap items-baseline gap-2">
+        <div onClickCapture={event => {
+            // Quotas and editable pickers stay in their existing popovers.
+            // Close an open drawer before showing one of those controls.
+            if (!glass || !panels || !(event.target instanceof Element)) return
+            const button = event.target.closest('button')
+            if (button && !button.hasAttribute('data-panel-trigger') && event.currentTarget.contains(button)) {
+                panels.close()
+            }
+        }} className="chat-composer-status flex min-w-0 flex-wrap items-baseline has-[.composer-collaboration]:items-center justify-between gap-x-2 gap-y-1 px-2 pb-1">
+            <StatusGroup floating={props.floating}
+                className="flex min-w-0 max-w-full flex-wrap items-baseline gap-2">
                 {props.hideConnectionStatus ? null : connectionStatus.hasPendingRequests && props.onPendingRequestClick ? (
-                    pendingRequests.length === 1 ? (
+                    pendingRequests.length === 1 || grouped ? (
                         <ControlButton
+                            {...questionToggle}
+                            data-testid="pending-request-toggle"
                             type="button"
                             data-glass-flat
                             className="chat-pending-action flex shrink-0 cursor-pointer items-center gap-1.5 text-left outline-none focus-visible:ring-1 focus-visible:ring-[var(--app-link)]"
                             aria-label={singleLabel}
                             title={singleLabel}
-                            onClick={() => props.onPendingRequestClick?.(pendingRequests[0]!.id)}
+                            onClick={questionToggle?.onClick ?? (() => props.onPendingRequestClick?.(pendingRequests[0]!.id))}
                         >
                             <span
                                 aria-hidden="true"
                                 className={`h-2 w-2 rounded-full ${connectionStatus.dotColor} ${connectionStatus.isPulsing ? 'animate-pulse' : ''}`}
                             />
-                            <span className={`whitespace-nowrap text-[0.8125rem] ${connectionStatus.color}`}>
-                                {singleLabel}
+                            <span className={`chat-status-label whitespace-nowrap text-[0.8125rem] ${connectionStatus.color}`}>
+                                {grouped ? (
+                                    <>
+                                        <span>{shortLabel}</span>
+                                        <span className="shrink-0 tabular-nums"> · {pendingRequests.length}</span>
+                                    </>
+                                ) : shortLabel}
                             </span>
-                            <span aria-hidden="true" className="ml-0.5 text-sm leading-none text-[var(--app-hint)]">›</span>
+                            {questionToggle ? <StatusChevron /> : <span aria-hidden="true" className="text-[var(--app-hint)]">›</span>}
                         </ControlButton>
                     ) : (
                         <Popover.Root open={pendingMenuOpen} onOpenChange={setPendingMenuOpen}>
@@ -303,7 +348,7 @@ export function StatusBar(props: {
                                 </ControlButton>
                             </Popover.Trigger>
                             <Popover.Portal>
-                                <Popover.Content
+                                <ChatPopoverContent
                                     side="top"
                                     align="start"
                                     alignOffset={-8}
@@ -311,7 +356,7 @@ export function StatusBar(props: {
                                     collisionPadding={12}
                                     className="glass-panel z-50 w-[calc(100vw-1.5rem)] rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] p-1 shadow-lg sm:w-fit sm:min-w-[14rem] sm:max-w-[28rem]"
                                 >
-                                    <div className="flex flex-col">
+                                    <div className="flex max-h-[var(--radix-popover-content-available-height)] flex-col overflow-y-auto overscroll-contain rounded-[inherit]">
                                         {pendingRequests.map((request) => {
                                             const detail = getPendingRequestDetail(request)
                                             const label = answerLabel(request.id) ?? (request.kind === 'input'
@@ -353,28 +398,30 @@ export function StatusBar(props: {
                                             )
                                         })}
                                     </div>
-                                </Popover.Content>
+                                </ChatPopoverContent>
                             </Popover.Portal>
                         </Popover.Root>
                     )
-                ) : (
-                    <div className="relative top-px sm:top-0.5 flex shrink-0 items-center gap-1.5">
-                        <span
-                            className={`h-2 w-2 rounded-full ${connectionStatus.dotColor} ${connectionStatus.isPulsing ? 'animate-pulse' : ''}`}
-                        />
-                        <span className={`whitespace-nowrap text-[0.8125rem] ${connectionStatus.color}`}>
-                            {connectionStatus.text}
-                        </span>
-                    </div>
-                )}
-                {props.machineId ? (
-                    <AgentQuotaStatus machineId={props.machineId} agentFlavor={props.agentFlavor} />
-                ) : null}
-            </div>
+                ) : props.active ? (
+                    <AgentQuotaStatus machineId={props.machineId} agentFlavor={props.agentFlavor}>
+                        {statusLabel}
+                    </AgentQuotaStatus>
+                ) : <span className="inline-flex items-center gap-1.5">{statusLabel}</span>}
+            </StatusGroup>
 
-            <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-baseline justify-end gap-2">
+            {glass && panels && <span ref={panels.registerQueueSlot} data-composer-pill="queue" className="chat-queue-slot" />}
+
+            <StatusGroup floating={props.floating} className="ml-auto flex min-w-0 max-w-full flex-wrap items-baseline justify-end gap-2">
                 {props.inputTranslation ? <InputTranslationChip {...props.inputTranslation} /> : null}
-                {reasoningLabel ? (
+                {props.effortControl === null ? null : glass && panels?.hostControlsModel ? (
+                    <ControlButton type="button" data-glass-flat data-panel-trigger="model" data-testid="host-model-trigger"
+                        className="chat-effort-trigger" aria-controls={panels.modelId} aria-expanded={panels.modelOpen}
+                        title={t('composer.hostModelDetails')} aria-label={hostEffort ?? t('composer.effortDefault')}
+                        onClick={panels.toggleModel}>
+                        <span data-reasoning-status>{hostEffort ?? t('composer.defaultEffortShort')}</span>
+                        <StatusChevron />
+                    </ControlButton>
+                ) : props.effortControl !== undefined ? props.effortControl : reasoningLabel ? (
                     <span data-reasoning-status className="whitespace-nowrap text-[0.8125rem] text-[var(--app-hint)]">
                         {locale !== 'en' && compactReasoningLabel === 'default' ? t('composer.effortDefault') : (
                             <>
@@ -404,7 +451,7 @@ export function StatusBar(props: {
                         {permissionModeLabel}
                     </span>
                 ) : null}
-            </div>
+            </StatusGroup>
         </div>
     )
 }

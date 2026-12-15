@@ -87,7 +87,7 @@ async function expectHistoryOnly(page: Page) {
     await expect(text.locator('..')).toHaveText(prompt)
     await expect(page.getByText(option, { exact: true })).toHaveCount(0)
     await expect(page.getByRole('region', { name: '待回复' })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: /等待回答|忽略|提交/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /等待回答|忽略|提交|确认发送/ })).toHaveCount(0)
     await expect(page.getByText(/已取消|等待你的回复|stale question/)).toHaveCount(0)
 }
 
@@ -98,24 +98,25 @@ test('an old notification scrolls to the original text and never recreates a pen
     expect(writes).toEqual([])
 })
 
-test('an inactive answer response withdraws both controls and refreshes the session', async ({ page }) => {
+test('an inactive answer response withdraws the pending panel and refreshes the session', async ({ page }) => {
     const { writes, refreshed } = await openHistory(page, 'stale')
     await page.getByRole('button', { name: '等待回答', exact: true }).click()
     await page.getByRole('region', { name: '待回复' }).getByRole('radio', { name: option }).click()
+    expect(writes).toEqual([])
+    await page.getByRole('button', { name: '确认发送' }).click()
     await expect.poll(refreshed).toBeGreaterThan(0)
     await expectHistoryOnly(page)
     expect(writes).toEqual(['/api/sessions/desktop/permissions/' + encodeURIComponent(id) + '/answer'])
 })
 
 for (const phase of ['queued', 'unconfirmed'] as const) {
-    test(phase + ' locks both controls until the original native answer arrives', async ({ page }) => {
+    test(phase + ' locks the only answer form until the original native answer arrives', async ({ page }) => {
         const { writes, resolved } = await openHistory(page, phase)
         const label = phase === 'queued' ? '答案已排队' : '答案待确认'
         await page.getByRole('button', { name: label, exact: true }).click()
         const choices = page.getByRole('radio', { name: option })
-        await expect(choices).toHaveCount(2)
-        await expect(choices.first()).toBeDisabled()
-        await expect(choices.last()).toBeDisabled()
+        await expect(choices).toHaveCount(1)
+        await expect(choices).toBeDisabled()
         await resolved()
         await expect(page.getByText(answer, { exact: true })).toBeVisible()
         await expect(choices).toHaveCount(0)

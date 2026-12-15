@@ -166,7 +166,6 @@ describe('native desktop answers', () => {
         }
         const { rerender } = render(tree('ready'))
         fireEvent.click(screen.getByRole('button', { name: /chat.asyncQuestions.title/ }))
-        fireEvent.click(screen.getByRole('region').querySelector('summary')!)
         return { ...props, answer, done, update: (...args: Parameters<typeof tree>) => rerender(tree(...args)),
             inline: within(screen.getByTestId('inline')), inbox: within(screen.getByRole('region')),
             blocking: within(screen.getByTestId('blocking')) }
@@ -178,7 +177,7 @@ describe('native desktop answers', () => {
         answer.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ ok: true, status: 'queued' }) }))
         expect(blocking.getByRole('textbox')).toBeDisabled()
         fireEvent.change(inline.getByRole('textbox'), { target: { value: 'keep' } })
-        fireEvent.click(inline.getByRole('button', { name: 'tool.submit' }))
+        fireEvent.click(inline.getByRole('button', { name: 'chat.asyncQuestions.confirm' }))
         expect(inbox.getByRole('button', { name: 'button.dismiss' })).toBeDisabled()
         expect(inbox.getByRole('textbox')).toBeDisabled()
         expect(inline.getByText('tool.permissionControl.sending')).toBeVisible()
@@ -205,10 +204,10 @@ describe('native desktop answers', () => {
         answer.mockRejectedValueOnce(new ApiError('rejected', 409, 'operation_rejected', '{"error":"try again"}'))
             .mockRejectedValueOnce(new TypeError('connection lost'))
         fireEvent.change(inline.getByRole('textbox'), { target: { value: 'draft' } })
-        fireEvent.click(inline.getByRole('button', { name: 'tool.submit' }))
+        fireEvent.click(inline.getByRole('button', { name: 'chat.asyncQuestions.confirm' }))
         expect(await inline.findByText('try again')).toBeVisible()
         expect(inline.getByRole('textbox')).toHaveValue('draft')
-        fireEvent.click(inline.getByRole('button', { name: 'tool.submit' }))
+        fireEvent.click(inline.getByRole('button', { name: 'chat.asyncQuestions.confirm' }))
         expect(await inbox.findByText('tool.permissionControl.unconfirmed')).toBeVisible()
         update('ready')
         expect(inline.getByRole('textbox')).toBeDisabled()
@@ -238,11 +237,11 @@ describe('native desktop answers', () => {
                 fireEvent.click(inline.getByRole('checkbox', { name: 'Beta' }))
             } else {
                 fireEvent.click(inline.getByRole('radio', { name: /otherLabel/ }))
-                fireEvent.click(inline.getByRole('button', { name: 'tool.submit' }))
+                fireEvent.click(inline.getByRole('button', { name: 'chat.asyncQuestions.confirm' }))
                 fireEvent.change(inline.getByRole('textbox'), { target: { value: 'Gamma' } })
             }
             expect(answer).not.toHaveBeenCalled()
-            fireEvent.click(inline.getByRole('button', { name: 'tool.submit' }))
+            fireEvent.click(inline.getByRole('button', { name: 'chat.asyncQuestions.confirm' }))
             expect(await inline.findByText('tool.permissionControl.sending')).toBeVisible()
             expect(answer).toHaveBeenCalledExactlyOnceWith(sessionId, 'request-a', {
                 answers: { choice: { answers: multiple ? ['Alpha', 'Beta'] : ['None of the above', 'user_note: Gamma'] } }

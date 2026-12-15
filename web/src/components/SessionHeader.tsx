@@ -1,3 +1,4 @@
+import { DesktopControl, type DesktopControlState } from './DesktopControl'
 import { GlassButton } from './liquid-glass/glass-button'
 import { GlassButtonGroup, GlassButtonGroupItem } from './liquid-glass/glass-button-group'
 import { ControlButton } from '@/components/ui/glass-controls'
@@ -176,6 +177,7 @@ function ModelChangingStatus() {
 }
 
 export function SessionHeader(props: {
+    desktopControl?: DesktopControlState
     session: Session
     serviceTier?: string | null
     onBack: () => void
@@ -497,7 +499,7 @@ export function SessionHeader(props: {
                                 {mobileSecondary === 'createdAt' && createdAtLabel ? <span className="truncate">{headerMetadata.showLabels ? `${t('session.header.createdAt')}: ` : ''}{createdAtLabel}</span> : null}
                                 {mobileSecondary === 'worktree' && worktreeBranch ? <span className="truncate">{headerMetadata.showLabels ? `${t('session.item.worktree')}: ` : ''}{worktreeBranch}</span> : null}
                                 {mobileSecondary === 'fastMode' ? <span className="truncate text-[var(--app-icon-fg)]">fast</span> : null}
-                                {headerMetadata.machine && <MachinePresence active={machineActive} withIcon={mobileSecondary !== 'machine'} />}
+                                {headerMetadata.machine && !props.desktopControl && <MachinePresence active={machineActive} withIcon={mobileSecondary !== 'machine'} />}
                             </div>
                         ) : null}
                         <div className="hidden flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[var(--app-hint)] sm:flex">
@@ -547,6 +549,9 @@ export function SessionHeader(props: {
                         </div>
                     </div>
 
+                    {props.desktopControl && (
+                        <DesktopControl key={session.id} session={session} machine={machineLabel} machineActive={machineActive} {...props.desktopControl} />
+                    )}
                     <GlassButtonGroup material="clear" aria-label={t('session.more')} className="workspace-clear-group chat-header-tools">
                         {props.onToggleFiles ? (
                             <GlassButtonGroupItem

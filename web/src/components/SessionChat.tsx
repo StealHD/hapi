@@ -1,3 +1,5 @@
+import { ChatGlassProvider } from '@/components/ui/ChatGlassSurface'
+import { ComposerPanelArea } from '@/components/AssistantChat/ComposerPanels'
 import { ControlButton } from '@/components/ui/glass-controls'
 import { getPendingRequestMap } from '@hapi/protocol'
 import { useSessionFilesPanel } from '@/components/SessionFilesPanel'
@@ -28,7 +30,6 @@ import type { SuggestionHandler, Suggestion } from '@/hooks/useActiveSuggestions
 import { normalizeDecryptedMessage } from '@/chat/normalize'
 import { reduceChatBlocks } from '@/chat/reducer'
 import { reconcileChatBlocks } from '@/chat/reconcile'
-import { buildConversationOutline } from '@/chat/outline'
 import { buildVisibleChatBlocks, isToolGroupBlock, type ToolGroupBlock, type VisibleChatBlock, visibleBlockRole } from '@/chat/toolGroups'
 import { filterConciseChatBlocks } from '@/chat/conciseView'
 import { getAssistantResponseGroups, hasUnambiguousResponseOwner, responseBlockKey, responseBlockIdentity, responseGroupIdentity } from '@/chat/responseGroups'
@@ -44,6 +45,7 @@ import {
     supportsCodexReasoningEffort
 } from '@/lib/codexModelCapabilities'
 import { createSerialAsyncQueue } from '@/lib/serialAsyncQueue'
+import { sessionContextUsage } from '@/components/AssistantChat/ContextUsage'
 import { HappyComposer, type ComposerSendError } from '@/components/AssistantChat/HappyComposer'
 import {
     isDictateHotkeyBlockedTarget,
@@ -54,10 +56,11 @@ import type { PendingSchedule } from '@/components/AssistantChat/ScheduleTimePic
 import { resolvePendingSchedule } from '@/components/AssistantChat/ScheduleTimePicker'
 import { HappyThread } from '@/components/AssistantChat/HappyThread'
 import { QueuedMessagesBar } from '@/components/AssistantChat/QueuedMessagesBar'
+import { HostModelPanel } from '@/components/AssistantChat/HostModelPanel'
 import { AsyncQuestionsPanel } from '@/components/AssistantChat/AsyncQuestionsPanel'
 import { PermissionControlProvider } from '@/components/ToolCard/PermissionControl'
 import { isAsyncRequestUserInput } from '@/components/ToolCard/requestUserInput'
-import { getPendingRequestNavigationTarget } from '@/lib/pendingRequests'
+import { getPendingRequestNavigationTarget, isDesktopQuestionGroup } from '@/lib/pendingRequests'
 import { ScratchlistDrawer } from '@/components/AssistantChat/ScratchlistPanel'
 import { useChatShortcuts } from '@/hooks/useChatShortcuts'
 import { DEFAULT_CHAT_SHORTCUTS, isChatShortcutEvent, isGlobalChatShortcutInScope, matchesChatShortcut } from '@/lib/chatShortcuts'
@@ -679,6 +682,7 @@ const ABORT_ERROR_MESSAGES: Partial<Record<string, string>> = {
 
 type PendingRequestNavigation = {
     requestId: string
+    revealOnly?: boolean
     version: number
     fromRoute: boolean
 }
@@ -786,18 +790,39 @@ export function SessionChat(props: SessionChatProps) {
     return <SessionChatInner key={props.session.id} {...props} />
 }
 
-// Keep the composer in normal flow. Extend just the transcript's scrolling
-// surface through its footprint, including drafts, attachments and safe area.
+// Reserve space only for the composer, attachments and safe area. Status
+// panels are positioned over the transcript and never change its scroll range.
 function measureChatFooter(footer: HTMLDivElement | null) {
     const pane = footer?.parentElement
     if (!pane || !footer || typeof ResizeObserver === 'undefined') return
-    const measure = () => pane.style.setProperty('--chat-footer-height', `${footer.offsetHeight}px`)
+    const measure = () => {
+        const height = `${footer.offsetHeight}px`
+        if (pane.style.getPropertyValue('--chat-footer-height') !== height) {
+            pane.style.setProperty('--chat-footer-height', height)
+        }
+        const paneHeight = `${pane.clientHeight}px`
+        if (pane.style.getPropertyValue('--chat-pane-height') !== paneHeight) {
+            pane.style.setProperty('--chat-pane-height', paneHeight)
+        }
+    }
     measure()
-    const observer = new ResizeObserver(measure)
+    // Resizing the footer also changes the observed transcript scrollport.
+    // Defer this write to avoid a ResizeObserver feedback loop in WebKit.
+    let frame: number | undefined
+    const observer = new ResizeObserver(() => {
+        if (frame !== undefined) return
+        frame = window.requestAnimationFrame(() => {
+            frame = undefined
+            measure()
+        })
+    })
     observer.observe(footer)
+    observer.observe(pane)
     return () => {
+        if (frame !== undefined) window.cancelAnimationFrame(frame)
         observer.disconnect()
         pane.style.removeProperty('--chat-footer-height')
+        pane.style.removeProperty('--chat-pane-height')
     }
 }
 
@@ -918,13 +943,16 @@ function SessionChatInner(props: SessionChatProps) {
             ? { messageId: `tool-call:${id}`, fromRoute: true, version: 1 } : null
     })
     const [pendingAsyncTarget, setPendingAsyncTarget] = useState<PendingRequestNavigation | null>(null)
+    // Reset before consuming a new route's ?outline=true. A later mount
+    // effect would otherwise close the panel immediately after opening it.
+    useEffect(() => setOutlineOpen(false), [props.session.id])
     useEffect(() => {
         if (!props.initialOutlineOpen) {
             return
         }
         setOutlineOpen(true)
         props.onInitialOutlineConsumed?.()
-    }, [props.initialOutlineOpen, props.onInitialOutlineConsumed])
+    }, [props.initialOutlineOpen, props.onInitialOutlineConsumed, props.session.id])
 
     useEffect(() => {
         if (!props.initialPendingRequestId) return
@@ -944,15 +972,18 @@ function SessionChatInner(props: SessionChatProps) {
         if (fromRoute) props.onInitialPendingRequestConsumed?.()
     }, [props.onInitialPendingRequestConsumed])
 
-    const locatePendingRequest = useCallback((requestId: string) => {
+    const locatePendingRequest = useCallback((requestId: string, revealOnly = false) => {
         setLivePendingRequestId(requestId)
         pendingRequestSequenceRef.current += 1
         setPendingRequestNavigation({
             requestId,
+            revealOnly,
             version: pendingRequestSequenceRef.current,
             fromRoute: false,
         })
     }, [])
+
+    const revealQuestion = useCallback((id: string) => locatePendingRequest(id, true), [locatePendingRequest])
 
     const consumeMessagePendingRequestTarget = useCallback(() => {
         if (!pendingMessageTarget) return
@@ -1277,9 +1308,9 @@ function SessionChatInner(props: SessionChatProps) {
     const desktopMode = props.session.metadata?.codexDesktop?.mode
     const desktopControlUnavailable = props.session.active && desktopMode === 'queue'
     const pendingRequests = Object.values(agentState?.requests ?? {})
-    const hideDesktopQueueNotice = standalone && !isTelegram && desktopControlUnavailable
-        && pendingRequests.length > 0 && pendingRequests.every(request =>
-            request.desktopAnswer && isAsyncRequestUserInput(request.tool, request.arguments))
+    const compactDesktop = standalone && !isTelegram && Boolean(props.desktopHistory || props.session.metadata?.codexDesktop)
+    const hostControlsModel = compactDesktop && agentFlavor === 'codex' && !sessionInactive
+        && (desktopControlUnavailable || controlledByUser)
     const canCheckDesktopTurn = props.session.active && (desktopMode === 'view' || desktopMode === 'queue')
     const codexTurnId = agentFlavor === 'codex' && props.session.active
         ? props.session.agentState?.codexActiveTurnId ?? undefined
@@ -1840,7 +1871,6 @@ function SessionChatInner(props: SessionChatProps) {
         normalizedCacheRef.current.clear()
         blocksByIdRef.current.clear()
         visibleGroupsRef.current = []
-        setOutlineOpen(false)
     }, [props.session.id])
 
     // Exclude user messages that haven't been invoked yet — those appear in the
@@ -1907,6 +1937,7 @@ function SessionChatInner(props: SessionChatProps) {
         }),
         [normalizedMessages, normalizedGoalStateMessages, agentState, livePendingRequestId]
     )
+    const contextUsage = sessionContextUsage(agentFlavor, agentState, reduced.latestUsage)
     const reconciled = useMemo(
         () => reconcileChatBlocks(reduced.blocks, blocksByIdRef.current),
         [reduced.blocks]
@@ -2022,11 +2053,6 @@ function SessionChatInner(props: SessionChatProps) {
     // is dozens of sidechain messages but a single Task card, and a tool_use +
     // tool_result pair is one card.
     const unseenCount = useUnseenBlockCount(props.viewMode, visibleBlocks)
-
-    const outlineItems = useMemo(
-        () => buildConversationOutline(reconciled.blocks),
-        [reconciled.blocks]
-    )
 
     const reportControlError = useCallback((error: unknown, messageOverride?: string) => {
         haptic.notification('error')
@@ -2408,8 +2434,14 @@ function SessionChatInner(props: SessionChatProps) {
     })
 
     return (
+        <ChatGlassProvider enabled={standalone && !isTelegram}>
         <div className="flex h-full min-h-0 flex-col">
             <SessionHeader
+                desktopControl={compactDesktop ? {
+                    history: props.desktopHistory,
+                    retry: props.desktopHistory ? props.onDesktopRetry : !props.session.active ? props.onSettingsReconnect : undefined,
+                    pending: props.settingsReconnecting
+                } : undefined}
                 session={props.session}
                 serviceTier={effectiveCodexServiceTier}
                 onBack={props.onBack}
@@ -2448,7 +2480,7 @@ function SessionChatInner(props: SessionChatProps) {
                 }}
             />
 
-            {props.desktopHistory ? (
+            {compactDesktop ? null : props.desktopHistory ? (
                 <div role="status" className="bg-[var(--app-subtle-bg)] px-3 py-2 text-center text-sm text-[var(--app-hint)]">
                     {props.onDesktopRetry ? (
                         <ControlButton type="button" className="text-[var(--app-link)]" onClick={props.onDesktopRetry}>
@@ -2456,7 +2488,7 @@ function SessionChatInner(props: SessionChatProps) {
                         </ControlButton>
                     ) : t(`sessions.desktop.connection.${props.desktopHistory}`)}
                 </div>
-            ) : props.session.metadata?.codexDesktop && !hideDesktopQueueNotice && (
+            ) : props.session.metadata?.codexDesktop && (
                 <div role="status" className="px-3 py-1 text-center text-xs text-[var(--app-hint)]">
                     {props.session.active
                         ? t(('sessions.desktop.' + (props.session.metadata.codexDesktop.mode ?? 'view')) as 'sessions.desktop.view')
@@ -2501,6 +2533,9 @@ function SessionChatInner(props: SessionChatProps) {
                 agentState={agentState}
                 agentStateVersion={props.session.agentStateVersion}
                 onRequestInactive={withdrawQuestion}
+                onLocateQuestion={revealQuestion}
+                compactQuestions={compactDesktop}
+                hostControlsModel={hostControlsModel}
                 onRefresh={props.onRefresh}
             >
                 <ShareSeedConsumer sessionId={props.session.id} sessionActive={props.session.active} />
@@ -2643,7 +2678,6 @@ function SessionChatInner(props: SessionChatProps) {
                         historyVersion={props.historyVersion}
                         forceScrollToken={forceScrollToken}
                         outlineOpen={outlineOpen}
-                        outlineItems={outlineItems}
                         onOutlineOpenChange={setOutlineOpen}
                         initialTargetMessageId={pendingMessageTarget?.messageId ?? props.initialTargetMessageId}
                         initialTargetMessageQuery={pendingMessageTarget ? undefined : props.initialTargetMessageQuery}
@@ -2678,7 +2712,7 @@ function SessionChatInner(props: SessionChatProps) {
                             onDismiss={scratchlist.dismissMigrationBanner}
                         />
 
-                        <div className="px-3">
+                        <ComposerPanelArea floating={floatingComposer}>
                             <AsyncQuestionsPanel
                                 key={`questions-${props.session.id}`}
                                 api={props.api}
@@ -2689,7 +2723,8 @@ function SessionChatInner(props: SessionChatProps) {
                                 targetRequestId={pendingAsyncTarget?.requestId}
                                 targetVersion={pendingAsyncTarget?.version}
                                 toggleTarget={pendingAsyncTarget?.fromRoute === false
-                                    && pendingRequests.length === 1}
+                                    && !pendingAsyncTarget.revealOnly
+                                    && (pendingRequests.length === 1 || isDesktopQuestionGroup(pendingRequests))}
                                 onTargetConsumed={consumeAsyncPendingRequestTarget}
                             />
                             {/*
@@ -2711,6 +2746,9 @@ function SessionChatInner(props: SessionChatProps) {
                                     disabled={readOnly || props.isSending || isScratchlistParking}
                                 />
                             ) : null}
+                            {hostControlsModel && (
+                                <HostModelPanel session={props.session} models={codexModelsState.models} />
+                            )}
                             <QueuedMessagesBar
                                 sessionId={props.session.id}
                                 compactionPendingMessageIds={agentFlavor === 'codex' && props.session.active
@@ -2728,7 +2766,7 @@ function SessionChatInner(props: SessionChatProps) {
                                     && hasActiveSteeringTurn(props.session)
                                     && !controlledByUser}
                             />
-                        </div>
+                        </ComposerPanelArea>
 
                         <HappyComposer
                         floating={floatingComposer}
@@ -2826,10 +2864,10 @@ function SessionChatInner(props: SessionChatProps) {
                         agentState={agentState}
                         onPendingRequestClick={locatePendingRequest}
                         backgroundTaskCount={props.session.backgroundTaskCount}
-                        contextSize={reduced.latestUsage?.contextSize}
-                        contextCacheRead={reduced.latestUsage?.cacheRead}
-                        contextWindow={reduced.latestUsage?.contextWindow ?? piContextWindow}
-                        contextModel={reduced.latestUsage?.model ?? props.session.model}
+                        contextSize={contextUsage?.contextSize}
+                        contextCacheRead={contextUsage?.cacheRead}
+                        contextWindow={contextUsage?.contextWindow ?? piContextWindow}
+                        contextModel={contextUsage?.model ?? props.session.model}
                         controlledByUser={controlledByUser}
                         configurationPending={configurationPending}
                         controlError={controlError}
@@ -3038,5 +3076,6 @@ function SessionChatInner(props: SessionChatProps) {
                 onConfirm={async () => onRewindForkFallback()}
             />
         </div>
+        </ChatGlassProvider>
     )
 }

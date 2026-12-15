@@ -3,6 +3,7 @@ import type { MfaSession, SecurityOverview } from '@hapi/protocol/apiTypes'
 import type { HubMember, MemberAction } from '@hapi/protocol/apiTypes'
 import { HubClock } from '@/lib/hubClock'
 import type { AttachedJob } from '@hapi/protocol'
+import type { SessionOutlineQuery, SessionOutlineResponse } from '@hapi/protocol/apiTypes'
 import type { BranchConversationRequest, BranchConversationResponse } from '@hapi/protocol/apiTypes'
 import { isAuthRejectionStatus } from '@/lib/authConnection'
 import type {
@@ -794,6 +795,22 @@ export class ApiClient {
         return await this.request<MessagesResponse>(url)
     }
 
+    async getSessionOutline(
+        sessionId: string,
+        query: SessionOutlineQuery,
+        signal?: AbortSignal
+    ): Promise<SessionOutlineResponse> {
+        const params = new URLSearchParams({ limit: String(query.limit) })
+        if (query.q) params.set('q', query.q)
+        if (query.beforeAt !== undefined) params.set('beforeAt', String(query.beforeAt))
+        if (query.beforeSeq !== undefined) params.set('beforeSeq', String(query.beforeSeq))
+        if (query.epoch !== undefined) params.set('epoch', String(query.epoch))
+        return await this.request<SessionOutlineResponse>(
+            `/api/sessions/${encodeURIComponent(sessionId)}/outline?${params}`,
+            { signal }
+        )
+    }
+
     async getMessageContext(sessionId: string, messageId: string): Promise<MessageContextResponse | null> {
         return await this.request<MessageContextResponse | null>(
             `/api/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/context`
@@ -1299,11 +1316,11 @@ export class ApiClient {
     async answerDesktopQuestion(
         sessionId: string,
         requestId: string,
-        { answers }: Pick<DesktopAnswerRequest, 'answers'>
+        { answers, turnId }: Omit<DesktopAnswerRequest, 'id'>
     ): Promise<DesktopAnswerResult> {
         const result = await this.request<unknown>(
             `/api/sessions/${encodeURIComponent(sessionId)}/permissions/${encodeURIComponent(requestId)}/answer`,
-            { method: 'POST', body: JSON.stringify({ answers }) }
+            { method: 'POST', body: JSON.stringify({ answers, turnId }) }
         )
         const receipt = DesktopAnswerResultSchema.safeParse(result)
         if (!receipt.success) throw new ApiError('Invalid answer receipt', 200, 'operation_unconfirmed')

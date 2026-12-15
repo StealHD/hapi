@@ -4,6 +4,7 @@ import { GlassLayer, type GlassOptics } from '@/components/liquid-glass/glass-la
 import { GlassLens } from '@/components/liquid-glass/glass-lens'
 import { MessageIcon, PlusIcon, SearchIcon } from '@/components/icons'
 import { SessionListActionButton } from '@/components/SessionListActionButton'
+import { usePwaScrollEdges } from '@/hooks/usePwaScrollEdges'
 import { useSessionListViewport } from '@/hooks/useSessionListViewport'
 import { useTranslation } from '@/lib/use-translation'
 import '@/components/ui/glass-segments.css'
@@ -105,6 +106,7 @@ export function WorkspaceDock({ enabled, children, browseIcon, settingsIcon }: {
     const open = opened && destination === '/sessions'
     const pending = useRef<(() => void) | null>(null)
     const waitingForPop = useRef<(() => void) | null>(null)
+    const workspaceRef = usePwaScrollEdges(enabled, location.pathname)
     useSessionListViewport(Boolean(destination))
     useLayoutEffect(() => {
         previousPaths.current.set(index, location.pathname.replace(/\/$/, ''))
@@ -218,7 +220,8 @@ export function WorkspaceDock({ enabled, children, browseIcon, settingsIcon }: {
     return (
         <WorkspaceBackContext.Provider value={enabled ? back : null}>
             <SearchPanelContext.Provider value={searchPanel}>
-                <div className={destination ? 'workspace-pwa-dock relative h-full min-h-0' : 'h-full min-h-0'}>
+                <div ref={workspaceRef} data-workspace-pwa={enabled || undefined}
+                    className={destination ? 'workspace-pwa-dock relative h-full min-h-0' : 'h-full min-h-0'}>
                     {children}
                     {destination && (
                         <div className="session-dock-frame" ref={setFrame}>

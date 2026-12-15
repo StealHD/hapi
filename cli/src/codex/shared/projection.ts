@@ -7,7 +7,9 @@ import { registerGeneratedImageFromPath } from '@/modules/common/generatedImages
 import { AppServerEventConverter } from '../utils/appServerEventConverter';
 import { record, string } from './gateway';
 import { codexPlanProposalId } from './plan';
-import { CodexCompactionSummaryLookup } from '../utils/codexCompactionSummary';
+import type { CodexContextUsage } from '@hapi/protocol/schemas';
+import { belongsToRoot, codexContextUsage } from '../utils/codexContextUsage';
+import { CodexCompactionSummaryLookup, type CodexContextReading } from '../utils/codexCompactionSummary';
 import { asyncQuestionReplies, asyncQuestionsForItem } from './asyncQuestions';
 
 export function inputText(input: unknown): string {
@@ -67,13 +69,72 @@ export class SharedCodexProjection {
     private readonly terminalChildTurns = new Map<string, string>();
     private readonly compactionSummaries: CodexCompactionSummaryLookup;
     private summaryThread: unknown;
+    private contextBound = false;
+    private context?: CodexContextReading & { invalidated?: true };
+    private contextCompaction?: { turnId?: string; itemId?: string; previousAt: number; completedBy?: string };
+    private publishedContext?: CodexContextUsage | null;
     constructor(private readonly session: ApiSessionClient, readonly threadId: string,
         private readonly committed: (id: string, content?: unknown) => Promise<void | Array<{ id: string; input: unknown }>>,
         private readonly parentThreadId?: string, private readonly readSummaryThread?: () => Promise<unknown>,
         private readonly observeItem?: (threadId: string, item: unknown, turnId?: string, fromHistory?: boolean) => void,
-        private readonly replayIds?: ReadonlySet<string>) {
+        private readonly replayIds?: ReadonlySet<string>,
+        private readonly contextState?: {
+            previous?: CodexContextUsage | null;
+            publish(usage: CodexContextUsage | null): void;
+        }) {
         this.compactionSummaries = new CodexCompactionSummaryLookup(threadId);
+        // A resumed thread can briefly have no readable rollout (or only a
+        // delayed disk flush). Never seed a fork from its parent's usage.
+        const previous = contextState?.previous;
+        if (previous && !parentThreadId && session.getMetadata()?.codexSessionId === threadId) {
+            this.context = { value: previous, updatedAt: previous.updatedAt };
+            this.publishedContext = previous;
+        }
         if (!parentThreadId) for (const [id, turn] of Object.entries(session.getMetadata()?.conversationHistoryTurns ?? {})) this.turns.set(id, turn);
+    }
+
+    private publishContext(): void {
+        if (!this.contextBound || !this.contextState || this.parentThreadId) return;
+        const usage = this.context?.value ?? null;
+        const prior = this.publishedContext;
+        if (prior === usage || (prior && usage && prior.contextSize === usage.contextSize
+            && prior.contextWindow === usage.contextWindow && prior.cacheRead === usage.cacheRead
+            && prior.model === usage.model && prior.source === usage.source)) return;
+        this.publishedContext = usage;
+        this.contextState.publish(usage);
+    }
+
+    private async refreshContext(thread: unknown, completion?: { receivedAt: number; previousAt: number }): Promise<void> {
+        if (!this.contextState || this.parentThreadId) return;
+        const reading = await this.compactionSummaries.latestContext(thread);
+        // A delayed disk flush must not roll back a newer app-server reading
+        // or resurrect the exact report invalidated at the last checkpoint.
+        if (reading && (!this.context || reading.updatedAt > this.context.updatedAt
+            || (reading.updatedAt === this.context.updatedAt && !this.context.invalidated && this.context.value?.source !== 'live'))) {
+            this.context = reading;
+        }
+        if (completion && this.context?.value && this.context.updatedAt < completion.receivedAt) {
+            const freshEstimate = this.context.value.source === 'compaction' && this.context.updatedAt > completion.previousAt;
+            if (!freshEstimate) {
+                // Retained usage is computed before completion but can reach
+                // disk later. Only exclude the stale report, not everything
+                // before the local receipt time of the notification.
+                this.context = { value: null, updatedAt: this.context.updatedAt, invalidated: true };
+            }
+        }
+        this.publishContext();
+    }
+
+    private contextBeforeCompaction(method: string, turnId?: string, itemId?: string): number {
+        // Native can announce one completion via both item/completed and
+        // thread/compacted. Preserve the original baseline across that pair
+        // and any estimate arriving between item/started and item/completed.
+        const prior = this.contextCompaction;
+        const same = prior && prior.turnId === turnId && (!prior.itemId || !itemId || prior.itemId === itemId)
+            && (prior.completedBy !== method || itemId);
+        const previousAt = same ? prior.previousAt : this.context?.updatedAt ?? -1;
+        this.contextCompaction = { turnId, itemId: itemId ?? (same ? prior.itemId : undefined), previousAt, completedBy: method };
+        return previousAt;
     }
 
     turnFor(id: string): string | undefined { return this.turns.get(id); }
@@ -89,7 +150,11 @@ export class SharedCodexProjection {
      * Only an app-server reconnect may drop the ledger (reset), because the
      * resumed turn re-announces itself and re-measures from its own start.
      */
-    resetAfterHubReconnect(): void { this.converter = new AppServerEventConverter(); this.emitted.clear(); this.projected.clear(); }
+    resetAfterHubReconnect(): void {
+        this.publishedContext = undefined;
+        this.converter = new AppServerEventConverter();
+        this.emitted.clear(); this.projected.clear();
+    }
     private send(body: Record<string, unknown>, key: string): void {
         if (this.emitted.has(key)) return;
         this.emitted.add(key);
@@ -274,13 +339,19 @@ export class SharedCodexProjection {
                     // Dedup is in-memory only (this.emitted set).
                     if (this.emitted.has(key)) continue;
                     this.emitted.add(key);
+                    if (this.contextState && p.threadId === this.threadId && belongsToRoot(p, this.threadId)) {
+                        this.contextCompaction = { turnId, itemId, previousAt: this.context?.updatedAt ?? -1 };
+                    }
                     this.session.sendSessionEvent({ type: 'message', message: '📦 Compaction started' });
                 }
             } else if (event.type === 'context_compacted') {
+                const completion = liveRound && this.contextBound && this.contextState && p.threadId === this.threadId && belongsToRoot(p, this.threadId)
+                    ? { receivedAt, previousAt: this.contextBeforeCompaction(method, turnId, itemId) } : undefined;
                 if (!fromHistory && this.readSummaryThread) {
                     try { this.summaryThread = await this.readSummaryThread(); } catch { this.summaryThread = undefined; }
                 }
                 const compact = turnId && itemId ? await this.compactionSummaries.find(this.summaryThread, turnId, itemId, fromHistory ? { attempts: 1 } : undefined) : null;
+                if (completion) await this.refreshContext(this.summaryThread, completion);
                 if (compact) {
                     // A distinct durable ID can enrich a previously stored boundary.
                     // Clients fold it back into that exact compaction's original position.
@@ -290,6 +361,14 @@ export class SharedCodexProjection {
                 }
             } else if (event.type === 'token_count' || event.type.startsWith('thread_goal_')) {
                 const model = event.type === 'token_count' && turnId ? this.turnModels.get(turnId) : undefined;
+                if (liveRound && this.contextState && event.type === 'token_count' && p.threadId === this.threadId && belongsToRoot(p, this.threadId)) {
+                    const usage = codexContextUsage(this.threadId, event.info, 'live', receivedAt, model ?? modelAtReceipt);
+                    // A queued notification can drain after a newer history refresh.
+                    if (usage && (!this.context || receivedAt >= this.context.updatedAt)) {
+                        this.context = { value: usage, updatedAt: receivedAt };
+                        this.publishContext();
+                    }
+                }
                 send({ ...event, ...(model ? { model } : {}), flavor: 'codex', scope: { role: 'parent', threadId: this.threadId }, scope_role: 'parent', thread_id: this.threadId }, key);
             } else if (event.type === 'proposed_plan' && turnId && itemId) {
                 const planId = codexPlanProposalId(this.threadId, turnId, itemId);
@@ -387,7 +466,15 @@ export class SharedCodexProjection {
     }
 
     async history(thread: unknown, replayChildLifecycle = true, hashes?: readonly (string | null)[]): Promise<void> {
-        if (record(thread).id === this.threadId) this.summaryThread = thread;
+        if (record(thread).id === this.threadId) {
+            this.summaryThread = thread;
+            // The root validates history before calling this method. Buffer
+            // notifications received during bind until that proof exists.
+            if (!this.parentThreadId && !record(thread).parentThreadId && !record(thread).attachedToThreadId) {
+                this.contextBound = true;
+                await this.refreshContext(thread);
+            }
+        }
         const turns = record(thread).turns;
         if (!Array.isArray(turns)) return;
         const titleRevision = this.titleRevision;

@@ -1,3 +1,4 @@
+import { ChatGlassSurface } from '@/components/ui/ChatGlassSurface'
 import { ControlButton, ControlTextarea } from '@/components/ui/glass-controls'
 import { accountStorage } from '@/lib/accountStorage'
 import {
@@ -359,7 +360,7 @@ function ScratchlistInventory({
                 return (
                     <li
                         key={entry.id}
-                        className="glass-row flex flex-col gap-1 rounded-md bg-[var(--app-bg)] px-2 py-1.5 shadow-sm"
+                        className="scratchlist-entry glass-row flex flex-col gap-1 rounded-md bg-[var(--app-bg)] px-2 py-1.5 shadow-sm"
                         data-testid="scratchlist-entry"
                     >
                         <div className="flex items-start gap-2">
@@ -530,8 +531,8 @@ export function ScratchlistDrawer({
 
     return (
         <div className="mx-auto w-full max-w-content mb-1">
-            <div
-                className="glass-panel rounded-lg border border-[var(--app-badge-warning-border)] bg-[var(--app-chat-user-surface-bg)]"
+            <ChatGlassSurface
+                className="scratchlist-drawer glass-panel rounded-lg border border-[var(--app-badge-warning-border)] bg-[var(--app-chat-user-surface-bg)]"
                 data-testid="scratchlist-drawer"
             >
                 <div className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-[var(--app-fg)]">
@@ -566,7 +567,7 @@ export function ScratchlistDrawer({
                         onMove={handleMove}
                     />
                 </div>
-            </div>
+            </ChatGlassSurface>
         </div>
     )
 }

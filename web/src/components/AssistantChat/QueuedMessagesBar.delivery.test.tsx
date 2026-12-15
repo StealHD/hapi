@@ -43,6 +43,8 @@ function setup() {
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
     render(<QueryClientProvider client={client}><QueuedMessagesBar sessionId={sid} api={api} canSteer deliveryActive pendingSchedule={null} pendingScheduleRevision={0} /></QueryClientProvider>)
     const row = (text: string) => within(screen.getByText(text).closest('li')!)
+    expect(screen.queryByText('Correction two')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { expanded: false }))
     const first = row('Correction one')
     const second = row('Correction two')
     const button = first.getByRole('button', { name: 'Steer queued message' })

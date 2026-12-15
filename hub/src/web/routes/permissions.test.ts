@@ -195,7 +195,7 @@ describe('desktop question answers', () => {
         }
         session.agentState!.requests = { [id]: {
             tool: 'request_user_input', toolCallId: id, desktopAnswer: 'ready',
-            arguments: { isBlocking: false, questions: [{ id: questionId, question: 'Which option?' }] }
+            arguments: { isBlocking: false, questions: [{ id: questionId, question: 'Which option?', options: [{ label: 'A' }] }] }
         } }
         const calls: unknown[] = []
         const app = createApp({
@@ -236,6 +236,50 @@ describe('desktop question answers', () => {
             expect(session.agentState?.requests?.[id]).toBe(pending)
         }
     })
+
+    function batchFixture() {
+        const f = fixture()
+        const secondId = JSON.stringify(['request_user_input_async', 'call-1', 1])
+        const key = 'codex-async-question:' + JSON.stringify(['thread', secondId])
+        f.pending.desktopQuestionTurnId = 'turn'
+        const second = f.session.agentState!.requests![key] = {
+            ...f.pending, toolCallId: key,
+            arguments: { isBlocking: false, questions: [{ id: secondId, question: 'Where?' }] }
+        }
+        const body = { turnId: 'turn', answers: { ...answers, [secondId]: { answers: ['user_note: Local'] } } }
+        return { ...f, key, second, body }
+    }
+
+    it('forwards the entire same-turn batch once', async () => {
+        const { body, send, calls } = batchFixture()
+        expect((await send(body)).status).toBe(200)
+        expect(calls).toEqual([['session-1', { id, ...body }]])
+    })
+
+    it('rejects an empty Other or unknown option in any member before calling the Runner', async () => {
+        const { body, send, calls } = batchFixture()
+        for (const values of [['None of the above'], ['disallowed'], ['user_note:    ']]) {
+            body.answers[questionId] = { answers: values }
+            expect((await send(body)).status).toBe(400)
+        }
+        expect(calls).toHaveLength(0)
+    })
+
+    it.each(['expired', 'withdrawn', 'missing', 'stale-turn', 'unsupported', 'queued', 'child', 'blocking'])(
+        'rejects the entire batch before any RPC when the second question is %s', async reason => {
+            const { body, send, calls, session, key, second } = batchFixture()
+            if (reason === 'expired') session.agentState!.completedRequests = { [key]: { ...second, status: 'canceled', reason: 'expired' } }
+            if (reason === 'withdrawn') session.agentState!.completedRequests = { [key]: { ...second, status: 'canceled', decision: 'denied' } }
+            if (reason === 'missing') delete session.agentState!.requests![key]
+            if (reason === 'stale-turn') second.desktopQuestionTurnId = 'other'
+            if (reason === 'queued') second.desktopAnswer = 'queued'
+            if (reason === 'unsupported') second.desktopQuestionTurnId = undefined
+            if (reason === 'child') second.toolCallId = 'codex-async-question:' + JSON.stringify(['child', 'item'])
+            if (reason === 'blocking') second.arguments.isBlocking = true
+            expect((await send(body)).status).toBe(409)
+            expect(calls).toHaveLength(0)
+        }
+    )
 
     it('rejects foreign fields, flat input, empty answers, extra keys and another question', async () => {
         const { send, calls } = fixture()

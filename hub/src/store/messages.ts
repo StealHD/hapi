@@ -1116,6 +1116,30 @@ export function addMessageSweepingLiveSnapshots(
     })()
 }
 
+/** Read canonical rows in the same order as history. A caller can stop at
+ * its last match without materializing an entire session (including tools).
+ * Message content may be compressed, so JSON predicates alone miss rows. */
+export function* iterateInvokedMessages(
+    db: Database,
+    sessionId: string,
+    before: MessagePosition | null
+): Generator<StoredMessage> {
+    const statement = db.prepare(`
+        SELECT * FROM messages
+        WHERE session_id = ? AND invoked_at IS NOT NULL
+            ${before ? 'AND (COALESCE(invoked_at, created_at), seq) < (?, ?)' : ''}
+        ORDER BY COALESCE(invoked_at, created_at) DESC, seq DESC
+    `)
+    try {
+        const params = before ? [sessionId, before.at, before.seq] : [sessionId]
+        for (const row of statement.iterate(...params) as Iterable<DbMessageRow>) {
+            yield toStoredMessage(row)
+        }
+    } finally {
+        statement.finalize()
+    }
+}
+
 /** Paginate messages by COALESCE(invoked_at, created_at) DESC, seq DESC.
  *  Results are returned in ascending display order. */
 export function getMessagesByPosition(

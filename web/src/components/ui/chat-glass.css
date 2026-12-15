@@ -1,0 +1,70 @@
+[data-glass-host]:is([data-chat-glass], .composer-glass) {
+    --glass-tint: var(--app-dialog-bg);
+    border-radius: 24px;
+    border-color: transparent;
+    color: var(--app-fg);
+    background-color: color-mix(in srgb, var(--glass-tint) 90%, transparent);
+    box-shadow: inset 0 0 0 1px var(--glass-rim), inset 0 1px 0 var(--glass-shine), var(--glass-shadow);
+    -webkit-backdrop-filter: blur(18px) saturate(135%);
+    backdrop-filter: blur(18px) saturate(135%);
+}
+
+/* One material for the drawer, its neighbouring panels and the status row.
+   Keep the decorative canvas out of the toolbar and panel scroll ranges. */
+.composer-glass[data-glass-host] {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: auto;
+    overflow: clip;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--glass-rim);
+}
+
+:is([data-theme="dark"], [data-theme="oled"]) [data-glass-host]:is([data-chat-glass], .composer-glass) {
+    --glass-tint: color-mix(in srgb, var(--app-dialog-bg) 92%, var(--app-fg));
+}
+
+[data-chat-glass]:is(.scratchlist-drawer, .composer-tool-panel),
+.composer-glass[data-glass-host] {
+    outline: 1px solid var(--app-badge-warning-border);
+    outline-offset: -1px;
+}
+
+/* Use the drawer's inset badge colour for interactive rows, avoiding a
+   second pale glass layer on top of the panel in dark and OLED themes. */
+:is([data-theme="dark"], [data-theme="oled"]) .chat-panel-area {
+    --composer-inset: color-mix(in srgb, var(--app-bg) 60%, transparent);
+    --composer-inset-rim: var(--app-border);
+}
+
+[data-chat-glass] .scratchlist-entry {
+    background: var(--composer-inset, var(--glass-track));
+    box-shadow: none;
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    .composer-glass[data-glass-host],
+    [data-glass-host][data-chat-glass] {
+        background: var(--app-dialog-bg) !important;
+        outline: 1px solid var(--app-border);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+    .composer-glass > canvas,
+    [data-chat-glass] > canvas { display: none; }
+}
+
+.session-action-surface[data-chat-glass] {
+    overflow: visible;
+    padding: 0;
+}
+
+[data-chat-glass] > .session-action-scroll {
+    display: block;
+    max-height: inherit;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: inherit;
+    padding: 6px;
+}

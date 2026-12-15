@@ -20,6 +20,7 @@ import {
     useCallback,
     useEffect,
     useImperativeHandle,
+    useLayoutEffect,
     useMemo,
     useRef,
     useState
@@ -45,7 +46,10 @@ import { useActiveSuggestions } from '@/hooks/useActiveSuggestions'
 import { applySuggestion } from '@/utils/applySuggestion'
 import { usePlatform } from '@/hooks/usePlatform'
 import { usePWAInstall } from '@/hooks/usePWAInstall'
+import { StatusChevron } from './ComposerPanels'
+import { composerBackdrop } from '@/components/ui/ChatGlassSurface'
 import { GlassLayer } from '@/components/liquid-glass/glass-layer'
+import { useComposerToolbarLayout } from '@/hooks/useComposerToolbarLayout'
 import { composerOptics } from '@/components/ui/glass-optics'
 import { supportsEffort, supportsModelChange, usesModelReasoningEffort, PI_THINKING_LEVEL_LABELS } from '@hapi/protocol'
 import type { PiThinkingLevel } from '@hapi/protocol'
@@ -271,12 +275,6 @@ export function ModelEffortSettingsSection(props: {
             ))}
         </section>
     )
-}
-
-// Only the scrollport extends beneath the editor. Sampling from its shorter
-// parent would skip the overflowing messages at the bottom of the screen.
-function composerBackdrop(host: HTMLElement) {
-    return host.closest('[data-floating-composer]')?.querySelector('.chat-scroll-y') ?? null
 }
 
 export function HappyComposer(props: {
@@ -622,6 +620,40 @@ export function HappyComposer(props: {
         selection: { start: 0, end: 0 }
     })
     const [isExpanded, setIsExpanded] = useState(false)
+    const shell = useRef<HTMLDivElement>(null)
+    // In full-screen mode the same panels float below the top row. Only
+    // measure the anchor. The panel height must not move or resize the draft.
+    useLayoutEffect(() => {
+        if (!isExpanded || !props.floating) return
+        const row = shell.current?.querySelector<HTMLElement>('.chat-composer-status')
+        const tray = shell.current?.parentElement?.querySelector<HTMLElement>('.chat-panel-area')
+        if (!row || !tray) return
+        let frame: number | null = null
+        const place = () => {
+            frame = null
+            const rect = row.getBoundingClientRect()
+            tray.style.setProperty('--tray-x', rect.left + 'px')
+            tray.style.setProperty('--tray-y', rect.bottom + 'px')
+            tray.style.setProperty('--tray-width', rect.width + 'px')
+        }
+        const schedule = () => {
+            if (frame === null) frame = requestAnimationFrame(place)
+        }
+        place()
+        const observer = new ResizeObserver(schedule)
+        observer.observe(row)
+        window.visualViewport?.addEventListener('resize', schedule)
+        window.addEventListener('resize', schedule)
+        return () => {
+            if (frame !== null) cancelAnimationFrame(frame)
+            observer.disconnect()
+            window.visualViewport?.removeEventListener('resize', schedule)
+            window.removeEventListener('resize', schedule)
+            tray.style.removeProperty('--tray-x')
+            tray.style.removeProperty('--tray-y')
+            tray.style.removeProperty('--tray-width')
+        }
+    }, [isExpanded, props.floating])
     const [showSettings, setShowSettings] = useState(false)
     // A null section opens the full settings sheet, including hidden controls.
     const [settingsSection, setSettingsSection] = useState<ComposerSection>(null)
@@ -1400,7 +1432,6 @@ export function HappyComposer(props: {
         : settingsButtonRef
     const dismissSettingsWithFocus = useCallback(() => {
         const trigger = settingsAnchor.current
-            ?? settingsOverlayRef.current?.parentElement?.querySelector<HTMLButtonElement>('.chat-tools-trigger')
         dismissSettings()
         trigger?.focus({ preventScroll: true })
     }, [dismissSettings, settingsAnchor])
@@ -2191,6 +2222,7 @@ export function HappyComposer(props: {
         t
     ])
 
+    const { layout } = useComposerToolbarLayout()
     const floating = props.floating && !isExpanded
     const shellClassName = isExpanded
         ? `z-[60] flex min-h-0 flex-col bg-[var(--app-bg)] px-3 ${bottomPaddingClass} max-sm:fixed max-sm:inset-x-0 max-sm:top-0 max-sm:h-[var(--tg-viewport-stable-height,var(--app-viewport-height,100dvh))] max-sm:pt-[calc(0.5rem+env(safe-area-inset-top))] sm:absolute sm:inset-0 sm:pt-2`
@@ -2207,7 +2239,7 @@ export function HappyComposer(props: {
 
     return (
         <ComposerParkingContext.Provider value={isParkingScratchlist}>
-        <div className={"chat-composer-shell " + shellClassName} data-testid="composer-shell" data-expanded={isExpanded || undefined}>
+        <div ref={shell} className={"chat-composer-shell " + shellClassName} data-testid="composer-shell" data-expanded={isExpanded || undefined}>
             <div className={innerClassName}>
                 <ComposerPrimitive.Root className={rootClassName} onSubmit={handleSubmit}>
                     {overlays}
@@ -2221,7 +2253,18 @@ export function HappyComposer(props: {
                         />
                     ) : null}
                     <StatusBar
+                        floating={props.floating}
                         hideConnectionStatus={props.hideConnectionStatus}
+                        effortControl={!props.floating ? undefined : layout.hidden.includes('effort') ? null : effortValueLabel ? (
+                            <ControlButton type="button" data-glass-flat ref={effortValueButtonRef}
+                                className="chat-effort-trigger inline-flex items-center gap-1 rounded-full text-[0.8125rem] disabled:opacity-60"
+                                title={t('misc.effort')} aria-haspopup="dialog"
+                                aria-expanded={showSettings && settingsSection === 'effort'}
+                                disabled={modelEffortControlsDisabled} onClick={handleEffortValueToggle}>
+                                <span className="max-w-32 truncate">{effortValueLabel}</span>
+                                <StatusChevron />
+                            </ControlButton>
+                        ) : undefined}
                         active={active}
                         machineId={machineId}
                         thinking={thinking}
@@ -2458,8 +2501,9 @@ export function HappyComposer(props: {
                                 onFastModeToggle={onServiceTierChange
                                     ? () => handleServiceTierChange(displayedServiceTier === 'fast' ? 'standard' : 'fast')
                                     : undefined}
-                                contextUsage={{ contextSize, contextCacheRead, contextWindow, contextModel: contextModel ?? model, agentFlavor }}
-                                effortValueLabel={effortValueLabel}
+                                contextUsage={{ contextSize, contextCacheRead, contextWindow, contextModel: contextModel ?? model, agentFlavor,
+                                    contextSource: agentFlavor === 'codex' ? agentState?.codexContextUsage?.source : undefined }}
+                                effortValueLabel={props.floating ? undefined : effortValueLabel}
                                 effortValueDisabled={modelEffortControlsDisabled}
                                 effortValueOpen={showSettings && settingsSection === 'effort'}
                                 onEffortValueToggle={handleEffortValueToggle}

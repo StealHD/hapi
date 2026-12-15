@@ -1,5 +1,6 @@
 import type { ApiSessionClient } from '@/api/apiSession';
 import type { AgentState } from '@/api/types';
+import { codexQuestionRequestId as requestId } from '@hapi/protocol';
 import { SessionControlError } from '@hapi/protocol/rpcMethods';
 import { isIndeterminateError } from '../codexAppServerClient';
 import type { PermissionReply } from './permissions';
@@ -19,10 +20,6 @@ export type AsyncQuestion = {
         questions: Array<{ id: string; question: string; isOther: true; options: Array<{ label: string; description: string }> }>;
     };
 };
-
-function requestId(threadId: string, questionItemId: string): string {
-    return `codex-async-question:${JSON.stringify([threadId, questionItemId])}`;
-}
 
 export function asyncQuestionReplies(text: string): Array<{ questionItemId: string; question?: string; answer: string }> {
     const opening = '<send_user_message_question_reply>';
@@ -67,14 +64,16 @@ export function questionEvent(event: string, id: string): void {
     logger.debug('[Codex question]', { event, question: createHash('sha256').update(id).digest('hex').slice(0, 12) });
 }
 
-export function questionAnswerText(question: AsyncQuestion, values: string[]): string {
+function questionReply({ question, values }: { question: AsyncQuestion; values: string[] }) {
     const answer = values.filter(value => value !== 'None of the above' || question.options.includes(value))
         .map(value => !question.options.includes(value) && value.startsWith('user_note: ') ? value.slice('user_note: '.length) : value)
         .join('\n');
     if (!answer.trim()) throw new Error('An answer is required');
-    return `<send_user_message_question_reply>\n${JSON.stringify([{
-        answer, question: question.title, questionItemId: question.questionItemId
-    }])}\n</send_user_message_question_reply>`;
+    return { answer, question: question.title, questionItemId: question.questionItemId };
+}
+
+export function questionAnswerText(replies: { question: AsyncQuestion; values: string[] }[]): string {
+    return `<send_user_message_question_reply>\n${JSON.stringify(replies.map(questionReply))}\n</send_user_message_question_reply>`;
 }
 
 /** Reuses the existing question UI; replies are native user input, never RPC responses. */
@@ -122,15 +121,23 @@ export class SharedCodexAsyncQuestions {
 
     isResolved(id: string): boolean { return this.completed.get(id)?.status === 'resolved'; }
 
-    setDesktopAnswer(id: string, status: DesktopAnswer | undefined): void {
-        const pending = this.pending.get(id);
-        if (!pending || this.closed || pending.desktopAnswer === status) return;
-        pending.desktopAnswer = status;
-        pending.submitted = !!status && status !== 'ready';
-        this.session.updateAgentState(state => {
-            const request = state.requests?.[id];
-            if (!request) return state;
-            return { ...state, requests: { ...state.requests, [id]: { ...request, desktopAnswer: status } } };
+    setDesktopAnswers(ids: string[], status: DesktopAnswer | undefined): void {
+        if (this.closed) return;
+        const updates: { id: string; turnId?: string }[] = [];
+        for (const id of ids) {
+            const pending = this.pending.get(id);
+            if (!pending || pending.desktopAnswer === status) continue;
+            pending.desktopAnswer = status;
+            pending.submitted = !!status && status !== 'ready';
+            updates.push({ id, turnId: status ? pending.turnId : undefined });
+        }
+        if (!updates.length) return;
+        this.update(state => {
+            const requests = { ...state.requests };
+            for (const { id, turnId } of updates) {
+                if (requests[id]) requests[id] = { ...requests[id], desktopAnswer: status, desktopQuestionTurnId: turnId };
+            }
+            return { ...state, requests };
         });
     }
 
@@ -277,7 +284,7 @@ export class SharedCodexAsyncQuestions {
         const raw = reply.answers?.[question.questionItemId];
         const values = Array.isArray(raw) ? raw : raw?.answers;
         if (!values?.length) throw new Error('An answer is required');
-        const text = questionAnswerText(question, values);
+        const text = questionAnswerText([{ question, values }]);
         pending.submitted = true;
         try {
             await this.submit(question.threadId, text, `${question.id}:answer`);

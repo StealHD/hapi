@@ -886,6 +886,7 @@ test('floats the count and reset over the filter options and above the keyboard'
         const optionBounds = (await lastOption.boundingBox())!
         return scrollTop > 0 && optionBounds.y + optionBounds.height <= (await reset.boundingBox())!.y
     }).toBe(true)
+    await expect.poll(() => scrollShade(card.locator(':scope > :first-child'), '::after')).toEqual({ active: true, blur: false })
     expect((await reset.boundingBox())!.y).toBeCloseTo(resetTop, 0)
     await expect.poll(canTapReset).toBe(true)
     const input = panel.getByRole('searchbox')
@@ -1230,6 +1231,7 @@ test('an empty list with no authorized roots keeps all four destinations', async
 
 test('a regular phone browser keeps the top toolbar and install prompt', async ({ page }) => {
     await openList(page, { displayMode: 'browser' })
+    await expect(page.locator('[data-workspace-pwa]')).toHaveCount(0)
     await expectListScrollbar(page, 'left')
     const toolbar = page.getByTestId('session-list-header-row')
     await expect(toolbar).toBeVisible()
@@ -1509,6 +1511,16 @@ test('standalone titles stay centered between tappable controls at 320px', async
     await expectCenteredHeading(header)
 })
 
+function scrollShade(heading: Locator, pseudo = '::before') {
+    return heading.evaluate((element, pseudo) => {
+        const layer = getComputedStyle(element, pseudo)
+        return {
+            active: layer.content !== 'none' && layer.backgroundImage.includes('linear-gradient'),
+            blur: (layer.getPropertyValue('backdrop-filter') || layer.getPropertyValue('-webkit-backdrop-filter')).includes('blur(')
+        }
+    }, pseudo)
+}
+
 test('glass heading keeps the first row clear and the activity control clickable over scrolling sessions', async ({ page }) => {
     await openList(page, { layout: 'default', multipleMachines: true, archivedPerProject: 3 })
     const heading = page.locator('.session-list-pwa .session-list-heading')
@@ -1521,10 +1533,8 @@ test('glass heading keeps the first row clear and the activity control clickable
     await expect(logo).toBeVisible()
     const mark = (await logo.boundingBox())!
     expect(mark.x + mark.width).toBeLessThan((await heading.locator('h1 span').boundingBox())!.x)
-    await expect.poll(() => heading.evaluate(element => {
-        const layer = getComputedStyle(element, '::before')
-        return layer.getPropertyValue('backdrop-filter') || layer.getPropertyValue('-webkit-backdrop-filter')
-    })).toContain('blur(')
+    const headerShade = () => scrollShade(heading)
+    await expect.poll(headerShade).toEqual({ active: false, blur: false })
     const rect = (await heading.boundingBox())!
     expect((await row.boundingBox())!.y).toBeGreaterThanOrEqual(rect.y + rect.height - 1)
     expect((await scroll.boundingBox())!.y).toBeLessThan(rect.y + rect.height - 1)
@@ -1539,6 +1549,10 @@ test('glass heading keeps the first row clear and the activity control clickable
         await expectRedBackdrop(activity)
         await scroll.evaluate(node => node.style.removeProperty('background-color'))
     }
+    await scroll.evaluate(node => { node.scrollTop = 36 })
+    await expect.poll(headerShade).toEqual({ active: true, blur: false })
+    await scroll.evaluate(node => { node.scrollTop = 0 })
+    await expect.poll(headerShade).toEqual({ active: false, blur: false })
     await scroll.evaluate(node => { node.scrollTop = 36 })
     await expect.poll(async () => (await row.boundingBox())!.y).toBeLessThan(rect.y + rect.height - 1)
     expect((await heading.boundingBox())!.y).toBeCloseTo(rect.y, 0)
@@ -1566,4 +1580,98 @@ test('project search stays above the list and remains editable while scrolled', 
     await search.fill('HAPI')
     await expect(search).toHaveValue('HAPI')
     await expect(scroll.getByRole('button', { name: /HAPI/ }).first()).toBeVisible()
+})
+
+test('PWA scroll shading stays on its own page, including retained sessions and settings subpages', async ({ page }) => {
+    await openList(page, { layout: 'default', archivedPerProject: 3 })
+    await page.setViewportSize({ width: 393, height: 540 })
+    const list = page.locator('[data-scroll-restoration-id="session-list"]')
+    const actions = dock(page)
+    const check = (header: Locator, active: boolean) => expect.poll(() => scrollShade(header)).toEqual({ active, blur: false })
+    await expect(list.locator('[data-session-row-id]').first()).toBeVisible()
+    await list.evaluate(el => { el.scrollTop = 100 })
+    await check(page.locator('.session-list-pwa .session-list-heading'), true)
+    await actions.getByRole('button', { name: '设置' }).tap()
+    const settings = page.locator('.settings-page-header')
+    await check(settings, false)
+    await page.getByRole('navigation', { name: '设置' }).getByRole('button', { name: /^显示/ }).tap()
+    await expect(settings.getByText('显示', { exact: true })).toBeVisible()
+    await check(settings, false)
+    await page.locator('main.app-scroll-y').evaluate(el => { el.scrollTop = 80 })
+    await check(settings, true)
+    await actions.getByRole('button', { name: '创建项目' }).tap()
+    const pageBar = page.locator('header.workspace-page-bar')
+    await expect(page.locator('.project-basics')).toBeVisible()
+    await check(pageBar, false)
+    await page.locator('.project-scroll').evaluate(el => { el.scrollTop = 84 })
+    await check(pageBar, true)
+    await actions.getByRole('button', { name: '浏览' }).tap()
+    await expect(pageBar.getByRole('heading', { name: '浏览' })).toBeVisible()
+    await check(pageBar, false)
+    await findButton(page).tap()
+    await check(page.locator('.session-list-pwa .session-list-heading'), true)
+    await list.evaluate(el => { el.scrollTop = 0 })
+    await check(page.locator('.session-list-pwa .session-list-heading'), false)
+})
+
+test('PWA transcript and outline fade their own scrolling edge without blurring the heading', async ({ page }) => {
+    await openList(page, { layout: 'default' })
+    const now = Date.now()
+    const items = Array.from({ length: 30 }, (_, index) => ({
+        messageId: 'prompt-' + index, label: '回顾问题 ' + index, seq: index + 1, createdAt: now + index, invokedAt: now + index
+    }))
+    await page.route('**/sessions/chat-0/messages*', route => route.fulfill({ json: {
+        messages: items.map(item => ({ ...item, id: item.messageId, content: { role: 'user', content: { type: 'text', text: item.label } } })),
+        page: { direction: 'latest', limit: 50, epoch: 0, hasMore: false }
+    } }))
+    await page.route('**/sessions/chat-0/outline*', route => route.fulfill({ json: {
+        items, page: { epoch: 0, hasMore: false, nextBeforeAt: null, nextBeforeSeq: null, reset: false }
+    } }))
+    await page.locator('[data-session-row-id="chat-0"] .session-list-item').first().tap()
+    const header = page.locator('.chat-header')
+    await expect(header).toBeVisible()
+    await expect.poll(() => scrollShade(header)).toEqual({ active: false, blur: false })
+    await expect.poll(() => scrollShade(page.locator('[data-thread-reading-area]'))).toEqual({ active: true, blur: false })
+    await header.getByRole('button', { name: '更多操作' }).tap()
+    await page.getByRole('menuitem', { name: '会话大纲' }).tap()
+    const outline = page.locator('[data-conversation-outline]')
+    const toolbar = outline.locator('[data-outline-toolbar]')
+    await expect.poll(() => scrollShade(toolbar, '::after')).toEqual({ active: true, blur: false })
+    await outline.locator('.app-scroll-y').evaluate(el => { el.scrollTop = 0 })
+    await expect.poll(() => scrollShade(toolbar, '::after')).toEqual({ active: false, blur: false })
+    await expect(toolbar.getByRole('searchbox')).toBeVisible()
+    await toolbar.getByRole('button', { name: '关闭' }).tap()
+    await expect(outline).toHaveCount(0)
+    await expect.poll(() => scrollShade(header)).toEqual({ active: false, blur: false })
+})
+
+test('PWA context details follow live root state when the loaded page only has cumulative usage', async ({ page }) => {
+    let deliver!: (body: string) => void
+    const eventStream = new Promise<string>(resolve => { deliver = resolve })
+    await openList(page, { layout: 'default', eventStream })
+    await page.route('**/sessions/chat-0/messages*', route => route.fulfill({ json: {
+        messages: [{
+            id: 'billing', seq: 1, createdAt: Date.now(), content: { role: 'agent', content: {
+                type: 'codex', data: { type: 'token_count', info: { total: { inputTokens: 9_123_000, outputTokens: 3_000 } } }
+            } }
+        }],
+        page: { direction: 'latest', limit: 50, epoch: 0, hasMore: false }
+    } }))
+    await page.locator('[data-session-row-id="chat-0"] .session-list-item').first().tap()
+    const context = page.getByRole('button', { name: '上下文详情' })
+    await expect(context).toHaveAccessibleDescription('暂未上报上下文用量')
+    await context.tap()
+    const details = page.getByRole('dialog', { name: '上下文详情' })
+    await expect(details).toContainText('暂未上报上下文用量')
+    const usage = { contextSize: 90_000, cacheRead: 86_000, contextWindow: 258_000, updatedAt: Date.now(), source: 'live' }
+    const event = (version: number, codexContextUsage: typeof usage | null) => 'data: ' + JSON.stringify({
+        type: 'session-updated', sessionId: 'chat-0', data: { agentState: { version, value: { codexContextUsage } } }
+    }) + '\n\n'
+    deliver(event(3, usage) + event(2, null))
+    await expect(context).toHaveAccessibleDescription('使用：90k（35%）')
+    await expect(details).toContainText('窗口：258k')
+    await expect(details).toContainText('缓存：86k')
+    await expect(details).toContainText('剩余：168k（65%）')
+    await expect(details).toContainText('Codex 实时上报')
+    await expect(details).toBeInViewport({ ratio: 1 })
 })

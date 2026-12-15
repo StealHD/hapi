@@ -4,7 +4,8 @@ import {
     getPendingRequestEntries,
     getPendingRequestNavigationTarget,
     getPendingRequestReferenceId,
-    getPendingRequestStatusText
+    getPendingRequestStatusText,
+    isDesktopQuestionGroup
 } from './pendingRequests'
 
 describe('pending request helpers', () => {
@@ -21,6 +22,18 @@ describe('pending request helpers', () => {
         expect(getPendingRequestStatusText(entries.slice(0, 1), t)).toBe('misc.inputRequired:')
         expect(getPendingRequestStatusText(entries.slice(1), t)).toBe('misc.permissionRequired:')
         expect(getPendingRequestStatusText(entries, t)).toBe('misc.pendingRequests:2')
+    })
+
+    it('bypasses the status menu only for native questions from the same verified turn', () => {
+        const root = { tool: 'request_user_input', arguments: { isBlocking: false },
+            desktopAnswer: 'ready' as const, desktopQuestionTurnId: 'turn' }
+        expect(isDesktopQuestionGroup(getPendingRequestEntries({ a: root, b: root }))).toBe(true)
+        for (const b of [
+            { ...root, desktopQuestionTurnId: 'other' },
+            { ...root, desktopAnswer: undefined },
+            { ...root, arguments: { isBlocking: true } },
+            { tool: 'Bash', arguments: { command: 'pwd' } },
+        ]) expect(isDesktopQuestionGroup(getPendingRequestEntries({ a: root, b }))).toBe(false)
     })
 
     it('uses a correlated tool id whenever the agent supplies one', () => {

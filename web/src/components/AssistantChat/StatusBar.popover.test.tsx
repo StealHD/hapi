@@ -9,7 +9,7 @@ describe('StatusBar and composer context details', () => {
         localStorage.clear()
     })
 
-    it('localizes connection labels and offsets the whole left status', () => {
+    it('keeps online quota details reachable without making offline status interactive', () => {
         localStorage.setItem('hapi-lang', 'zh-CN')
         const { rerender } = render(
             <I18nProvider>
@@ -20,8 +20,7 @@ describe('StatusBar and composer context details', () => {
         const onlineLabel = screen.getByText('在线')
         expect(onlineLabel.className.split(' ')).not.toContain('top-px')
         expect(onlineLabel.previousElementSibling?.className.split(' ')).not.toContain('top-px')
-        expect(onlineLabel.parentElement?.className.split(' ')).toContain('top-px')
-        expect(onlineLabel.parentElement?.className.split(' ')).toContain('sm:top-0.5')
+        expect(onlineLabel.closest('button')).toHaveAttribute('aria-haspopup', 'dialog')
 
         rerender(
             <I18nProvider>
@@ -34,8 +33,7 @@ describe('StatusBar and composer context details', () => {
         expect(offlineLabel.className.split(' ')).not.toContain('top-px')
         expect(offlineLabel.previousElementSibling?.className.split(' ')).toContain('bg-[var(--app-hint)]')
         expect(offlineLabel.previousElementSibling?.className.split(' ')).not.toContain('top-px')
-        expect(offlineLabel.parentElement?.className.split(' ')).toContain('top-px')
-        expect(offlineLabel.parentElement?.className.split(' ')).toContain('sm:top-0.5')
+        expect(offlineLabel.closest('button')).toBeNull()
 
         rerender(
             <I18nProvider>
@@ -46,8 +44,7 @@ describe('StatusBar and composer context details', () => {
         const thinkingLabel = screen.getByText('思考中…')
         expect(thinkingLabel.className.split(' ')).not.toContain('top-px')
         expect(thinkingLabel.previousElementSibling?.className.split(' ')).not.toContain('top-px')
-        expect(thinkingLabel.parentElement?.className.split(' ')).toContain('top-px')
-        expect(thinkingLabel.parentElement?.className.split(' ')).toContain('sm:top-0.5')
+        expect(thinkingLabel.closest('button')).toHaveAttribute('aria-haspopup', 'dialog')
     })
 
     it('uses an effort-only reasoning label on mobile and the full label on desktop', () => {
@@ -186,8 +183,7 @@ describe('StatusBar and composer context details', () => {
         expect(rightStatusGroup?.className.split(' ')).toContain('items-baseline')
         expect(connectionLabel.className.split(' ')).not.toContain('top-px')
         expect(connectionLabel.previousElementSibling?.className.split(' ')).not.toContain('top-px')
-        expect(connectionLabel.parentElement?.className.split(' ')).toContain('top-px')
-        expect(connectionLabel.parentElement?.className.split(' ')).toContain('sm:top-0.5')
+        expect(connectionLabel.closest('button')).toHaveAttribute('aria-haspopup', 'dialog')
         expect(leftStatusGroup?.className.split(' ')).toContain('gap-2')
         expect(leftStatusGroup?.className.split(' ')).not.toContain('sm:gap-3')
         expect(rightStatusGroup?.className.split(' ')).toContain('gap-2')

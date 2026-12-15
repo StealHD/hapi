@@ -114,7 +114,9 @@ vi.mock('@/hooks/useActiveWord', () => ({ useActiveWord: () => null }))
 vi.mock('@/hooks/useActiveSuggestions', () => ({ useActiveSuggestions: () => [[], -1, () => {}, () => {}, () => {}] }))
 vi.mock('@/components/ChatInput/FloatingOverlay', () => ({ FloatingOverlay: ({ children }: { children: ReactNode }) => <>{children}</> }))
 vi.mock('@/components/ChatInput/Autocomplete', () => ({ Autocomplete: () => null }))
-vi.mock('@/components/AssistantChat/StatusBar', () => ({ StatusBar: () => null }))
+vi.mock('@/components/AssistantChat/StatusBar', () => ({
+    StatusBar: ({ effortControl }: { effortControl?: ReactNode }) => effortControl ?? null,
+}))
 
 function renderComposer(agentFlavor: string, overrides: Partial<Parameters<typeof HappyComposer>[0]> = {}) {
     render(
@@ -141,11 +143,6 @@ function picker(section: 'model' | 'effort' | 'permission' | 'settings') {
     const panel = document.querySelector<HTMLElement>('[data-composer-picker]')
     expect(panel).toHaveAttribute('data-composer-picker', section)
     return within(panel!)
-}
-
-function moreTools() {
-    fireEvent.click(screen.getByRole('button', { name: 'More tools' }))
-    return within(screen.getByRole('dialog', { name: 'More tools' }))
 }
 
 describe('HappyComposer configuration controls', () => {
@@ -245,6 +242,25 @@ describe('HappyComposer configuration controls', () => {
         expect(screen.getByRole('button', { name: 'Default effort' })).toBeTruthy()
     })
 
+    it('anchors one effort picker above the PWA toolbar and respects hidden effort', () => {
+        const options = {
+            phoneLayout: true, floating: true, effort: undefined,
+            modelReasoningEffort: null, onModelReasoningEffortChange: vi.fn(),
+        }
+        renderComposer('codex', options)
+        const effort = screen.getByRole('button', { name: 'Default effort' })
+        expect(screen.getByTestId('composer-toolbar-items')).not.toContainElement(effort)
+        fireEvent.click(effort)
+        fireEvent.click(picker('effort').getByRole('button', { name: 'High' }))
+        expect(options.onModelReasoningEffortChange).toHaveBeenCalledWith('high')
+        cleanup()
+
+        runtime.toolbarLayout = { mode: 'left', left: ['context', 'expand'], right: [], hidden: ['effort'] }
+        renderComposer('codex', options)
+        expect(screen.queryByRole('button', { name: 'Default effort' })).toBeNull()
+        expect(screen.getByRole('button', { name: 'Context details' })).toBeEnabled()
+    })
+
     it('switches directly between independent model, effort and permission pickers on phones', () => {
         runtime.narrowViewport = true
         const onPermissionModeChange = vi.fn()
@@ -260,8 +276,8 @@ describe('HappyComposer configuration controls', () => {
         const model = screen.getByRole('button', { name: 'GPT-5.6' })
         const effort = screen.getByRole('button', { name: 'High' })
         const permission = screen.getByRole('button', { name: 'Permission Mode · Default' })
-        expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull()
-        expect(screen.queryByRole('button', { name: 'Expand message editor' })).toBeNull()
+        expect(screen.getByRole('button', { name: 'Settings' })).toBeEnabled()
+        expect(screen.getByRole('button', { name: 'Expand message editor' })).toBeEnabled()
         fireEvent.click(model)
         expect(model).toHaveAttribute('aria-expanded', 'true')
         expect(picker('model').getByRole('button', { name: 'GPT-5.6', pressed: true })).toBeInTheDocument()
@@ -359,14 +375,13 @@ describe('HappyComposer configuration controls', () => {
         expect(onServiceTierChange).toHaveBeenCalledWith('fast')
     })
 
-    it('keeps fast mode and settings in More tools without editor expansion on phones', () => {
+    it('keeps fast mode, settings and expansion accessible on phones', () => {
         runtime.narrowViewport = true
         const onServiceTierChange = vi.fn()
         renderComposer('codex', { serviceTier: 'fast', onServiceTierChange })
-        expect(screen.queryByRole('button', { name: 'Fast Mode' })).toBeNull()
-        const tools = moreTools()
+        const tools = within(screen.getByTestId('composer-toolbar-items'))
         expect(tools.getByRole('button', { name: 'Settings' })).toBeEnabled()
-        expect(tools.queryByRole('button', { name: 'Expand message editor' })).toBeNull()
+        expect(tools.getByRole('button', { name: 'Expand message editor' })).toBeEnabled()
         const fast = tools.getByRole('button', { name: 'Fast Mode' })
         expect(fast).toHaveAttribute('aria-pressed', 'true')
         fireEvent.click(fast)
@@ -445,7 +460,7 @@ describe('HappyComposer configuration controls', () => {
         expect(screen.queryByText('Effort')).toBeNull()
     })
 
-    it('keeps the gear reachable on narrow viewports even when the toolbar layout hides it', () => {
+    it('does not restore user-hidden buttons on narrow viewports', () => {
         runtime.narrowViewport = true
         runtime.toolbarLayout = {
             mode: 'left',
@@ -454,14 +469,9 @@ describe('HappyComposer configuration controls', () => {
             hidden: ['settings', 'abort'],
         }
         renderComposer('claude')
-        // A persisted custom layout without visible pickers still needs a way
-        // to access all three configuration sections.
         expect(screen.queryByRole('button', { name: 'Sonnet 4' })).toBeNull()
-        fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
-        const settings = picker('settings')
-        expect(settings.getByText('Model')).toBeInTheDocument()
-        expect(settings.getByText('Effort')).toBeInTheDocument()
-        expect(settings.getByText('Permission Mode')).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull()
+        expect(screen.getByRole('button', { name: 'Expand message editor' })).toBeEnabled()
     })
 
     it('keeps the Pi settings gear live mid-turn on narrow viewports', () => {
@@ -476,7 +486,7 @@ describe('HappyComposer configuration controls', () => {
         // Both direct controls and the fallback menu stay live mid-turn (#1442).
         expect(screen.getByRole('button', { name: 'Gemini 2.5 Pro' })).toBeEnabled()
         expect(screen.getByRole('button', { name: 'High' })).toBeEnabled()
-        const gear = moreTools().getByRole('button', { name: 'Settings' })
+        const gear = screen.getByRole('button', { name: 'Settings' })
         expect(gear).not.toBeDisabled()
         fireEvent.click(gear)
         expect(picker('settings').getByRole('button', { name: 'Gemini 2.5 Pro', pressed: true })).toBeEnabled()

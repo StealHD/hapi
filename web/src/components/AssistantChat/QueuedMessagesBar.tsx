@@ -1,6 +1,9 @@
+import { createPortal } from 'react-dom'
+import { ComposerGlass, useChatGlass } from '@/components/ui/ChatGlassSurface'
+import { StatusChevron, useComposerPanels } from './ComposerPanels'
 import { ControlButton } from '@/components/ui/glass-controls'
 import { useAui, useAuiState } from '@assistant-ui/react'
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ApiClient } from '@/api/client'
 import { getMessageWindowState, subscribeMessageWindow } from '@/lib/message-window-store'
 import { isQueuedForInvocation } from '@/lib/messages'
@@ -225,6 +228,19 @@ export function QueuedMessagesBar({
     deliveryActive?: boolean
 }) {
     const queued = useQueuedMessages(sessionId)
+    const panels = useComposerPanels()
+    const glass = useChatGlass()
+    const panelId = useId()
+    const slot = panels?.queueSlot
+    const [expandedSession, setExpandedSession] = useState<string | null>(null)
+    const expanded = slot ? panels.queueOpen : queued.length > 1 && expandedSession === sessionId
+    const setQueueOpen = panels?.setQueueOpen
+    useEffect(() => {
+        if (!slot || !queued.length) setQueueOpen?.(false)
+    }, [slot, queued.length, setQueueOpen])
+    useEffect(() => {
+        if (queued.length < 2 || sessionId !== expandedSession) setExpandedSession(null)
+    }, [sessionId, expandedSession, queued.length])
     const assistantApi = useAui()
     const composerText = useAuiState((state) => state.composer.text)
     const cancelMutation = useCancelQueuedMessage(api)
@@ -335,22 +351,61 @@ export function QueuedMessagesBar({
         return null
     }
 
+    // Keep the queue actions outside the form. Only the compact trigger
+    // belongs in the PWA composer, including when just one message remains.
+    const toggle = slot && createPortal(
+        <>
+            <ComposerGlass />
+            <ControlButton type="button" className="chat-queue-trigger"
+                data-testid="queue-toggle" data-panel-trigger="queue" aria-controls={panelId} aria-expanded={expanded}
+                aria-label={t('queuedMessages.count', { count: queued.length })}
+                onClick={() => setQueueOpen?.(!expanded)}>
+                <ClockIcon />
+                <span className="chat-queue-label">{t('queuedMessages.short')}</span>
+                <span className="chat-queue-count tabular-nums">{queued.length}</span>
+                <StatusChevron />
+            </ControlButton>
+        </>,
+        slot
+    )
+
+    const closing = Boolean(slot && panels?.closing === 'queue')
+    const visible = !slot || expanded || closing
+    const rows = expanded || closing ? queued : queued.slice(0, 1)
     return (
         <div
+            id={panelId}
+            data-testid="queue-panel"
+            hidden={!visible}
+            inert={closing}
+            aria-hidden={closing || undefined}
+            data-composer-panel={slot ? 'queue' : undefined}
+            data-open={slot && expanded ? '' : undefined}
             role="status"
             aria-label={`${queued.length} queued message${queued.length === 1 ? '' : 's'} pending invocation`}
             className="mx-auto w-full max-w-content"
         >
-            <div className="px-3 pb-0 pt-2 text-sm text-[var(--app-fg-muted)]">
-                <div className="flex items-center gap-1.5 mb-1.5 text-xs font-medium text-[var(--app-hint)]">
-                    <ClockIcon />
-                    <span>Queued</span>
-                </div>
+            {toggle}
+            <div className="chat-queue mx-3 mt-2 pb-0 text-sm text-[var(--app-fg-muted)]"
+                data-chat-glass={glass ? 'bar' : undefined}
+                data-queue-expanded={slot || queued.length > 1 ? expanded || closing : undefined}>
+                {glass && visible && <ComposerGlass />}
+                {!slot && queued.length > 1 ? (
+                    <ControlButton type="button" data-glass-flat aria-expanded={expanded}
+                        className="flex min-h-8 items-center gap-1.5 rounded-full px-2 text-xs font-medium text-[var(--app-hint)]"
+                        onClick={() => setExpandedSession(expanded ? null : sessionId)}>
+                        <ClockIcon />
+                        {t('queuedMessages.count', { count: queued.length })}
+                        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" className={expanded ? 'rotate-180' : undefined}>
+                            <path d="m3 5 3 3 3-3" />
+                        </svg>
+                    </ControlButton>
+                ) : null}
                 <ul
                     className="flex flex-col gap-1.5 max-h-32 sm:max-h-48 overflow-y-auto"
                     aria-label="Queued messages"
                 >
-                    {queued.map((msg) => {
+                    {visible && rows.map((msg) => {
                         const preview = getQueuedMessagePreview(msg)
                         const { text, attachmentNames } = preview
                         const editText = getQueuedMessageEditText(preview)
@@ -524,7 +579,7 @@ export function QueuedMessagesBar({
                             >
                                 <div className="flex-1 min-w-0">
                                     {text ? (
-                                        <span className="line-clamp-3 whitespace-pre-wrap break-words text-[var(--app-fg)]">
+                                        <span className={expanded || queued.length === 1 ? 'line-clamp-3 whitespace-pre-wrap break-words text-[var(--app-fg)]' : 'block truncate text-[var(--app-fg)]'}>
                                             {text}
                                         </span>
                                     ) : null}

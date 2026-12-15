@@ -1,6 +1,8 @@
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
+import type { CodexContextUsage } from '@hapi/protocol/schemas';
+import { belongsToRoot, codexContextUsage } from './codexContextUsage';
 import { CODEX_WEBSOCKET_MAX_PAYLOAD } from '../websocketLimits';
 
 function record(value: unknown): Record<string, unknown> {
@@ -8,6 +10,7 @@ function record(value: unknown): Record<string, unknown> {
 }
 function text(value: unknown): string | undefined { return typeof value === 'string' && value.length ? value : undefined; }
 
+export type CodexContextReading = { value: CodexContextUsage | null; updatedAt: number };
 export type CodexCompactionInfo = { summary?: string; estimatedTokensAfter?: number };
 
 /** Reads only the path supplied for this thread by native thread/read or resume.
@@ -19,7 +22,9 @@ export class CodexCompactionSummaryLookup {
     private identity?: string;
     private offset = 0;
     private mtime = 0;
-    private partial = Buffer.alloc(0);
+    private partial: Buffer[] = [];
+    private model?: string;
+    private context?: CodexContextReading;
     private verified = false;
     private first = true;
     private turn?: string;
@@ -30,8 +35,13 @@ export class CodexCompactionSummaryLookup {
     constructor(private readonly threadId: string) {}
 
     private reset(): void {
-        this.offset = 0; this.partial = Buffer.alloc(0); this.verified = false; this.first = true;
+        this.offset = 0; this.partial = []; this.model = undefined; this.context = undefined; this.verified = false; this.first = true;
         this.turn = undefined; this.pending = undefined; this.compactions.clear();
+    }
+
+    private timestamp(event: Record<string, unknown>): number {
+        const timestamp = Date.parse(text(event.timestamp) ?? '');
+        return timestamp >= 0 ? timestamp : Math.max(0, Math.trunc(this.mtime));
     }
 
     private line(line: string): void {
@@ -41,12 +51,29 @@ export class CodexCompactionSummaryLookup {
         const payload = record(event.payload);
         if (this.first) {
             this.first = false;
-            const ids = [text(payload.id), text(payload.session_id)].filter(Boolean);
+            const ids = [payload.id, payload.session_id].filter(id => id != null);
             this.verified = event.type === 'session_meta' && ids.length > 0 && ids.every(id => id === this.threadId);
             return;
         }
         if (!this.verified) return;
+        // One verified, incremental scan supplies both history projections.
+        // A checkpoint invalidates the pre-compaction context even if the
+        // recomputed usage has not yet been flushed.
+        if (event.type === 'session_meta' && [payload.id, payload.session_id].some(id => id != null && id !== this.threadId)) {
+            this.verified = false;
+            return;
+        }
+        if (event.type === 'turn_context' && belongsToRoot(event, this.threadId) && belongsToRoot(payload, this.threadId)) {
+            this.model = text(payload.model);
+        }
+        if (event.type === 'event_msg' && payload.type === 'token_count'
+            && belongsToRoot(event, this.threadId) && belongsToRoot(payload, this.threadId)) {
+            const usage = codexContextUsage(this.threadId, payload.info, 'rollout', this.timestamp(event), this.model);
+            if (usage) this.context = { value: usage, updatedAt: usage.updatedAt };
+        }
         if (event.type === 'compacted') {
+            if (!belongsToRoot(event, this.threadId) || !belongsToRoot(payload, this.threadId)) return;
+            this.context = { value: null, updatedAt: this.timestamp(event) };
             const turn = text(record(payload.resume_metadata).last_started_turn_id);
             if (!turn || turn !== this.turn) { this.pending = undefined; return; }
             this.pending = { turn, info: typeof payload.message === 'string' && payload.message.trim() ? { summary: payload.message } : {},
@@ -113,13 +140,32 @@ export class CodexCompactionSummaryLookup {
                 const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, stat.size - this.offset), this.offset);
                 if (!bytesRead) break;
                 this.offset += bytesRead;
-                const chunk = Buffer.concat([this.partial, buffer.subarray(0, bytesRead)]);
+                const chunk = buffer.subarray(0, bytesRead);
                 let start = 0; let end: number;
-                while ((end = chunk.indexOf(10, start)) !== -1) { this.line(chunk.subarray(start, end).toString('utf8')); start = end + 1; }
-                this.partial = Buffer.from(chunk.subarray(start));
+                while ((end = chunk.indexOf(10, start)) !== -1) {
+                    const tail = chunk.subarray(start, end);
+                    // Join a long line once, not once per 64 KiB block.
+                    this.line((this.partial.length ? Buffer.concat([...this.partial, tail]) : tail).toString('utf8'));
+                    this.partial = [];
+                    start = end + 1;
+                }
+                if (start < bytesRead) this.partial.push(Buffer.from(chunk.subarray(start)));
             }
             return this.first || this.verified;
         } finally { await handle.close(); }
+    }
+
+    latestContext(thread: unknown): Promise<CodexContextReading | undefined> {
+        const result = this.work.catch(() => {}).then(async () => {
+            const source = record(thread); const path = text(source.path);
+            if (source.id !== this.threadId || !path || !isAbsolute(path) || source.parentThreadId || source.attachedToThreadId) return;
+            try {
+                if (await this.scan(path)) return this.context;
+            } catch { this.reset(); }
+            return undefined;
+        });
+        this.work = result;
+        return result;
     }
 
     find(thread: unknown, turnId: string, itemId: string, options?: {

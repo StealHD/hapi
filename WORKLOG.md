@@ -9,21 +9,6 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
 {
   "control_topics": ["verification"],
   "recorded_on": "2026-12-10",
-  "result": "手机独立 PWA 会话列表将首行移出状态栏模糊区域，只预留一次底部安全区，并在回到前台时重新测量键盘与底栏的位置。",
-  "status": "completed",
-  "task_id": "2026-12-10-hapi-pwa-viewport-edges",
-  "unresolved": ["iPhone 主屏幕 PWA 的系统合成效果待真机确认。"],
-  "validation": [
-    "Web 类型检查和 320 项会话列表相关测试通过。",
-    "Chromium 和 WebKit 共 28 项浏览器测试通过，覆盖偏短的冷启动视口、键盘弹出及收起、没有 resize 事件的前台恢复、滚动及普通网页。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": ["verification"],
-  "recorded_on": "2026-12-10",
   "result": "手机 PWA 在列表空白处轻点即可收起搜索与筛选。搜索范围、筛选类别和更多选项加入短过渡，搜索和筛选即时生效。",
   "status": "completed",
   "task_id": "2026-12-10-hapi-pwa-search-panel-interactions",
@@ -381,6 +366,27 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   "validation": [
     "临时 Hub、手机模式浏览器和两个独立 Codex 进程验证原线程在下一轮调用对应测试工具，模型和桌面唤醒回调使用模拟实现。",
     "Chrome 和 WebKit 移动视口的 8 项测试通过，覆盖一键回答、备注、折叠与重复发送保护。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "interface",
+    "verification"
+  ],
+  "recorded_on": "2026-12-15",
+  "result": "本地 pr 收录 PWA 会话输入栏、草稿夹同款浮层、逐题选择后确认、Mac 控制状态、模型与用量详情、历史大纲和顶部滚动修复。Hub 与 Runner 支持同轮多题校验、排队去重和上下文数据。范围限本地，未推送、发布或部署。",
+  "status": "completed",
+  "task_id": "2026-12-15-hapi-pwa-composer-desktop-questions",
+  "unresolved": [
+    "全量 CLI 测试中 OpenCode 的 Linux ss 用例在 macOS 上失败，原分支也可复现。隔离验证显式指定 Linux 后该文件的 42 项通过。",
+    "移动端使用浏览器模拟验证，尚未在正式环境升级或进行 iPhone 真机复测。"
+  ],
+  "validation": [
+    "全仓类型检查通过。Hub 2578 项、Shared 649 项、Relay 118 项、CLI 相关测试 532 项通过，CLI 相关测试另有 25 项跳过。",
+    "Web 构建通过，5322 项单元测试通过，另有 1 项预期失败。Chrome 和 WebKit 共 48 项回归通过，覆盖浮层、玻璃样式、输入框焦点与滚动位置。"
   ]
 }
 ```

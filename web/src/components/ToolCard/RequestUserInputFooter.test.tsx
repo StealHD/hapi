@@ -17,6 +17,7 @@ vi.mock('@/lib/use-translation', () => ({
 }))
 
 import { RequestUserInputFooter } from './RequestUserInputFooter'
+import { PermissionControlProvider } from './PermissionControl'
 import { AskUserQuestionFooter } from './AskUserQuestionFooter'
 
 const choice = { id: 'choice', question: 'Choose', isOther: true, options: [{ label: 'Alpha' }, { label: 'Beta' }] }
@@ -51,6 +52,48 @@ function makeTool(input: unknown): ChatToolCall {
 }
 
 describe('RequestUserInputFooter', () => {
+    it('renders compact letter choices in PWA without changing the submitted answer token', async () => {
+        const input = { isBlocking: false, questions: [{
+            ...choice, options: [{ label: 'A', description: 'Project list' }, { label: 'Review', description: 'Check **changes**' }]
+        }] }
+        const answer = vi.fn().mockResolvedValue({ status: 'queued' })
+        const dismiss = vi.fn()
+        const api = { answerDesktopQuestion: answer, denyPermission: dismiss } as unknown as ApiClient
+        const request = { tool: 'request_user_input', arguments: input, desktopAnswer: 'ready' as const, createdAt: 1 }
+        render(
+            <PermissionControlProvider api={api} sessionId="preview" mode="queue" active onRefresh={vi.fn()}
+                agentState={{ requests: { 'permission-1': request } }}>
+                <RequestUserInputFooter api={api} sessionId="preview" tool={makeTool(input)}
+                    desktopGroup={{ requestIds: ['permission-1'], glass: true }}
+                    disabled={false} onDone={vi.fn()} />
+            </PermissionControlProvider>
+        )
+        const option = screen.getByRole('radio', { name: /A Project list/ })
+        expect(option.querySelector('.chat-question-index')).toHaveTextContent('A')
+        expect(screen.getByText('changes', { selector: 'strong' })).toBeInTheDocument()
+        expect(screen.getByRole('toolbar').querySelector('[data-glass-host]')).toHaveAttribute('aria-hidden', 'true')
+        expect(option.closest('[data-glass-host]')).toBeNull()
+        const confirm = screen.getByRole('button', { name: 'chat.asyncQuestions.confirm' })
+        expect(confirm).toBeDisabled()
+        fireEvent.click(option)
+        expect(confirm).toBeEnabled()
+        fireEvent.click(screen.getByRole('button', { name: 'tool.requestUserInput.addNote' }))
+        expect(screen.getByRole('textbox')).toHaveFocus()
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'mobile' } })
+        expect(answer).not.toHaveBeenCalled()
+        fireEvent.click(confirm)
+        await waitFor(() => expect(answer).toHaveBeenCalledExactlyOnceWith('preview', 'permission-1', {
+            answers: { choice: { answers: ['A', 'user_note: mobile'] } }
+        }))
+        expect(confirm).toBeDisabled()
+        expect(option).toBeDisabled()
+        const ignore = screen.getByRole('button', { name: 'button.dismiss' })
+        // The toolbar keeps disabled items reachable using arrow keys.
+        expect(ignore).toHaveAttribute('aria-disabled', 'true')
+        fireEvent.click(ignore)
+        expect(dismiss).not.toHaveBeenCalled()
+    })
+
     it('dismisses only the optional request without validating or submitting answers', async () => {
         const { props, denyPermission, approvePermission } = renderFooter({ isBlocking: false, questions: [choice] })
         fireEvent.click(screen.getByRole('button', { name: 'button.dismiss' }))

@@ -214,6 +214,26 @@ export type SessionContentMatchesResponse = {
     hasPotentiallyIncompleteResults: boolean
 }
 export type SessionResponse = { session: Session }
+/** Compact user prompts. Searches run against complete stored text before clipping the label. */
+export type SessionOutlineItem = {
+    messageId: string
+    seq: number
+    createdAt: number
+    invokedAt: number | null
+    label: string
+}
+
+export type SessionOutlineResponse = {
+    items: SessionOutlineItem[]
+    page: {
+        epoch: number
+        reset: boolean
+        nextBeforeAt: number | null
+        nextBeforeSeq: number | null
+        hasMore: boolean
+    }
+}
+
 export type MessagesResponse = {
     messages: DecryptedMessage[]
     page: {
@@ -807,6 +827,19 @@ export const DeleteUploadRequestSchema = z.object({
 })
 
 export type DeleteUploadRequest = z.infer<typeof DeleteUploadRequestSchema>
+
+export const SessionOutlineQuerySchema = z.object({
+    limit: z.coerce.number().int().min(1).max(200).default(60),
+    q: z.string().trim().max(512).optional(),
+    beforeAt: z.coerce.number().int().min(0).optional(),
+    beforeSeq: z.coerce.number().int().min(1).optional(),
+    epoch: z.coerce.number().int().min(0).optional()
+}).strict().refine((data) => (
+    (data.beforeAt === undefined) === (data.beforeSeq === undefined)
+    && (data.beforeAt === undefined) === (data.epoch === undefined)
+), { message: 'beforeAt, beforeSeq and epoch must be provided together' })
+
+export type SessionOutlineQuery = z.infer<typeof SessionOutlineQuerySchema>
 
 export const MessagesQuerySchema = z.object({
     limit: z.coerce.number().int().min(1).max(200).optional(),

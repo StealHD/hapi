@@ -1,4 +1,4 @@
-import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
+import { ControlButton } from '@/components/ui/glass-controls'
 import { threadReadingArea, useSelectedSessionSeen } from '@/hooks/useSelectedSessionSeen'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ThreadPrimitive, unstable_useThreadMessageIds, useAuiState } from '@assistant-ui/react'
@@ -7,13 +7,13 @@ import { useQuery } from '@tanstack/react-query'
 import type { ApiClient } from '@/api/client'
 import type { HappyRuntimeExtras } from '@/lib/assistant-runtime'
 import type { Session, SessionContentMatch, SessionMetadataSummary } from '@/types/api'
-import type { ConversationOutlineItem } from '@/chat/outline'
+import { ConversationOutlinePanel } from './ConversationOutlinePanel'
+import type { SessionOutlineItem } from '@hapi/protocol/apiTypes'
 import {
     findConversationMessageAnchor,
     findConversationMessageTextRange,
-    getConversationMessageAnchorId
+    locateOutlineTargetMessage
 } from '@/chat/outline'
-import { formatMessageTimestampTitle, formatOutlineTimestamp } from '@/chat/presentation'
 import {
     HappyChatProvider,
     type OlderHistoryLoadResult
@@ -44,7 +44,6 @@ import { useTransientScrollbar } from '@/hooks/useTransientScrollbar'
 import { queryKeys } from '@/lib/query-keys'
 import { useSessionInputTranslation } from '@/hooks/useSessionInputTranslation'
 import { useMinuteTick } from '@/hooks/useMinuteTick'
-import { matchesSearchQuery } from '@hapi/protocol'
 
 type ScrollAnchor = {
     id: string
@@ -190,13 +189,6 @@ type ScrollIntent = {
     isScrollingDown: boolean
 }
 
-type LocateOutlineTargetOptions = {
-    targetMessageId: string
-    findTarget: (anchorId: string) => HTMLElement | null
-    hasMoreMessages: () => boolean
-    loadOlderPreservingScroll: () => Promise<boolean>
-}
-
 export function getScrollIntent(params: {
     scrollTop: number
     scrollHeight: number
@@ -314,19 +306,6 @@ export function restoreScrollAnchor(viewport: HTMLElement, anchor: ScrollAnchor)
     return true
 }
 
-export async function locateOutlineTargetMessage(options: LocateOutlineTargetOptions): Promise<HTMLElement | null> {
-    const anchorId = getConversationMessageAnchorId(options.targetMessageId)
-    let target = options.findTarget(anchorId)
-    while (!target && options.hasMoreMessages()) {
-        const loaded = await options.loadOlderPreservingScroll()
-        if (!loaded) {
-            break
-        }
-        target = options.findTarget(anchorId)
-    }
-    return target
-}
-
 function createSearchMatchMarkerElement(sourceMessageId: string | null): HTMLElement {
     const marker = document.createElement('mark')
     marker.className = SEARCH_TARGET_HIGHLIGHT_CLASS
@@ -407,21 +386,27 @@ function findScrollableAncestor(element: HTMLElement): HTMLElement | null {
     return null
 }
 
-function scrollSearchTargetIntoView(target: HTMLElement, preferredViewport?: HTMLElement | null, behavior: ScrollBehavior = 'smooth'): void {
+function scrollSearchTargetIntoView(
+    target: HTMLElement,
+    preferredViewport?: HTMLElement | null,
+    behavior: ScrollBehavior = 'smooth',
+    block: 'start' | 'center' = 'center'
+): void {
     const viewport = preferredViewport ?? findScrollableAncestor(target)
     if (!viewport) {
-        target.scrollIntoView({ block: 'center', behavior })
+        target.scrollIntoView({ block, behavior })
         return
     }
 
     const targetRect = target.getBoundingClientRect()
     const viewportRect = threadReadingArea(viewport).getBoundingClientRect()
-    const targetCenter = (targetRect.top + targetRect.bottom) / 2
-    const viewportCenter = (viewportRect.top + viewportRect.bottom) / 2
+    const delta = block === 'start'
+        ? targetRect.top - viewportRect.top - (Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0)
+        : (targetRect.top + targetRect.bottom - viewportRect.top - viewportRect.bottom) / 2
     const maxScrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight)
     const nextScrollTop = Math.min(
         maxScrollTop,
-        Math.max(0, viewport.scrollTop + targetCenter - viewportCenter)
+        Math.max(0, viewport.scrollTop + delta)
     )
     viewport.scrollTo({ top: nextScrollTop, behavior })
 }
@@ -481,6 +466,7 @@ function ScrollToBottomButton(props: { onClick: () => void; count?: number }) {
             aria-label={label}
             title={label}
             className={buttonClass}
+            data-chat-jump=""
         >
             {hasCount ? (
                 <span className="translate-y-px text-[10px] font-semibold leading-none tabular-nums" aria-hidden="true">
@@ -566,141 +552,6 @@ export function ThreadMessagesById({ components }: { components: ThreadMessageCo
     )
 }
 
-export function ConversationOutlinePanel(props: {
-    items: readonly ConversationOutlineItem[]
-    hasMoreMessages: boolean
-    isLoadingMoreMessages: boolean
-    onLoadMore: () => void
-    onSelect: (item: ConversationOutlineItem) => void
-    onClose: () => void
-}) {
-    const { t, locale } = useTranslation()
-    const [searchQuery, setSearchQuery] = useState('')
-    const normalizedSearchQuery = searchQuery.trim()
-    const filteredItems = useMemo(() => {
-        if (normalizedSearchQuery.length === 0) {
-            return props.items
-        }
-        return props.items.filter((item) => (
-            matchesSearchQuery(item.label, normalizedSearchQuery)
-        ))
-    }, [normalizedSearchQuery, props.items])
-
-    return (
-        <aside
-            className="glass-panel absolute inset-y-0 right-0 z-30 flex w-full max-w-[24rem] flex-col bg-[var(--app-bg)] shadow-2xl sm:w-[24rem]"
-            aria-label={t('session.outline.title')}
-        >
-            <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 -left-px w-px bg-[var(--app-border)]" />
-            <div className="border-b border-[var(--app-border)] p-3">
-                <div className="flex items-center gap-2">
-                    <div className="relative min-w-0 flex-1">
-                        <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            width="16"
-                            height="16"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--app-hint)]"
-                            aria-hidden="true"
-                        >
-                            <circle cx="11" cy="11" r="8" />
-                            <path d="m21 21-4.3-4.3" />
-                        </svg>
-                        <ControlInput
-                            type="search"
-                            value={searchQuery}
-                            onChange={(event) => setSearchQuery(event.target.value)}
-                            placeholder={t('session.outline.searchPlaceholder')}
-                            aria-label={t('session.outline.searchLabel')}
-                            className="h-9 w-full rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] py-2 pl-9 pr-3 text-sm text-[var(--app-fg)] outline-none placeholder:text-[var(--app-hint)] focus:border-[var(--app-link)] focus:ring-1 focus:ring-[var(--app-link)]"
-                        />
-                    </div>
-                    {props.hasMoreMessages ? (
-                        <Button
-                            variant="outline"
-                            onClick={props.onLoadMore}
-                            disabled={props.isLoadingMoreMessages}
-                            aria-busy={props.isLoadingMoreMessages}
-                            aria-label={props.isLoadingMoreMessages ? t('misc.loading') : t('session.outline.loadOlder')}
-                            title={props.isLoadingMoreMessages ? t('misc.loading') : t('session.outline.loadOlder')}
-                            className="h-9 w-9 shrink-0 px-0"
-                        >
-                            {props.isLoadingMoreMessages ? (
-                                <Spinner size="sm" label={null} className="text-current" />
-                            ) : (
-                                <span className="text-base leading-none" aria-hidden="true">↑</span>
-                            )}
-                        </Button>
-                    ) : null}
-                    <Button
-                        variant="outline"
-                        type="button"
-                        onClick={props.onClose}
-                        aria-label={t('button.close')}
-                        title={t('button.close')}
-                        className="h-9 w-9 shrink-0 rounded-md px-0"
-                    >
-                        <CloseIcon className="h-4 w-4" />
-                    </Button>
-                </div>
-                {normalizedSearchQuery.length > 0 ? (
-                    <div className="mt-1.5 text-right text-xs text-[var(--app-hint)]" aria-live="polite">
-                        {t('session.outline.searchResults', {
-                            matched: filteredItems.length,
-                            total: props.items.length
-                        })}
-                    </div>
-                ) : null}
-            </div>
-
-            <div className="app-scroll-y min-h-0 flex-1 p-2">
-                {props.items.length === 0 ? (
-                    <div className="px-2 py-8 text-center text-sm text-[var(--app-hint)]">
-                        {t('session.outline.empty')}
-                    </div>
-                ) : filteredItems.length === 0 ? (
-                    <div className="px-2 py-8 text-center text-sm text-[var(--app-hint)]">
-                        {t('session.outline.noSearchResults')}
-                    </div>
-                ) : (
-                    <div className="space-y-1">
-                        {filteredItems.map((item) => {
-                            const createdAt = new Date(item.createdAt)
-                            return (
-                                <ControlButton
-                                    key={item.id}
-                                    type="button"
-                                    onClick={() => props.onSelect(item)}
-                                    className="group block w-full min-w-0 rounded-md px-2 py-2 text-left transition-colors hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
-                                >
-                                    <span className="flex min-w-0 items-center gap-2 text-[11px] font-medium tabular-nums text-[var(--app-hint)]">
-                                        <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--app-button)]" aria-hidden="true" />
-                                        <time
-                                            dateTime={createdAt.toISOString()}
-                                            title={formatMessageTimestampTitle(createdAt)}
-                                            className="truncate"
-                                        >
-                                            {formatOutlineTimestamp(createdAt, locale)}
-                                        </time>
-                                    </span>
-                                    <span className="mt-0.5 line-clamp-2 pl-4 text-sm leading-snug text-[var(--app-fg)]">
-                                        {item.label}
-                                    </span>
-                                </ControlButton>
-                            )
-                        })}
-                    </div>
-                )}
-            </div>
-        </aside>
-    )
-}
-
 export function HappyThread(props: {
     floatingComposer?: boolean
     api: ApiClient
@@ -747,9 +598,7 @@ export function HappyThread(props: {
     historyVersion: number
     forceScrollToken: number
     outlineOpen: boolean
-    outlineItems: readonly ConversationOutlineItem[]
     onOutlineOpenChange: (open: boolean) => void
-    onOutlineItemClick?: (item: ConversationOutlineItem) => void
     initialTargetMessageId?: string
     initialTargetMessageQuery?: string
     targetHighlightKind?: 'search' | 'pending-request'
@@ -1219,7 +1068,8 @@ export function HappyThread(props: {
     const scheduleSearchTargetScroll = useCallback((
         targetMessageId: string,
         query: string | undefined,
-        fallbackTarget: HTMLElement
+        fallbackTarget: HTMLElement,
+        block: 'start' | 'center' = 'center'
     ) => {
         clearSearchTargetScrollTimers()
         searchTargetScrollTimersRef.current = SEARCH_TARGET_SCROLL_DELAYS_MS.map((delay) => window.setTimeout(() => {
@@ -1244,7 +1094,7 @@ export function HappyThread(props: {
                 }
             }
             if (target.isConnected) {
-                scrollSearchTargetIntoView(target, viewportRef.current)
+                scrollSearchTargetIntoView(target, viewportRef.current, 'smooth', block)
             }
         }, delay))
     }, [clearSearchTargetScrollTimers])
@@ -2561,24 +2411,27 @@ export function HappyThread(props: {
         return requestOlder('consumer')
     }, [requestOlder])
 
-    const loadOlderForOutline = useCallback(async (): Promise<boolean> => {
-        return await loadOlderFromConsumer() === 'loaded'
-    }, [loadOlderFromConsumer])
+    const handleOutlineSelect = useCallback(async (item: SessionOutlineItem, signal: AbortSignal) => {
+        const viewport = viewportRef.current
+        if (!viewport) return false
+        const target = await locateOutlineTargetMessage(item.messageId, viewport, props.onLoadMessageContext, signal)
+        if (!target || signal.aborted || viewport !== viewportRef.current) return false
 
-    const handleOutlineSelect = useCallback(async (item: ConversationOutlineItem) => {
-        const target = await locateOutlineTargetMessage({
-            targetMessageId: item.targetMessageId,
-            findTarget: (anchorId) => document.getElementById(anchorId),
-            hasMoreMessages: () => hasMoreMessagesRef.current,
-            loadOlderPreservingScroll: loadOlderForOutline
-        })
-        if (target) {
-            target.scrollIntoView({ block: 'start', behavior: 'smooth' })
-            autoScrollEnabledRef.current = false
-        }
-        props.onOutlineItemClick?.(item)
-        props.onOutlineOpenChange(false)
-    }, [loadOlderForOutline, props.onOutlineItemClick, props.onOutlineOpenChange])
+        if (activeSearchTargetId) dismissSearchTarget()
+        clearInitialScrollTimers()
+        initialScrollSessionRef.current = props.sessionId
+        autoScrollEnabledRef.current = false
+        atBottomRef.current = false
+        tailScrollInProgressRef.current = false
+        onViewModeChangeRef.current('history')
+        // Closing the panel restores the mobile composer and resizes the
+        // viewport. Reuse the search jump corrections during that transition.
+        scrollSearchTargetIntoView(target, viewport, 'smooth', 'start')
+        scheduleSearchTargetScroll(item.messageId, undefined, target, 'start')
+        releaseSearchTargetHistoryLock({ preserveScrollTimers: true })
+        return true
+    }, [activeSearchTargetId, clearInitialScrollTimers, dismissSearchTarget, props.onLoadMessageContext,
+        props.sessionId, releaseSearchTargetHistoryLock, scheduleSearchTargetScroll])
 
     useEffect(() => {
         if (searchTargetHistoryLockRef.current) {
@@ -3058,12 +2911,10 @@ export function HappyThread(props: {
                             onClick={() => props.onOutlineOpenChange(false)}
                         />
                         <ConversationOutlinePanel
-                            items={props.outlineItems}
-                            hasMoreMessages={props.hasMoreMessages}
-                            isLoadingMoreMessages={props.isLoadingMoreMessages}
-                            onLoadMore={() => {
-                                void loadOlderFromConsumer()
-                            }}
+                            key={props.sessionId}
+                            sessionId={props.sessionId}
+                            api={props.api}
+                            lastUserMessageAt={props.session.lastUserMessageAt}
                             onSelect={handleOutlineSelect}
                             onClose={() => props.onOutlineOpenChange(false)}
                         />

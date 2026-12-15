@@ -1,0 +1,173 @@
+/* Selection is communicated by the row colour and checkmark. */
+[data-question-glass] {
+    --choice-fill: var(--composer-inset, color-mix(in srgb, var(--app-fg) 6%, transparent));
+    --choice-muted: color-mix(in srgb, var(--app-fg) 70%, var(--app-bg));
+    --choice-rim: inset 0 0 0 1px var(--composer-inset-rim, var(--glass-rim));
+}
+
+[data-question-glass] .chat-question-title {
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+[data-question-glass] :is(.chat-question-title, .chat-question-label, .chat-question-description) .aui-md-p {
+    margin-block: 0;
+    line-height: inherit;
+}
+
+[data-question-glass] .chat-question-options {
+    gap: 6px;
+}
+
+.chat-question-choice {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    text-align: start;
+    color: var(--app-fg);
+    background: var(--choice-fill);
+    border-radius: 17px;
+    box-shadow: var(--choice-rim);
+}
+
+.chat-question-choice:disabled {
+    opacity: .58;
+}
+
+.chat-question-choice[aria-checked="true"] {
+    --app-tool-card-accent: var(--app-link);
+    background: color-mix(in srgb, var(--app-link) 15%, var(--choice-fill));
+    box-shadow: inset 0 0 0 1.5px var(--app-link);
+}
+
+.chat-question-choice[aria-checked="false"] > span > [aria-hidden] {
+    border-color: color-mix(in srgb, var(--app-fg) 35%, transparent);
+    background: transparent;
+}
+
+.chat-question-index {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    min-width: 24px;
+    min-height: 24px;
+    padding-inline: 7px;
+    border-radius: 999px;
+    font-size: .75rem;
+    font-weight: 600;
+    color: var(--choice-muted);
+    background: var(--choice-fill);
+}
+
+.chat-question-choice[aria-checked="true"] .chat-question-index {
+    color: var(--app-fg);
+    background: color-mix(in srgb, var(--app-link) 18%, transparent);
+}
+
+.chat-question-choice .chat-question-label {
+    font-size: .9375rem;
+    font-weight: 500;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.chat-question-choice .chat-question-description {
+    margin-top: 3px;
+    color: var(--choice-muted);
+    font-size: .8125rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+[data-question-glass] textarea[data-glass-control="field"] {
+    background: var(--choice-fill);
+    border: 0;
+    border-radius: 16px;
+    box-shadow: var(--choice-rim);
+    font-size: max(16px, 1rem);
+    /* Leave room for the footer actions on short keyboard viewports. */
+    min-height: min(60px, max(36px, calc(var(--tray-limit, 100dvh) - 5rem)));
+    max-height: max(36px, calc(var(--tray-limit, 100dvh) - 5rem));
+}
+
+[data-question-glass] textarea[data-glass-control="field"]:focus {
+    outline: 1.5px solid var(--app-link);
+    outline-offset: -2px;
+}
+
+[data-question-glass] .chat-question-actions {
+    margin-top: 10px;
+    padding-top: 0;
+    border-top: 0;
+}
+
+/* A note should not push a short question out of the scrollable area.
+   Keep the navigation reachable above the virtual keyboard. */
+.chat-question-popover [data-question-glass] {
+    --question-height: min(42dvh, calc(var(--app-viewport-height, 100dvh) * .46));
+    max-height: min(var(--question-height), calc(var(--tray-limit, 100dvh) - 1.5rem));
+}
+
+.chat-question-popover [data-question-glass]:has(textarea) {
+    --question-height: min(58dvh, max(10rem, calc(var(--app-viewport-height, 100dvh) - 16rem)));
+}
+
+[data-question-glass] .chat-question-secondary {
+    display: inline-flex;
+    position: relative;
+    isolation: isolate;
+    align-items: center;
+    flex-wrap: wrap;
+    max-width: 100%;
+    padding: 2px;
+    border-radius: 20px;
+    color: var(--app-fg);
+}
+
+[data-question-glass] .chat-question-secondary button {
+    height: 36px;
+    min-width: 40px;
+    padding-inline: clamp(7px, 2.2vw, 11px);
+    border-radius: 18px;
+    font-weight: 500;
+    font-size: .8125rem;
+    white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+}
+
+[data-question-glass] .chat-question-secondary button[aria-disabled="true"] {
+    opacity: .5;
+    cursor: default;
+}
+
+.chat-question-separator {
+    width: 1px;
+    height: 14px;
+    background: var(--glass-rim);
+}
+
+[data-question-glass] .chat-question-primary {
+    height: 40px;
+    padding-inline: clamp(10px, 3vw, 16px);
+    border: 0;
+    color: var(--app-button-text);
+    background: var(--app-button);
+}
+
+[data-question-glass] .chat-question-primary:disabled {
+    background: var(--choice-fill);
+    box-shadow: var(--choice-rim);
+    color: var(--choice-muted);
+    opacity: .75;
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    .chat-question-choice {
+        background: var(--app-dialog-bg) !important;
+        outline: 1px solid var(--app-divider);
+    }
+    .chat-question-choice[aria-checked="true"] {
+        outline: 2px solid var(--app-link);
+        outline-offset: -2px;
+    }
+}

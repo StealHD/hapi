@@ -126,6 +126,7 @@ Source: `hub/src/web/routes/messages.ts`; schemas `MessagesQuerySchema`, `SendMe
 
 | Method & path | Request | Response |
 |---|---|---|
+| `GET /api/sessions/:id/outline` | Optional `limit` (1–200, default 60) and `q` (up to 512 characters). Older pages require `beforeAt`, `beforeSeq` and `epoch` together. | `SessionOutlineResponse` `{items: [{messageId, seq, createdAt, invokedAt, label}], page: {epoch, reset, nextBeforeAt, nextBeforeSeq, hasMore}}` |
 | `GET /api/sessions/:id/messages` | Query: `limit?` (1–200, default 50), cursor pairs `beforeSeq+beforeAt` \| `afterSeq+afterAt` (+ optional `untilSeq+untilAt`, `epoch` with `after`) | `MessagesResponse` `{messages: DecryptedMessage[], page: {direction, limit, epoch, reset, nextBefore*/nextAfter*, snapshotHead*, hasMore}}` — full cursor semantics in [Pagination](./pagination.md) |
 | `POST /api/sessions/:id/messages` | `{text, localId?, attachments?, scheduledAt?, deliveryMode?: 'queue'\|'steer'\|'default'}` — text or attachments required; `scheduledAt` requires `localId`, must be ≤ 7 days out, excludes attachments and steer. `default` follows the hub's `followUpDefault`; omitted means `queue`. Hubs without `followUpDefault` in `GET /api/hub-settings` reject `default`, so send it only when that field is present | `{ok: true}` — the message itself arrives via SSE (`message-received`), reconciled by `localId` |
 | `GET /api/sessions/:id/messages/:messageId/context` | — | `MessageContextResponse` `{messages, targetMessageId, page: {epoch, nextBefore*, snapshotHead*, hasMore}}` or `null` when the message is not found — a window around one message (used to jump to a search result) |
@@ -133,6 +134,13 @@ Source: `hub/src/web/routes/messages.ts`; schemas `MessagesQuerySchema`, `SendMe
 | `POST /api/sessions/:id/messages/:messageId/steer` | — | `{status: 'steered', localId}` \| `{status: 'invoked', message}` \| `{status: 'failed', error, localId}` |
 | `POST /api/sessions/:id/messages/:messageId/retry` | — | `{status: 'retried', localId}` \| `{status: 'already-queued', localId}` \| `{status: 'retry-unavailable', localId}` \| `{status: 'invoked', message}` \| `{status: 'not-found'}` — explicit retry only; never automatic replay |
 | `POST /api/sessions/:id/messages/queued-state` | `{localIds: string[]}` (≤ 1000, deduped) | `{queuedLocalIds: string[], indeterminateLocalIds: string[], invokedLocalMessages: [{localId, invokedAt}]}` — resync after reconnect; preserve indeterminate rows without auto-replaying them |
+
+Open the outline on demand. Each page contains sent user prompts in ascending
+`(invokedAt ?? createdAt, seq)` order, starting with the latest page. Search
+matches the full stored prompt before shortening the label. Keep newer items
+when loading earlier pages, deduplicate by `messageId`, and discard previous
+pages when `reset` is true or `epoch` changes. Use the original `messageId`
+for context jumps outside the current transcript window.
 
 The hub stamps `sentFrom: 'webapp'` on REST-sent messages server-side; the request body has no such field.
 
@@ -160,13 +168,17 @@ candidate. `canceled` can instead mean withdrawal after a transport disconnect.
 |---|---|---|
 | `POST /api/sessions/:id/permissions/:requestId/approve` | `{mode?, allowTools?: string[], decision?, answers?}` | `{ok: true}` |
 | `POST /api/sessions/:id/permissions/:requestId/deny` | `{decision?}` | `{ok: true}` |
-| `POST /api/sessions/:id/permissions/:requestId/answer` | `{answers: {[questionItemId]: {answers: string[]}}}` | `{ok: true, status}` |
+| `POST /api/sessions/:id/permissions/:requestId/answer` | `{turnId?: string, answers: {[questionItemId]: {answers: string[]}}}` | `{ok: true, status}` |
 
 Use `/answer` only for the root Codex desktop question whose live request advertises
 `desktopAnswer: "ready"` and `arguments.isBlocking: false`. URL-encode the request
-map key and send exactly one nested answer using the question's original ID.
-Use `user_note: ` for free text. The Runner selects the native thread and constructs
-the reply. This route accepts no permission decisions or session settings.
+map key and send a nested answer using the question's original ID. Omit `turnId`
+for a single question, including on older Runners. To send several questions
+together, each live request must advertise the same `desktopQuestionTurnId`.
+Use it as `turnId`, address the first request in the path, and include the nested
+answers in question order. The Runner verifies every member against the current
+native root before delivering the group as one structured user message.
+Use `user_note: ` for free text. The route accepts no permission decisions or session settings.
 
 The response reports `sending`, `queued`, `unconfirmed` or `resolved`. While the
 request is outstanding, reflect `desktopAnswer` from the versioned session state.

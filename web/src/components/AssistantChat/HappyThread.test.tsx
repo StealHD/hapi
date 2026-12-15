@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { useState, type ComponentProps } from 'react'
-import { I18nProvider } from '@/lib/i18n-context'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
 import {
-    ConversationOutlinePanel,
     anchorMessageIdFromAnchor,
     captureScrollAnchor,
     getHistoryCoverageRetryDelay,
@@ -11,7 +9,6 @@ import {
     getScrollIntent,
     getScrollToBottomButtonVisibility,
     isNestedScrollEvent,
-    locateOutlineTargetMessage,
     prependMissingUserSnapshot,
     restoreScrollAnchor,
     shouldLoadOlderForViewport,
@@ -22,24 +19,6 @@ import {
 } from '@/components/AssistantChat/HappyThread'
 import { AssistantRuntimeProvider, useExternalStoreRuntime } from '@assistant-ui/react'
 import type { ThreadMessageLike } from '@assistant-ui/react'
-import type { ConversationOutlineItem } from '@/chat/outline'
-
-const outlineItems: ConversationOutlineItem[] = [
-    {
-        id: 'outline:user-text:m1',
-        targetMessageId: 'user-text:m1',
-        kind: 'user',
-        label: 'Implement the panel',
-        createdAt: 1000
-    },
-    {
-        id: 'outline:user-text:m2',
-        targetMessageId: 'user-text:m2',
-        kind: 'user',
-        label: 'Second user prompt',
-        createdAt: 2000
-    }
-]
 
 describe('nested scroll event ownership', () => {
     it('recognizes events from a nested scroll viewport and its descendants', () => {
@@ -134,143 +113,6 @@ function rect(values: Pick<DOMRect, 'top' | 'bottom'> & Partial<DOMRect>): DOMRe
         ...values
     } as DOMRect
 }
-
-function renderPanel(props: Partial<ComponentProps<typeof ConversationOutlinePanel>> = {}) {
-    return render(
-        <I18nProvider>
-            <ConversationOutlinePanel
-                items={outlineItems}
-                hasMoreMessages={false}
-                isLoadingMoreMessages={false}
-                onLoadMore={vi.fn()}
-                onSelect={vi.fn()}
-                onClose={vi.fn()}
-                {...props}
-            />
-        </I18nProvider>
-    )
-}
-
-describe('ConversationOutlinePanel', () => {
-    it('renders outline items and selects an item', () => {
-        const onSelect = vi.fn()
-        renderPanel({ onSelect })
-
-        fireEvent.click(screen.getByText('Implement the panel'))
-
-        expect(onSelect).toHaveBeenCalledWith(outlineItems[0])
-    })
-
-    it('shows each message time instead of a redundant user label', () => {
-        const { container } = renderPanel()
-
-        const timestamps = container.querySelectorAll('time')
-        expect(timestamps).toHaveLength(outlineItems.length)
-        expect(timestamps[0]).toHaveAttribute('dateTime', new Date(outlineItems[0].createdAt).toISOString())
-        expect(timestamps[0]).toHaveAttribute('title')
-        expect(screen.queryByText('User')).not.toBeInTheDocument()
-    })
-
-    it('shows load earlier when older messages exist', () => {
-        const onLoadMore = vi.fn()
-        renderPanel({ hasMoreMessages: true, onLoadMore })
-
-        fireEvent.click(screen.getByRole('button', { name: /Load earlier/ }))
-
-        expect(onLoadMore).toHaveBeenCalledTimes(1)
-    })
-
-    it('uses a concise placeholder for outline search', () => {
-        renderPanel()
-
-        expect(screen.getByPlaceholderText('Search outline')).toBeInTheDocument()
-    })
-
-    it('filters loaded outline items without hiding load earlier', () => {
-        const onLoadMore = vi.fn()
-        renderPanel({ hasMoreMessages: true, onLoadMore })
-
-        fireEvent.change(screen.getByRole('searchbox', { name: 'Search outline items' }), {
-            target: { value: 'SECOND' }
-        })
-
-        expect(screen.queryByText('Implement the panel')).not.toBeInTheDocument()
-        expect(screen.getByText('Second user prompt')).toBeInTheDocument()
-        expect(screen.getByText('1 of 2 items')).toBeInTheDocument()
-        fireEvent.click(screen.getByRole('button', { name: /Load earlier/ }))
-        expect(onLoadMore).toHaveBeenCalledTimes(1)
-    })
-
-    it('supports wildcard patterns in outline search', () => {
-        renderPanel()
-
-        const searchbox = screen.getByRole('searchbox', { name: 'Search outline items' })
-        fireEvent.change(searchbox, { target: { value: 'Implement*' } })
-
-        expect(screen.getByText('Implement the panel')).toBeInTheDocument()
-        expect(screen.queryByText('Second user prompt')).not.toBeInTheDocument()
-
-        fireEvent.change(searchbox, { target: { value: 'Second user p?????' } })
-
-        expect(screen.queryByText('Implement the panel')).not.toBeInTheDocument()
-        expect(screen.getByText('Second user prompt')).toBeInTheDocument()
-    })
-
-    it('lets the shared matcher normalize outline queries consistently', () => {
-        const toLocaleLowerCase = vi.spyOn(String.prototype, 'toLocaleLowerCase').mockImplementation(function (this: string) {
-            return this.toString() === 'I' ? 'ı' : this.toLowerCase()
-        })
-        try {
-            renderPanel({
-                items: [
-                    ...outlineItems,
-                    {
-                        id: 'outline:user-text:m3',
-                        targetMessageId: 'user-text:m3',
-                        kind: 'user',
-                        label: 'Istanbul deployment',
-                        createdAt: 3000
-                    }
-                ]
-            })
-            fireEvent.change(screen.getByRole('searchbox', { name: 'Search outline items' }), {
-                target: { value: 'I' }
-            })
-
-            expect(screen.getByText('Istanbul deployment')).toBeInTheDocument()
-        } finally {
-            toLocaleLowerCase.mockRestore()
-        }
-    })
-
-    it('shows a search-specific empty state', () => {
-        renderPanel()
-
-        fireEvent.change(screen.getByRole('searchbox', { name: 'Search outline items' }), {
-            target: { value: 'missing' }
-        })
-
-        expect(screen.getByText('No matching outline items')).toBeInTheDocument()
-        expect(screen.queryByText('No outline items in loaded messages')).not.toBeInTheDocument()
-    })
-
-    it('keeps an in-panel close action available', () => {
-        const onClose = vi.fn()
-        renderPanel({ onClose })
-
-        const closeButton = screen.getByRole('button', { name: 'Close' })
-        expect(closeButton).toHaveClass('border', 'rounded-md', 'h-9', 'w-9')
-        fireEvent.click(closeButton)
-
-        expect(onClose).toHaveBeenCalledTimes(1)
-    })
-
-    it('renders an empty state', () => {
-        renderPanel({ items: [] })
-
-        expect(screen.getByText('No outline items in loaded messages')).toBeInTheDocument()
-    })
-})
 
 describe('scroll anchor helpers', () => {
     it('captures the first visible message relative to the viewport', () => {
@@ -499,49 +341,6 @@ describe('top-triggered history loading', () => {
         expect(getPullToLoadState(16)).toBe('pulling')
         expect(getPullToLoadState(63)).toBe('pulling')
         expect(getPullToLoadState(64)).toBe('ready')
-    })
-})
-
-describe('outline target loading', () => {
-    it('loads older messages through the scroll-preserving wrapper until the target appears', async () => {
-        const loadOlderPreservingScroll = vi.fn<() => Promise<boolean>>()
-        let loadCount = 0
-        loadOlderPreservingScroll.mockImplementation(async () => {
-            loadCount += 1
-            return true
-        })
-
-        const findTarget = vi.fn((anchorId: string) => {
-            if (anchorId !== 'hapi-message-user-text:target') {
-                return null
-            }
-            return loadCount >= 2 ? document.createElement('div') : null
-        })
-
-        const target = await locateOutlineTargetMessage({
-            targetMessageId: 'user-text:target',
-            findTarget,
-            hasMoreMessages: () => loadCount < 2,
-            loadOlderPreservingScroll
-        })
-
-        expect(target).toBeInstanceOf(HTMLElement)
-        expect(loadOlderPreservingScroll).toHaveBeenCalledTimes(2)
-        expect(findTarget).toHaveBeenCalledWith('hapi-message-user-text:target')
-    })
-
-    it('stops when history is exhausted before the target is loaded', async () => {
-        const loadOlderPreservingScroll = vi.fn(async () => false)
-
-        const target = await locateOutlineTargetMessage({
-            targetMessageId: 'user-text:missing',
-            findTarget: () => null,
-            hasMoreMessages: () => true,
-            loadOlderPreservingScroll
-        })
-
-        expect(target).toBeNull()
-        expect(loadOlderPreservingScroll).toHaveBeenCalledTimes(1)
     })
 })
 

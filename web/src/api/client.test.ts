@@ -583,6 +583,21 @@ describe('ApiClient session content search', () => {
         }
     })
 
+    it('encodes an independent outline query and includes zero epoch and time in the cursor', async () => {
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+            new Response(JSON.stringify({ items: [] }), { status: 200 })
+        )
+        try {
+            const api = new ApiClient('test-token')
+            await api.getSessionOutline('session /?#', { limit: 60, q: 'tail & query', beforeAt: 0, beforeSeq: 2, epoch: 0 })
+            expect(fetchMock.mock.calls[0]?.[0]).toBe(
+                '/api/sessions/session%20%2F%3F%23/outline?limit=60&q=tail+%26+query&beforeAt=0&beforeSeq=2&epoch=0'
+            )
+        } finally {
+            fetchMock.mockRestore()
+        }
+    })
+
     it('requests an encoded message context endpoint', async () => {
         const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
             new Response(JSON.stringify(null), { status: 200 })

@@ -1,5 +1,7 @@
+import { ComposerGlass, useChatGlass } from '@/components/ui/ChatGlassSurface'
+import { useQuestionPanel } from './ComposerPanels'
 import { ControlButton } from '@/components/ui/glass-controls'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ApiClient } from '@/api/client'
 import type { AgentState } from '@/types/api'
 import type { ChatToolCall } from '@/chat/types'
@@ -7,6 +9,27 @@ import { useDesktopAnswerLabel } from '@/components/ToolCard/PermissionControl'
 import { RequestUserInputFooter } from '@/components/ToolCard/RequestUserInputFooter'
 import { isAsyncRequestUserInput, parseRequestUserInputInput } from '@/components/ToolCard/requestUserInput'
 import { useTranslation } from '@/lib/use-translation'
+
+type Entry = [string, NonNullable<AgentState['requests']>[string]]
+
+// Only Runner-advertised root requests have a turn id. A legacy request or
+// another tool keeps its own independent answer path.
+function groupRequests(requests: Entry[]) {
+    const groups = new Map<string, Entry[]>()
+    const readyTurns = new Set(requests.filter(([, r]) => r.desktopAnswer === 'ready').map(([, r]) => r.desktopQuestionTurnId))
+    for (const entry of requests) {
+        const [id, request] = entry
+        const turnId = request.desktopAnswer && request.desktopQuestionTurnId
+        // A new question can arrive after its siblings have already queued.
+        // Never include their locked drafts in another delivery.
+        const locked = turnId && request.desktopAnswer !== 'ready' && readyTurns.has(turnId)
+        const key = turnId ? `${locked ? 'locked' : 'turn'}:${turnId}` : `request:${id}`
+        const group = groups.get(key)
+        if (group) group.push(entry)
+        else groups.set(key, [entry])
+    }
+    return Array.from(groups)
+}
 
 /** Read live requests, not the paginated transcript: old questions remain reachable. */
 export function AsyncQuestionsPanel(props: {
@@ -22,16 +45,24 @@ export function AsyncQuestionsPanel(props: {
 }) {
     const { t } = useTranslation()
     const answerLabel = useDesktopAnswerLabel()
+    const glass = useChatGlass()
     const content = useRef<HTMLDivElement>(null)
-    const [expanded, setExpanded] = useState(false)
+    const { expanded, setExpanded, id: contentId, hasStatusToggle, closing: leaving } = useQuestionPanel()
     const [highlightedRequestId, setHighlightedRequestId] = useState<string | null>(null)
-    const contentId = useId()
-    const requestRefs = useRef(new Map<string, HTMLDetailsElement>())
+    const requestRefs = useRef(new Map<string, HTMLElement>())
     const highlightTimerRef = useRef<number | null>(null)
     const requests = Object.entries(props.requests ?? {})
         .filter(([, request]) => isAsyncRequestUserInput(request.tool, request.arguments))
-        .sort(([aId, a], [bId, b]) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || aId.localeCompare(bId))
+        // Equal timestamps are common for native batches. Keep their source order.
+        .sort(([, a], [, b]) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
     const requestIds = requests.map(([id]) => id).join('\u0000')
+    const hasRequests = requests.length > 0
+    const popup = hasStatusToggle && glass
+    const closing = popup && leaving === 'questions'
+
+    useLayoutEffect(() => {
+        if (!hasRequests && expanded) setExpanded(false)
+    }, [hasRequests, expanded, setExpanded])
 
     useEffect(() => () => {
         if (highlightTimerRef.current !== null) {
@@ -44,7 +75,8 @@ export function AsyncQuestionsPanel(props: {
         if (!targetRequestId || !requests.some(([id]) => id === targetRequestId)) return
         // A route or menu selection always locates its question. Only the
         // single status button toggles a question that is already visible.
-        if (props.toggleTarget && !content.current?.hidden && requestRefs.current.get(targetRequestId)?.open) {
+        const current = requestRefs.current.get(targetRequestId)
+        if (props.toggleTarget && expanded && current && (!(current instanceof HTMLDetailsElement) || current.open)) {
             setExpanded(false)
             setHighlightedRequestId(null)
             props.onTargetConsumed?.()
@@ -55,8 +87,8 @@ export function AsyncQuestionsPanel(props: {
         const openTimer = window.setTimeout(() => {
             const target = requestRefs.current.get(targetRequestId)
             if (!target) return
-            target.open = true
-            target.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+            if (target instanceof HTMLDetailsElement) target.open = true
+            if (!popup) target.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
             target.focus({ preventScroll: true })
             props.onTargetConsumed?.()
         }, 0)
@@ -73,32 +105,56 @@ export function AsyncQuestionsPanel(props: {
     }, [props.onTargetConsumed, props.targetRequestId, props.targetVersion, props.toggleTarget, requestIds])
 
     if (requests.length === 0) return null
-    const singleLabel = requests.length === 1 ? answerLabel(requests[0]![0]) : null
+    const groups = groupRequests(requests)
+    const singleLabel = groups.length === 1 ? answerLabel(requests[0]![0]) : null
 
     return (
-        <section className="glass-panel mx-auto mb-2 w-full max-w-content rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)]" aria-label={t('chat.asyncQuestions.title')}>
-            <ControlButton
-                type="button"
-                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
-                aria-expanded={expanded}
-                aria-controls={contentId}
-                onClick={() => setExpanded((value) => !value)}
-            >
-                <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>
-                <span className="min-w-0 flex-1 font-medium">{singleLabel ?? t('chat.asyncQuestions.title')}</span>
-                <span className="rounded-full bg-[var(--app-subtle-bg)] px-2 text-xs tabular-nums">{requests.length}</span>
-            </ControlButton>
+        <section
+            hidden={hasStatusToggle && !expanded && !closing}
+            inert={closing}
+            aria-hidden={closing || undefined}
+            className={popup ? 'chat-question-popover relative mx-auto w-full max-w-content rounded-[24px]'
+                : 'glass-panel mx-auto mb-2 w-full max-w-content rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)]'}
+            data-composer-panel={popup ? 'questions' : undefined}
+            data-glass-skip={glass ? '' : undefined}
+            data-open={popup && expanded ? '' : undefined}
+            aria-label={t('chat.asyncQuestions.title')}
+        >
+            {glass && <ComposerGlass />}
+            {!hasStatusToggle ? (
+                <ControlButton
+                    type="button"
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-[var(--app-subtle-bg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
+                    aria-expanded={expanded}
+                    aria-controls={contentId}
+                    onClick={() => setExpanded((value) => !value)}
+                >
+                    <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>
+                    <span className="min-w-0 flex-1 font-medium">{singleLabel ?? t('chat.asyncQuestions.title')}</span>
+                    <span className="rounded-full bg-[var(--app-subtle-bg)] px-2 text-xs tabular-nums">{requests.length}</span>
+                </ControlButton>
+            ) : null}
             {/* Keep forms mounted so collapsing never discards a draft. */}
-            <div ref={content} id={contentId} hidden={!expanded} className="max-h-[35dvh] overflow-y-auto overscroll-contain px-3 pb-3">
+            <div
+                ref={content}
+                id={contentId}
+                hidden={!expanded && !closing}
+                className={hasStatusToggle ? undefined : 'max-h-[42dvh] overflow-y-auto overscroll-contain px-3 pb-3'}
+            >
                 {requests.every(([, request]) => !request.desktopAnswer) ? (
                     <p className="text-xs text-[var(--app-hint)]">{t('chat.asyncQuestions.hint')}</p>
                 ) : null}
-                {requests.map(([id, request]) => {
-                    const status = requests.length > 1 ? answerLabel(id) : null
+                {groups.map(([key, group]) => {
+                    const [id, request] = group[0]!
+                    const ids = group.map(([id]) => id)
+                    const status = groups.length > 1 ? answerLabel(id) : null
                     const tool: ChatToolCall = {
-                        id,
+                        id: key,
                         name: request.tool,
-                        input: request.arguments,
+                        input: group.length === 1 ? request.arguments : {
+                            isBlocking: false,
+                            questions: group.flatMap(([, r]) => parseRequestUserInputInput(r.arguments).questions)
+                        },
                         state: 'pending',
                         createdAt: request.createdAt ?? 0,
                         startedAt: null,
@@ -108,6 +164,37 @@ export function AsyncQuestionsPanel(props: {
                         description: null,
                         // Replies must use the request key, not the correlated toolCallId.
                         permission: { id, status: 'pending' }
+                    }
+                    if (request.desktopAnswer) {
+                        return (
+                            <div
+                                key={`${props.sessionId}:${key}`}
+                                tabIndex={-1}
+                                ref={(element) => {
+                                    for (const key of ids) {
+                                        if (element) requestRefs.current.set(key, element)
+                                        else requestRefs.current.delete(key)
+                                    }
+                                }}
+                                className={hasStatusToggle ? 'min-w-0 break-words rounded-[24px] p-3 outline-none' : 'min-w-0 break-words outline-none'}
+                            >
+                                <RequestUserInputFooter
+                                    api={props.api}
+                                    sessionId={props.sessionId}
+                                    tool={tool}
+                                    disabled={props.disabled}
+                                    onDone={props.onRefresh}
+                                    desktopGroup={{
+                                        requestIds: ids,
+                                        glass: Boolean(glass),
+                                        turnId: request.desktopQuestionTurnId,
+                                        // Toggling the whole group must preserve the current step.
+                                        targetRequestId: props.toggleTarget ? undefined : props.targetRequestId,
+                                        targetVersion: props.targetVersion
+                                    }}
+                                />
+                            </div>
+                        )
                     }
                     return (
                         <details

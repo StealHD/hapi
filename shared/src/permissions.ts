@@ -30,3 +30,19 @@ export function getPendingRequestMap(state: AgentState | null | undefined): Requ
     }
     return filtered ?? requests
 }
+
+export function codexQuestionRequestId(threadId: string, questionItemId: string): string {
+    return 'codex-async-question:' + JSON.stringify([threadId, questionItemId])
+}
+
+/** Match wire values against the original options. A free-form Other
+ * selection has no answer until its note is present. */
+export function isDesktopQuestionAnswer(values: readonly string[], options: readonly string[]): boolean {
+    let hasAnswer = false
+    for (const value of values) {
+        if (options.includes(value)) hasAnswer = true
+        else if (value.startsWith('user_note: ') && value.slice('user_note: '.length).trim()) hasAnswer = true
+        else if (value !== 'None of the above') return false
+    }
+    return hasAnswer
+}

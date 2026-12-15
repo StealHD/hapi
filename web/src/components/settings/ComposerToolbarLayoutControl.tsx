@@ -118,7 +118,7 @@ export function ComposerToolbarLayoutControl() {
 
     const renderGroup = (group: ComposerToolbarGroup, items: ComposerToolbarItemId[], alignment: string, grow: boolean) => (
         <div
-            className={`flex min-h-10 min-w-12 items-center gap-1 rounded-lg ${grow ? 'flex-1' : 'shrink-0'} ${alignment}`}
+            className={`flex min-h-10 min-w-12 items-center gap-1 rounded-lg ${group === 'hidden' ? 'flex-wrap' : grow ? 'w-max min-w-full' : 'shrink-0'} ${alignment}`}
             onDragEnter={(event) => {
                 if (event.target === event.currentTarget) {
                     moveDraggedItem(group, items.length)

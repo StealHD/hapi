@@ -21,6 +21,7 @@ import {
     getFirstMessages,
     getDeliverableMessagesAfter,
     getMessagesByPosition,
+    iterateInvokedMessages,
     getMessagesAfterPosition,
     getNewestMessagePosition,
     getMessageEpoch,
@@ -131,6 +132,10 @@ export class MessageStore {
         messages: Array<Pick<StoredMessage, 'content' | 'createdAt' | 'localId' | 'invokedAt' | 'scheduledAt' | 'deliveryState'>>
     ): number {
         return copyStoredMessagesToSession(this.db, sessionId, messages)
+    }
+
+    iterateInvokedMessages(sessionId: string, before: MessagePosition | null): Generator<StoredMessage> {
+        return iterateInvokedMessages(this.db, sessionId, before)
     }
 
     getAllMessages(sessionId: string): StoredMessage[] {

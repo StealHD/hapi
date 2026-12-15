@@ -28,6 +28,8 @@ const LedgerSchema = z.record(z.string(), EntrySchema);
 // Store intent before sending. Only a digest is needed to identify our exact
 // native submission on recovery. Never replay an answer as a composer message.
 const AnswerLedgerSchema = z.record(z.string(), z.object({
+    // Multi-question messages have one native queue id and one durable intent.
+    requestIds: z.array(z.string().min(1)).min(2).optional(),
     hash: z.string(), queued: z.boolean(), nativeId: z.string().optional(), retired: z.boolean().optional(),
     started: z.number(), wakes: z.number(), nextWake: z.number()
 }));

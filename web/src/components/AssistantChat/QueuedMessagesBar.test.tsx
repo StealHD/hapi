@@ -227,6 +227,7 @@ describe('QueuedMessagesBar compaction confirmation', () => {
             </QueryClientProvider>
         )
         const view = render(bar(['local-compacting']))
+        fireEvent.click(screen.getByRole('button', { expanded: false }))
         expect(screen.getAllByText('queuedMessages.compactionPending')).toHaveLength(1)
         expect(screen.getAllByText('queuedMessages.steerOutcomeUnknown')).toHaveLength(1)
         expect(screen.getAllByRole('button', { name: 'queuedMessages.retryOutcome' })).toHaveLength(1)
@@ -256,7 +257,7 @@ describe('QueuedMessagesBar layout', () => {
         const content = bar.firstElementChild
 
         expect(bar).not.toHaveClass('mb-1')
-        expect(content).toHaveClass('pt-2', 'pb-0')
+        expect(content).toHaveClass('mt-2', 'pb-0')
         expect(content).not.toHaveClass('py-2')
     })
 })
@@ -372,6 +373,13 @@ describe('QueuedMessagesBar edit restore', () => {
             </QueryClientProvider>
         )
 
+        const toggle = screen.getByRole('button', { expanded: false })
+        expect(screen.getAllByRole('listitem')).toHaveLength(1)
+        fireEvent.click(toggle)
+        expect(screen.getAllByRole('listitem')).toHaveLength(2)
+        fireEvent.click(toggle)
+        expect(screen.getAllByRole('listitem')).toHaveLength(1)
+        fireEvent.click(toggle)
         const editButtons = screen.getAllByRole('button', { name: 'Edit queued message' })
         const cancelButtons = screen.getAllByRole('button', { name: 'Cancel queued message' })
         // QueuedMessagesBar orders immediate rows first, so the scheduled edit is second.

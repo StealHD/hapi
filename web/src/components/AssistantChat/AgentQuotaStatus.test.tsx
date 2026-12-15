@@ -5,7 +5,6 @@ import type { AgentQuotaBucket, AgentQuotasResponse } from '@hapi/protocol/apiTy
 import { I18nProvider } from '@/lib/i18n-context'
 import {
     AgentQuotaStatus,
-    formatCompactCountdown,
     formatLongCountdown,
     selectComposerQuotaBuckets
 } from './AgentQuotaStatus'
@@ -82,11 +81,10 @@ describe('quota countdown formatting', () => {
     const day = 24 * hour
 
     it('keeps the two most significant units and drops a zero tail', () => {
-        expect(formatCompactCountdown(2 * day + 14 * hour + 5 * minute)).toBe('2d14h')
-        expect(formatCompactCountdown(2 * hour + 13 * minute)).toBe('2h13m')
-        expect(formatCompactCountdown(3 * hour)).toBe('3h')
-        expect(formatCompactCountdown(35 * minute)).toBe('35m')
-        expect(formatCompactCountdown(10_000)).toBe('1m')
+        expect(formatLongCountdown(2 * day + 14 * hour + 5 * minute, 'en')).toBe('2 days 14 hours')
+        expect(formatLongCountdown(2 * hour + 13 * minute, 'en')).toBe('2 hours 13 minutes')
+        expect(formatLongCountdown(3 * hour, 'en')).toBe('3 hours')
+        expect(formatLongCountdown(10_000, 'en')).toBe('1 minute')
     })
 
     it('spells units out per locale', () => {
@@ -107,68 +105,50 @@ describe('AgentQuotaStatus', () => {
         return render(
             <QueryClientProvider client={queryClient}>
                 <I18nProvider>
-                    <AgentQuotaStatus machineId="machine-1" agentFlavor={agentFlavor} />
+                    <AgentQuotaStatus machineId="machine-1" agentFlavor={agentFlavor}>Online</AgentQuotaStatus>
                 </I18nProvider>
             </QueryClientProvider>
         )
     }
 
-    it('shows used percent for the 5h and weekly windows of the session machine', async () => {
-        getMachineAgentQuotasMock.mockResolvedValue(response)
-        renderStatus('claude')
-        const chip = await screen.findByRole('button', { name: '5h 12% · 7d 40%' })
-        expect(getMachineAgentQuotasMock).toHaveBeenCalledWith('machine-1')
-        // Narrow screens keep only the 5h window on the chip; 7d is sm+ only.
-        expect(screen.getByText('5h 12%').className).toBe('')
-        expect(chip.textContent).toContain('7d 40%')
-        // Too-narrow rows clip the chip instead of letting it overlap neighbouring labels.
-        expect(chip.className).toContain('overflow-x-clip')
-        // ...and it, not the context meter, absorbs the shrinking.
-        expect(chip.className).toContain('shrink-[1000]')
-        expect(screen.getByText(/7d 40%/, { selector: 'span.hidden' }).className).toContain('sm:inline')
-    })
-
-    it('shows used percent with a reset countdown, and a readable reset time in the popover', async () => {
+    it('loads on demand, shows only matching windows, and refreshes on request', async () => {
         const now = Date.now()
+        const account = response.accounts[0]!
         getMachineAgentQuotasMock.mockResolvedValue({
             fetchedAt: now,
-            accounts: [{
-                agent: 'claude',
-                available: true,
-                status: 'ok',
-                buckets: [
-                    bucket({ id: 'claude-five_hour', label: '5h window', window: '5h', usedPercent: 12, remainingPercent: 88, resetsAt: now + 35 * 60_000 + 1_000 }),
-                    bucket({ id: 'claude-seven_day', label: 'Weekly (7d)', window: 'weekly', usedPercent: 40, remainingPercent: 60, resetsAt: now + (2 * 24 + 14) * 3_600_000 + 1_000 })
-                ],
-                updatedAt: now
-            }]
+            accounts: [{ ...account, accountLabel: 'secret@example.com', buckets: account.buckets.map(b => ({
+                ...b, resetsAt: now + 35 * 60_000 + 10_000
+            })) }, response.accounts[1]!]
         })
         renderStatus('claude')
-        const chip = await screen.findByRole('button', { name: '5h 12% (36m) · 7d 40% (2d14h)' })
-
-        fireEvent.click(chip)
-        expect(await screen.findByText(/Resets in 36 minutes/)).toBeTruthy()
-        expect(screen.getByText(/Resets in 2 days 14 hours/)).toBeTruthy()
-        expect(screen.getByText('12% used')).toBeTruthy()
-        expect(screen.getByText('40% used')).toBeTruthy()
+        expect(getMachineAgentQuotasMock).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByRole('button', { name: 'Online' }))
+        expect(await screen.findByText('88% remaining (12% used)')).toBeTruthy()
+        expect(screen.getByText('60% remaining (40% used)')).toBeTruthy()
+        expect(screen.getAllByText(/Resets in 36 minutes/)).toHaveLength(2)
+        expect(screen.getByText(/Updated /)).toBeTruthy()
+        expect(screen.queryByText(/secret@example.com|79% remaining|99% used/)).toBeNull()
+        expect(getMachineAgentQuotasMock).toHaveBeenCalledWith('machine-1', false)
+        fireEvent.click(screen.getByRole('button', { name: 'Refresh quotas' }))
+        await vi.waitFor(() => expect(getMachineAgentQuotasMock).toHaveBeenCalledWith('machine-1', true))
     })
 
-    it('hides previously loaded quotas once a refetch fails', async () => {
-        const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        getMachineAgentQuotasMock.mockResolvedValueOnce(response)
-        renderStatus('claude', queryClient)
-        expect(await screen.findByRole('button', { name: '5h 12% · 7d 40%' })).toBeTruthy()
-
-        getMachineAgentQuotasMock.mockRejectedValueOnce(new Error('Runner offline'))
-        await queryClient.refetchQueries()
-
-        await vi.waitFor(() => expect(screen.queryByRole('button')).toBeNull())
+    it('hides stale numbers when refresh fails and keeps the trigger available', async () => {
+        getMachineAgentQuotasMock.mockResolvedValueOnce(response).mockRejectedValueOnce(new Error('Runner offline'))
+        renderStatus('claude')
+        fireEvent.click(screen.getByRole('button', { name: 'Online' }))
+        expect(await screen.findByText('88% remaining (12% used)')).toBeTruthy()
+        fireEvent.click(screen.getByRole('button', { name: 'Refresh quotas' }))
+        expect(await screen.findByText('Quota unavailable')).toBeTruthy()
+        expect(screen.queryByText(/remaining/)).toBeNull()
+        expect(screen.getByRole('button', { name: 'Online' })).toBeTruthy()
     })
 
-    it('renders nothing when the runner cannot report quotas', async () => {
-        getMachineAgentQuotasMock.mockRejectedValue(new Error('This runner does not support agent quota inspection yet'))
-        const { container } = renderStatus('claude')
-        await vi.waitFor(() => expect(getMachineAgentQuotasMock).toHaveBeenCalled())
-        expect(container.textContent).toBe('')
+    it('explains missing data without falling back to another account', async () => {
+        getMachineAgentQuotasMock.mockResolvedValue(response)
+        renderStatus('agy')
+        fireEvent.click(screen.getByRole('button', { name: 'Online' }))
+        expect(await screen.findByText('No quota data for this tool')).toBeTruthy()
+        expect(screen.queryByText(/remaining/)).toBeNull()
     })
 })

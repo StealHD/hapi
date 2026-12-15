@@ -16,7 +16,8 @@ import { useHappyRuntime } from '../src/lib/assistant-runtime'
 import { HappyThread } from '../src/components/AssistantChat/HappyThread'
 import type { ChatBlock } from '../src/chat/types'
 import { getMessageWindowState, ingestIncomingMessages } from '../src/lib/message-window-store'
-import { buildConversationOutline } from '../src/chat/outline'
+import { matchesSearchQuery } from '@hapi/protocol'
+import type { SessionOutlineQuery, SessionOutlineResponse } from '@hapi/protocol/apiTypes'
 
 // Drives the real message-window store + chat pipeline + HappyThread against a
 // fake paginated message API, so e2e tests can exercise older-history loading
@@ -391,7 +392,41 @@ function pageFrom(messages: DecryptedMessage[], overrides: Partial<MessagesRespo
     }
 }
 
+function historyFor(sessionId: string) {
+    return sessionSwitch ? (sessionMessagesById[sessionId] ?? []) : allMessages
+}
+
 const fakeApi = {
+    getSessionOutline: async (sessionId: string, query: SessionOutlineQuery): Promise<SessionOutlineResponse> => {
+        window.__probe.requests.push({ sessionId, direction: 'outline', beforeSeq: query.beforeSeq ?? null, limit: query.limit, at: Date.now() })
+        const epoch = epochBump && beforeAttempts > 0 ? 2 : 1
+        const reset = query.epoch !== undefined && query.epoch !== epoch
+        const matches = historyFor(sessionId).flatMap(message => {
+            const { at, seq } = positionOf(message)
+            if (!reset && query.beforeAt !== undefined && query.beforeSeq !== undefined
+                && (at > query.beforeAt || (at === query.beforeAt && seq >= query.beforeSeq))) return []
+            const normalized = normalizeDecryptedMessage(message)
+            if (normalized?.role !== 'user' || message.invokedAt === null
+                || !matchesSearchQuery(normalized.content.text, query.q ?? '')) return []
+            return [{ messageId: message.id, seq, createdAt: message.createdAt,
+                invokedAt: message.invokedAt ?? null, label: normalized.content.text.slice(0, 96) }]
+        })
+        const items = matches.slice(-query.limit)
+        return { items, page: { epoch, reset, hasMore: matches.length > items.length,
+            nextBeforeAt: items[0]?.invokedAt ?? items[0]?.createdAt ?? null, nextBeforeSeq: items[0]?.seq ?? null } }
+    },
+    getMessageContext: async (sessionId: string, targetMessageId: string) => {
+        window.__probe.requests.push({ sessionId, direction: 'context', beforeSeq: null, limit: 41, at: Date.now() })
+        const source = historyFor(sessionId)
+        const index = source.findIndex(message => message.id === targetMessageId)
+        if (index < 0) return null
+        const start = Math.max(0, index - 20)
+        const messages = source.slice(start, index + 21)
+        const head = positionOf(source.at(-1)!)
+        return { messages, targetMessageId, page: pageFrom(messages, {
+            hasMore: start > 0, snapshotHeadAt: head.at, snapshotHeadSeq: head.seq
+        }) }
+    },
     getHubSettings: async () => ({ sessionSummaryInChat: false }),
     getMachines: async () => ({ machines: [] }),
     getGeneratedImageBlob: async () => new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160"><rect width="240" height="160" fill="lightblue"/></svg>'], { type: 'image/svg+xml' }),
@@ -402,9 +437,7 @@ const fakeApi = {
         afterAt?: number | null
         afterSeq?: number | null
     }): Promise<MessagesResponse> => {
-        const sourceMessages = sessionSwitch
-            ? (sessionMessagesById[requestedSessionId] ?? [])
-            : allMessages
+        const sourceMessages = historyFor(requestedSessionId)
         const requestedLimit = query.limit ?? 200
         let direction = 'latest'
         if (query.beforeSeq != null || query.beforeAt != null) direction = 'before'
@@ -509,6 +542,7 @@ function FixtureThreadSession(props: { activeSessionId: string }) {
         messagesVersion,
         historyVersion,
         loadMore,
+        loadMessageContext,
         cancelLoadMore,
         refetch,
         setViewMode
@@ -586,7 +620,7 @@ function FixtureThreadSession(props: { activeSessionId: string }) {
                 historyVersion={historyVersion}
                 forceScrollToken={forceScrollToken}
                 outlineOpen={navigationShell && outlineOpen}
-                outlineItems={navigationShell ? buildConversationOutline(reconciled.blocks) : []}
+                onLoadMessageContext={wrapSearchWindow ? undefined : loadMessageContext}
                 onOutlineOpenChange={setOutlineOpen}
                 initialTargetMessageId={wrapSearchWindow ? 'm-1200' : undefined}
                 hasMoreNewerMessages={wrapSearchWindow}

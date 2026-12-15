@@ -216,3 +216,36 @@ test('returning online retries the verified session once without a second histor
     await expect(composer).toBeEnabled()
     expect(opens).toEqual([{ recheck: true }, null])
 })
+
+test('PWA keeps desktop state and reconnect inside one header control', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 780 })
+    const { opens, complete, clearDivergence, composer } = await mockDesktop(page)
+    await page.goto('/sessions/desktop')
+    const control = page.getByTestId('desktop-control')
+    await expect(control).toHaveAccessibleName(/正在同步会话/)
+    await expect(page.getByText('正在同步会话…')).toHaveCount(0)
+    await expect(composer).toBeDisabled()
+    await clearDivergence()
+    await expect(page).toHaveTitle(/Verified desktop/)
+    complete(false)
+    await expect(control).toHaveAttribute('data-control-state', 'runnerUnavailable')
+    await control.click()
+    const details = page.getByRole('dialog', { name: '控制权' })
+    await expect(details).toContainText('Mac 离线')
+    expect(opens).toEqual([{ recheck: true }])
+    await details.getByRole('button', { name: '重新打开' }).click()
+    await expect(composer).toBeEnabled()
+    await expect(control).toHaveAccessibleName(/已连接 Mac/)
+    await expect(details).toHaveCount(0)
+    expect(opens).toEqual([{ recheck: true }, null])
+    for (const width of [320, 390, 430]) {
+        await page.setViewportSize({ width, height: 760 })
+        await expect.poll(() => control.evaluate(button => {
+            const rect = button.getBoundingClientRect()
+            return Array.from(button.querySelectorAll('.chat-control-icon, .chat-control-dot')).every(item => {
+                const icon = item.getBoundingClientRect()
+                return !icon.width || (icon.left >= rect.left && icon.right <= rect.right)
+            })
+        })).toBe(true)
+    }
+})

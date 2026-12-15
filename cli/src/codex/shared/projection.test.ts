@@ -743,3 +743,72 @@ describe('shared history projection', () => {
         expect(sendEvent).toHaveBeenCalledWith({ type: 'message', message: '📦 Compaction started' });
     });
 });
+
+describe('context reports across compaction', () => {
+    const thread = { id: 'thread', turns: [] };
+    const reading = (source: 'rollout' | 'compaction', contextSize: number, updatedAt: number) => ({
+        value: { source, contextSize, updatedAt }, updatedAt
+    });
+
+    function fixture() {
+        const publish = vi.fn();
+        const session = { getMetadata: () => ({}), sendAgentMessage: vi.fn(), sendSessionEvent: vi.fn() } as unknown as ApiSessionClient;
+        const projection = new SharedCodexProjection(session, 'thread', async () => {}, undefined, undefined, undefined, undefined, { publish });
+        const latest = vi.spyOn(projection['compactionSummaries'], 'latestContext');
+        return { projection, latest, publish };
+    }
+
+    it.each(['rollout', 'compaction'] as const)('clears the old %s report and accepts the delayed native estimate timestamped before notification receipt', async source => {
+        const { projection, latest, publish } = fixture();
+        latest.mockResolvedValue(reading(source, 90_000, 100));
+        await projection.history(thread);
+        expect(publish).toHaveBeenLastCalledWith(reading(source, 90_000, 100).value);
+        await projection.notification('thread/compacted', { threadId: 'thread', turnId: 'turn' }, undefined, 201);
+        expect(publish).toHaveBeenLastCalledWith(null);
+        // The old record is still the last visible line. Re-reading it must
+        // not resurrect the invalidated usage while waiting for a flush.
+        await projection.history(thread);
+        expect(publish).toHaveBeenLastCalledWith(null);
+        latest.mockResolvedValue(reading('compaction', 1234, 200));
+        await projection.history(thread);
+        expect(publish).toHaveBeenLastCalledWith(reading('compaction', 1234, 200).value);
+        expect(publish).toHaveBeenCalledTimes(3);
+    });
+
+    it('ignores a queued live report older than a concurrent history refresh, then accepts newer live usage', async () => {
+        const { projection, latest, publish } = fixture();
+        latest.mockResolvedValue(reading('compaction', 1234, 200));
+        await projection.history(thread);
+        const live = (contextTokens: number, at: number) => projection.notification('thread/tokenUsage/updated', {
+            threadId: 'thread', tokenUsage: { contextTokens }
+        }, undefined, at);
+        await live(200_000, 190);
+        expect(publish).toHaveBeenCalledTimes(1);
+        expect(publish).toHaveBeenLastCalledWith(reading('compaction', 1234, 200).value);
+        await live(1400, 210);
+        expect(publish).toHaveBeenLastCalledWith({ source: 'live', contextSize: 1400, updatedAt: 210 });
+    });
+
+    it('keeps a newly available estimate even when the previous reading was also an estimate', async () => {
+        const { projection, latest, publish } = fixture();
+        latest.mockResolvedValue(reading('compaction', 90_000, 100));
+        await projection.history(thread);
+        latest.mockResolvedValue(reading('compaction', 1234, 200));
+        await projection.notification('thread/compacted', { threadId: 'thread', turnId: 'turn' }, undefined, 201);
+        expect(publish).toHaveBeenLastCalledWith(reading('compaction', 1234, 200).value);
+    });
+
+    it('keeps an estimate delivered between start and completion through both native completion notifications', async () => {
+        const { projection, latest, publish } = fixture();
+        latest.mockResolvedValue(reading('compaction', 90_000, 100));
+        await projection.history(thread);
+        const params = { threadId: 'thread', turnId: 'turn', item: { type: 'contextCompaction', id: 'compact' } };
+        await projection.notification('item/started', params, undefined, 150);
+        latest.mockResolvedValue(reading('compaction', 1234, 200));
+        await projection.history(thread);
+        await projection.notification('item/completed', params, undefined, 201);
+        await projection.notification('thread/compacted', { threadId: 'thread', turnId: 'turn' }, undefined, 202);
+        expect(publish).toHaveBeenLastCalledWith(reading('compaction', 1234, 200).value);
+        expect(publish).toHaveBeenCalledTimes(2);
+    });
+});

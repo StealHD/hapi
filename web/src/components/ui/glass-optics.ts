@@ -51,3 +51,22 @@ export const surfaceOptics: GlassOptics = {
     cursorLight: false,
     shadow: 0,
 }
+
+/** A frosted reading surface for menus and popovers above the transcript. */
+export const chatPanelOptics: GlassOptics = {
+    bendDepth: 0.45,
+    frostMix: 1,
+    saturation: 1.2,
+    borderAlpha: 0.09,
+    borderWidth: 0.85,
+    light: 0.32,
+    dark: { tintColor: '#202124', tint: 0.84, borderColor: '#ffffff', borderAlpha: 0.22 },
+}
+
+// Match the drawer on every passive composer surface, including its rim.
+export const composerGlassOptics: GlassOptics = {
+    ...surfaceOptics,
+    ...chatPanelOptics,
+    dispersion: 0.02,
+    mirror: 0,
+}

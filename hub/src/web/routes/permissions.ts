@@ -1,6 +1,6 @@
-import { getPendingRequestMap, isExpiredCodexQuestion, isPermissionModeAllowedForFlavor } from '@hapi/protocol'
+import { codexQuestionRequestId, getPendingRequestMap, isDesktopQuestionAnswer, isExpiredCodexQuestion, isPermissionModeAllowedForFlavor } from '@hapi/protocol'
 import { SessionControlError } from '@hapi/protocol/rpcMethods'
-import { DesktopAnswerRequestSchema, PermissionModeSchema } from '@hapi/protocol/schemas'
+import { DesktopAnswerBodySchema, PermissionModeSchema } from '@hapi/protocol/schemas'
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import { PermissionRequestNotFoundError, PermissionResponseRejectedError, RpcTargetMissingError } from '../../sync/rpcGateway'
@@ -17,10 +17,13 @@ const answersSchema = z.union([
     z.record(z.string(), z.object({ answers: z.array(z.string()) }))
 ])
 
-const desktopAnswerBodySchema = DesktopAnswerRequestSchema.omit({ id: true })
 const desktopQuestionSchema = z.object({
     isBlocking: z.literal(false),
-    questions: z.tuple([z.object({ id: z.string().min(1), question: z.string().min(1) })])
+    questions: z.tuple([z.object({
+        id: z.string().min(1),
+        question: z.string().min(1),
+        options: z.array(z.object({ label: z.string() })).optional()
+    })])
 })
 
 const approveBodySchema = z.object({
@@ -72,7 +75,7 @@ export function createPermissionsRoutes(getSyncEngine: () => SyncEngine | null):
     app.post('/sessions/:id/permissions/:requestId/answer', async (c) => {
         const engine = requireSyncEngine(c, getSyncEngine)
         if (engine instanceof Response) return engine
-        const body = desktopAnswerBodySchema.safeParse(await c.req.json().catch(() => null))
+        const body = DesktopAnswerBodySchema.safeParse(await c.req.json().catch(() => null))
         if (!body.success) return c.json({ error: 'Invalid desktop answer' }, 400)
 
         const request = requirePendingRequest(c, engine)
@@ -87,14 +90,32 @@ export function createPermissionsRoutes(getSyncEngine: () => SyncEngine | null):
             || metadata?.flavor !== 'codex' || !metadata.codexSessionId || !metadata.codexDesktop?.mode
             || metadata.codexDesktop.missing || metadata.conversationHistoryDiverged || metadata.lifecycleState === 'archived'
             || !input.success
-            || requestId !== 'codex-async-question:' + JSON.stringify([metadata.codexSessionId, input.data.questions[0].id])) {
+            || requestId !== codexQuestionRequestId(metadata.codexSessionId, input.data.questions[0].id)) {
             return c.json({ code: 'desktop_control_unavailable', error: 'Desktop answer unavailable for this request' }, 409)
         }
-        if (!Object.hasOwn(body.data.answers, input.data.questions[0].id)) {
+        const questionIds = Object.keys(body.data.answers)
+        if (questionIds[0] !== input.data.questions[0].id) {
             return c.json({ error: 'Answer does not match the pending question' }, 400)
         }
+        if (body.data.turnId) {
+            const requests = getPendingRequestMap(session.agentState)
+            for (const questionId of questionIds) {
+                const id = codexQuestionRequestId(metadata.codexSessionId, questionId)
+                const request = requests[id]
+                const parsed = desktopQuestionSchema.safeParse(request?.arguments)
+                if (request?.desktopAnswer !== pending.desktopAnswer || request.desktopQuestionTurnId !== body.data.turnId
+                    || request.tool !== 'request_user_input' || request.toolCallId !== id
+                    || !parsed.success || parsed.data.questions[0].id !== questionId) {
+                    return permissionFailure(c, new PermissionRequestNotFoundError(id))
+                }
+                const choices = parsed.data.questions[0].options?.map(option => option.label) ?? []
+                if (!isDesktopQuestionAnswer(body.data.answers[questionId]!.answers, choices)) {
+                    return c.json({ error: 'Invalid answer for this question' }, 400)
+                }
+            }
+        }
         try {
-            return c.json(await engine.answerDesktopQuestion(sessionId, { id: requestId, answers: body.data.answers }))
+            return c.json(await engine.answerDesktopQuestion(sessionId, { id: requestId, ...body.data }))
         } catch (error) {
             return permissionFailure(c, error)
         }

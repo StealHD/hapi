@@ -50,6 +50,7 @@ import { isUserInputMessage } from '../store/sessionUserActivity'
 import { EventPublisher, type SyncEventListener } from './eventPublisher'
 import { DesktopIndex } from './desktopIndex'
 import { MachineCache, type Machine } from './machineCache'
+import type { SessionOutlineQuery, SessionOutlineResponse } from '@hapi/protocol/apiTypes'
 import { MessageService, type RetryIndeterminateMessageResult } from './messageService'
 import { createTitleSuggestionService, type TitleSuggestionService } from './titleSuggestion'
 import { createInputTranslationService, type InputTranslationService } from './inputTranslation'
@@ -826,6 +827,10 @@ export class SyncEngine {
         }
     ): MessagesResponse {
         return this.messageService.getMessagesPage(sessionId, options)
+    }
+
+    getSessionOutline(sessionId: string, query: SessionOutlineQuery): SessionOutlineResponse {
+        return this.messageService.getSessionOutline(sessionId, query)
     }
 
     getMessageContext(sessionId: string, messageId: string): MessageContextResponse | null {

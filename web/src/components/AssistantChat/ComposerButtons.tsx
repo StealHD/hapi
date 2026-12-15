@@ -1,6 +1,5 @@
 import { ControlButton } from '@/components/ui/glass-controls'
 import '../chat-chrome.css'
-import * as Popover from '@radix-ui/react-popover'
 import { createPortal } from 'react-dom'
 import { useStandaloneDisplayMode } from '@/hooks/useStandaloneDisplayMode'
 import { ComposerPrimitive, useAui } from '@assistant-ui/react'
@@ -10,11 +9,12 @@ import type { PermissionModeTone } from '@hapi/protocol'
 import { PlusIcon, ScheduleIcon } from '@/components/icons'
 import { ContextRing, ContextUsageButton, type ContextUsage } from './ContextUsage'
 import { AttachmentPicker } from './AttachmentPicker'
+import { useComposerPicker } from './ComposerPanels'
 import { ScheduleTimePicker } from './ScheduleTimePicker'
 import type { PendingSchedule } from './ScheduleTimePicker'
 import { useFue } from '@/lib/use-fue'
 import { FueCallout, FueDot } from '@/components/Fue'
-import { Children, isValidElement, useCallback, useRef, useState, type ReactElement, type ReactNode, type Ref, type RefObject } from 'react'
+import { Children, isValidElement, useCallback, useRef, type ReactElement, type ReactNode, type Ref } from 'react'
 import { useComposerToolbarLayout, type ComposerToolbarItemId, type ComposerToolbarLayout } from '@/hooks/useComposerToolbarLayout'
 import { useNarrowViewport } from '@/hooks/useNarrowViewport'
 import type { ComposerSendIntent } from '@/lib/messageDelivery'
@@ -24,66 +24,22 @@ function ToolbarItemSlot(props: { item: ComposerToolbarItemId; children: ReactNo
     return <>{props.children}</>
 }
 
-type ToolMenu = {
-    anchor: RefObject<HTMLButtonElement | null>
-    open: boolean
-    setOpen: (open: boolean) => void
-    active: boolean
-    groupSettings: boolean
-}
-
-const secondaryTools = new Set<ComposerToolbarItemId>(['terminal', 'schedule'])
-
-const compactTools = new Set<ComposerToolbarItemId>(['settings', 'fast', 'switch', 'voiceMic'])
-
-function OrderedToolbarItems(props: { layout: ComposerToolbarLayout; children: ReactNode; menu?: ToolMenu }) {
-    const { t } = useTranslation()
+function OrderedToolbarItems(props: { layout: ComposerToolbarLayout; children: ReactNode }) {
     const slots = Children.toArray(props.children).filter(
         (child): child is ReactElement<{ item: ComposerToolbarItemId; children: ReactNode }> => isValidElement(child),
     )
     const slotsByItem = new Map(slots.map((slot) => [slot.props.item, slot]))
     const items = [...props.layout.left, ...props.layout.right]
-    const menu = props.menu
-    const inMenu = (item: ComposerToolbarItemId) => menu && (secondaryTools.has(item) || (menu.groupSettings && compactTools.has(item)))
     const renderItems = (group: ComposerToolbarItemId[]) => group.map((item) => {
         const slot = slotsByItem.get(item)
-        if (!slot || slot.props.children == null || inMenu(item)) return null
+        if (!slot || slot.props.children == null) return null
         return <div key={item} data-composer-item={item} className="shrink-0">{slot}</div>
     })
-    const more = menu && items.filter(item => inMenu(item) && slotsByItem.get(item)?.props.children != null)
-
     return (
         <>
             {props.layout.mode === 'split' ? (
                 <>{renderItems(props.layout.left)}<span className="flex-1" aria-hidden="true" />{renderItems(props.layout.right)}</>
             ) : renderItems(items)}
-            {menu && more?.length ? (
-                <Popover.Root open={menu.open} onOpenChange={menu.setOpen}>
-                    <Popover.Trigger asChild>
-                        <ControlButton
-                            type="button"
-                            ref={menu.anchor}
-                            aria-label={t('composer.moreTools')}
-                            title={t('composer.moreTools')}
-                            className="chat-tools-trigger relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full"
-                            data-active={menu.active || undefined}
-                        >
-                            <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
-                            </svg>
-                        </ControlButton>
-                    </Popover.Trigger>
-                    <Popover.Portal>
-                        <Popover.Content
-                            side="top" sideOffset={8} collisionPadding={12}
-                            aria-label={t('composer.moreTools')}
-                            className="glass-panel glass-surface chat-tools-panel rounded-[22px] z-[72] animate-menu-pop"
-                        >
-                            {more.map(item => slotsByItem.get(item))}
-                        </Popover.Content>
-                    </Popover.Portal>
-                </Popover.Root>
-            ) : null}
         </>
     )
 }
@@ -544,7 +500,6 @@ function useScratchlistAction(props: {
 }
 
 function useTerminalAction(props: {
-    menu?: ToolMenu
     label: string
     onTerminal: () => void
     disabled: boolean
@@ -562,7 +517,6 @@ function useTerminalAction(props: {
                 title={props.label}
                 className="relative flex h-8 w-8 items-center justify-center rounded-md text-[var(--app-fg)]/60 transition-colors hover:bg-[var(--app-bg)] hover:text-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={() => {
-                    props.menu?.setOpen(false)
                     if (fue.status !== 'acknowledged') {
                         fue.engage()
                         return
@@ -572,7 +526,6 @@ function useTerminalAction(props: {
                 disabled={props.disabled}
             >
                 <TerminalIcon />
-                {props.menu && <span>{props.label}</span>}
                 {fue.status !== 'acknowledged' ? (
                     <FueDot
                         pulsing={fue.status === 'unseen'}
@@ -591,7 +544,7 @@ function useTerminalAction(props: {
                 }}
                 dismissLabel={t('fue.gotIt')}
                 closeAriaLabel={t('fue.closeAriaLabel')}
-                anchorRef={props.menu?.anchor ?? buttonRef}
+                anchorRef={buttonRef}
             />
         ) : null,
     }
@@ -920,44 +873,16 @@ export function ComposerButtons(props: {
     const voiceLabel = props.voiceLabel ?? t(props.dictationEnabled ? 'composer.dictate' : 'composer.voice')
     const { layout } = useComposerToolbarLayout()
     const isNarrowViewport = useNarrowViewport()
-    const visible = [...layout.left, ...layout.right]
-    const groupSettings = Boolean(
-        (props.permissionValueLabel && visible.includes('permission'))
-        || (props.modelValueLabel && visible.includes('model'))
-        || (props.effortValueLabel && visible.includes('effort'))
-    )
     const permissionTitle = props.permissionValueLabel
         ? t('misc.permissionMode') + ' · ' + props.permissionValueLabel
         : undefined
-    // Keep an entry to other settings when a previous mobile layout hid the gear.
-    const effectiveLayout: ComposerToolbarLayout = isNarrowViewport && layout.hidden.includes('settings')
-        ? {
-            ...layout,
-            hidden: layout.hidden.filter((item) => item !== 'settings'),
-            left: [...layout.left, 'settings'],
-        }
-        : layout
     const isVoiceConnected = props.voiceStatus === 'connected'
-    const [showSchedulePicker, setShowSchedulePicker] = useState(false)
     const scheduleButtonRef = useRef<HTMLButtonElement>(null)
 
     const standalone = useStandaloneDisplayMode()
-    const moreRef = useRef<HTMLButtonElement>(null)
-    const [moreOpen, setMoreOpen] = useState(false)
     const hasSchedule = props.pendingSchedule != null
-    const menu = isNarrowViewport || standalone ? {
-        groupSettings,
-        anchor: moreRef,
-        open: moreOpen,
-        setOpen: (open: boolean) => {
-            if (open) setShowSchedulePicker(false)
-            setMoreOpen(open)
-        },
-        active: hasSchedule,
-    } : undefined
-    const showFastIndicator = menu?.groupSettings && props.fastModeEnabled
     const terminal = useTerminalAction({
-        menu, label: props.terminalLabel, onTerminal: props.onTerminal, disabled: props.terminalDisabled,
+        label: props.terminalLabel, onTerminal: props.onTerminal, disabled: props.terminalDisabled,
     })
     const scratchlist = useScratchlistAction({
         scratchlistMode: props.scratchlistMode ?? false, scratchlistCount: props.scratchlistCount ?? 0,
@@ -965,6 +890,8 @@ export function ComposerButtons(props: {
         controlsDisabled: props.controlsDisabled,
     })
     const hasAttachments = props.hasAttachments ?? false
+    const scheduleDisabled = props.controlsDisabled || hasAttachments
+    const schedule = useComposerPicker('schedule', scheduleDisabled || !props.onSchedule || layout.hidden.includes('schedule'))
     const attachmentsEnabled = props.attachmentsEnabled ?? true
     const toolbarJustifyContent = getComposerToolbarJustifyContent(layout.mode)
     const api = useAui()
@@ -978,12 +905,11 @@ export function ComposerButtons(props: {
             <div
                 data-testid="composer-toolbar-items"
                 data-composer-toolbar=""
-                data-has-pickers={groupSettings || undefined}
-                data-compact={menu ? true : undefined}
+                data-compact={isNarrowViewport || standalone || undefined}
                 className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 style={{ justifyContent: toolbarJustifyContent }}
             >
-                <OrderedToolbarItems layout={effectiveLayout} menu={menu}>
+                <OrderedToolbarItems layout={layout}>
                 <ToolbarItemSlot item="attachment">
                 {isNarrowViewport ? (
                     <AttachmentPicker
@@ -1033,22 +959,16 @@ export function ComposerButtons(props: {
                         aria-label={t('composer.settings')}
                         title={t('composer.settings')}
                         className="settings-button flex h-8 w-8 items-center justify-center rounded-md text-[var(--app-fg)]/60 transition-colors hover:bg-[var(--app-bg)] hover:text-[var(--app-fg)]"
-                        onClick={() => {
-                            menu?.setOpen(false)
-                            props.onSettingsToggle()
-                        }}
+                        onClick={props.onSettingsToggle}
                         disabled={props.settingsDisabled ?? props.controlsDisabled}
                     >
                         <SettingsIcon />
-                        {menu?.groupSettings && <span>{t('composer.settings')}</span>}
                     </ControlButton>
                 ) : null}
                 </ToolbarItemSlot>
 
                 <ToolbarItemSlot item="expand">
-                {!menu || props.expanded ? (
                     <ComposerExpandButton expanded={props.expanded} onToggle={props.onExpandedToggle} />
-                ) : null}
                 </ToolbarItemSlot>
 
                 <ToolbarItemSlot item="fast">
@@ -1059,14 +979,11 @@ export function ComposerButtons(props: {
                         aria-pressed={props.fastModeEnabled}
                         title={t('misc.fastMode')}
                         disabled={props.fastModeDisabled ?? props.controlsDisabled}
-                        onClick={() => {
-                            menu?.setOpen(false)
-                            props.onFastModeToggle?.()
-                        }}
+                        onClick={props.onFastModeToggle}
                         className="composer-selector"
                     >
                         <FastModeIcon />
-                        <span>{menu?.groupSettings ? t('misc.fastMode') : t('misc.fastModeFast')}</span>
+                        <span>{t('misc.fastModeFast')}</span>
                     </ControlButton>
                 ) : null}
                 </ToolbarItemSlot>
@@ -1076,7 +993,6 @@ export function ComposerButtons(props: {
                     <ControlButton
                         ref={props.modelValueButtonRef}
                         type="button"
-                        data-fast={showFastIndicator || undefined}
                         aria-label={props.modelValueLabel}
                         title={t('misc.model') + ' · ' + props.modelValueLabel}
                         className="composer-selector"
@@ -1084,7 +1000,6 @@ export function ComposerButtons(props: {
                         onClick={props.onModelValueToggle}
                         disabled={props.modelValueDisabled}
                     >
-                        {showFastIndicator && <FastModeIcon />}
                         <span>{props.modelValueLabel}</span>
                         <ChevronIcon />
                     </ControlButton>
@@ -1136,13 +1051,9 @@ export function ComposerButtons(props: {
                         title={t('composer.switchRemote')}
                         disabled={props.switchDisabled}
                         className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--app-fg)]/60 transition-colors hover:bg-[var(--app-bg)] hover:text-[var(--app-link)] disabled:cursor-not-allowed disabled:opacity-50"
-                        onClick={() => {
-                            menu?.setOpen(false)
-                            props.onSwitch()
-                        }}
+                        onClick={props.onSwitch}
                     >
                         <SwitchToRemoteIcon />
-                        {menu?.groupSettings && <span>{t('composer.switchRemote')}</span>}
                     </ControlButton>
                 ) : null}
                 </ToolbarItemSlot>
@@ -1158,19 +1069,15 @@ export function ComposerButtons(props: {
                                 ? 'bg-[var(--app-subtle-bg)] text-[var(--app-fg)]'
                                 : 'text-[var(--app-fg)]/60 hover:bg-[var(--app-bg)] hover:text-[var(--app-fg)]'
                         }`}
-                        onClick={() => {
-                            menu?.setOpen(false)
-                            props.onVoiceMicToggle?.()
-                        }}
+                        onClick={props.onVoiceMicToggle}
                     >
                         <SpeakerIcon muted={props.voiceMicMuted} />
-                        {menu?.groupSettings && <span>{props.voiceMicMuted ? t('voice.unmute') : t('voice.mute')}</span>}
                     </ControlButton>
                 ) : null}
                 </ToolbarItemSlot>
 
                 <ToolbarItemSlot item="scratchlist">
-                {!menu && props.onScratchlistToggle ? scratchlist.button : null}
+                {props.onScratchlistToggle ? scratchlist.button : null}
                 </ToolbarItemSlot>
 
                 {/* Schedule button — only shown when onSchedule handler is provided */}
@@ -1178,17 +1085,17 @@ export function ComposerButtons(props: {
                 {props.onSchedule ? (
                     <ControlButton
                         ref={scheduleButtonRef}
+                        {...schedule.triggerProps}
                         type="button"
                         aria-label={t('composer.scheduleSend')}
                         title={t('composer.scheduleSend')}
-                        disabled={props.controlsDisabled || hasAttachments}
+                        disabled={scheduleDisabled}
                         aria-pressed={hasSchedule}
                         onClick={() => {
-                            menu?.setOpen(false)
                             if (hasSchedule && props.onClearSchedule) {
                                 props.onClearSchedule()
                             } else {
-                                setShowSchedulePicker((v) => !v)
+                                schedule.setOpen(!schedule.open)
                             }
                         }}
                         className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
@@ -1198,25 +1105,22 @@ export function ComposerButtons(props: {
                         }`}
                     >
                         <ScheduleIcon className="h-[18px] w-[18px]" />
-                        {menu && <span>{t('composer.scheduleSend')}</span>}
                     </ControlButton>
                 ) : null}
                 </ToolbarItemSlot>
                 </OrderedToolbarItems>
             </div>
             {props.showTerminalButton && terminal.hint}
-            {!menu && props.onScratchlistToggle && scratchlist.hint}
-            {props.onSchedule && showSchedulePicker && createPortal(
+            {props.onScratchlistToggle && scratchlist.hint}
+            {props.onSchedule && schedule.visible && createPortal(
                 <ScheduleTimePicker
-                    anchorRef={menu?.anchor ?? scheduleButtonRef}
-                    onSchedule={pending => {
-                        props.onSchedule?.(pending)
-                        setShowSchedulePicker(false)
-                    }}
-                    onClose={() => setShowSchedulePicker(false)}
+                    anchorRef={scheduleButtonRef}
+                    panelProps={schedule.panelProps}
+                    onSchedule={props.onSchedule}
+                    onClose={() => schedule.setOpen(false)}
                     pendingSchedule={props.pendingSchedule}
                 />,
-                document.body
+                schedule.tray ?? document.body
             )}
 
             {/*

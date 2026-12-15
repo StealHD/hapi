@@ -1,5 +1,6 @@
+import { ChatPopoverContent } from '@/components/ui/ChatGlassSurface'
 import { ControlButton } from '@/components/ui/glass-controls'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AgentQuotaBucket, AgentQuotasResponse } from '@hapi/protocol/apiTypes'
 import * as Popover from '@radix-ui/react-popover'
 import { useQuery } from '@tanstack/react-query'
@@ -13,10 +14,7 @@ const MINUTE_MS = 60_000
 const HOUR_MS = 60 * MINUTE_MS
 const DAY_MS = 24 * HOUR_MS
 
-const WINDOW_SHORT_LABELS: Record<string, string> = {
-    '5h': '5h',
-    weekly: '7d'
-}
+const QUOTA_WINDOWS = ['5h', 'weekly'] as const
 
 /** The account-wide 5h and weekly windows for this agent, in that order. */
 export function selectComposerQuotaBuckets(
@@ -26,7 +24,7 @@ export function selectComposerQuotaBuckets(
     if (!response || !agentFlavor) return []
     const account = response.accounts.find((entry) => entry.agent === agentFlavor)
     if (!account || account.status !== 'ok') return []
-    return Object.keys(WINDOW_SHORT_LABELS).flatMap((window) => {
+    return QUOTA_WINDOWS.flatMap((window) => {
         const bucket = account.buckets.find((entry) => !entry.group && entry.window === window)
         return bucket ? [bucket] : []
     })
@@ -44,12 +42,6 @@ function durationParts(ms: number): Array<{ unit: 'day' | 'hour' | 'minute'; val
             ? [{ unit: 'hour' as const, value: hours }, { unit: 'minute' as const, value: minutes }]
             : [{ unit: 'minute' as const, value: minutes }]
     return parts.filter((part, index) => index === 0 || part.value > 0)
-}
-
-/** Compact countdown for the status chip, e.g. `2d14h`, `2h13m`, `35m`. */
-export function formatCompactCountdown(ms: number): string {
-    const suffix = { day: 'd', hour: 'h', minute: 'm' } as const
-    return durationParts(ms).map((part) => `${part.value}${suffix[part.unit]}`).join('')
 }
 
 /** Localized countdown for the popover, e.g. `2天14小时`, `2 days 14 hours`. */
@@ -90,96 +82,109 @@ function useNow(intervalMs: number): number {
     return now
 }
 
-/** Compact plan-quota readout (5h / 7d used + reset countdown) shown next to the context meter. */
-export function AgentQuotaStatus(props: { machineId: string; agentFlavor: string | null | undefined }) {
+type QuotaProps = { machineId?: string | null; agentFlavor?: string | null }
+
+export function AgentQuotaStatus(props: QuotaProps & { children: ReactNode }) {
+    const { t } = useTranslation()
+    const title = t('settings.usage.quotas.title')
+    return (
+        <Popover.Root>
+            <Popover.Trigger asChild>
+                <ControlButton type="button" title={title} data-glass-flat
+                    className="chat-quota-trigger inline-flex cursor-pointer items-center gap-1.5 rounded-full">
+                    {props.children}
+                </ControlButton>
+            </Popover.Trigger>
+            <Popover.Portal>
+                <ChatPopoverContent side="top" align="start" sideOffset={8} collisionPadding={12}
+                    aria-label={title}
+                    className="glass-panel glass-surface z-[72] w-[min(20rem,calc(100vw-1.5rem))] rounded-[22px] text-xs text-[var(--app-fg)] shadow-lg">
+                    <div className="max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain rounded-[inherit] p-4">
+                        {props.machineId && props.agentFlavor
+                            ? <QuotaDetails machineId={props.machineId} agentFlavor={props.agentFlavor} />
+                            : t('composer.quota.unavailable')}
+                    </div>
+                </ChatPopoverContent>
+            </Popover.Portal>
+        </Popover.Root>
+    )
+}
+
+// Mount only inside the open popover. The machine endpoint reports the
+// Runner's default CLI account, not a verified session/account binding.
+function QuotaDetails(props: { machineId: string; agentFlavor: string }) {
     const { api } = useAppContext()
     const { t, locale } = useTranslation()
     const now = useNow(COUNTDOWN_TICK_MS)
+    const forceRefresh = useRef(false)
     const query = useQuery({
         queryKey: queryKeys.machineAgentQuotas(props.machineId),
-        queryFn: async () => await api.getMachineAgentQuotas(props.machineId),
+        queryFn: () => {
+            const refresh = forceRefresh.current
+            forceRefresh.current = false
+            return api.getMachineAgentQuotas(props.machineId, refresh)
+        },
         staleTime: 60_000,
         refetchInterval: QUOTA_REFRESH_INTERVAL_MS,
         retry: false
     })
-    // A failed refetch keeps the previous data; hide it rather than show stale numbers.
-    const buckets = query.isError ? [] : selectComposerQuotaBuckets(query.data, props.agentFlavor)
-    if (buckets.length === 0) return null
-
-    const parts = buckets.map((bucket) => {
-        const head = `${WINDOW_SHORT_LABELS[bucket.window ?? '']} ${Math.round(bucket.usedPercent)}%`
-        return {
-            id: bucket.id,
-            text: bucket.resetsAt && bucket.resetsAt > now
-                ? `${head} (${formatCompactCountdown(bucket.resetsAt - now)})`
-                : head
-        }
-    })
-    const summary = parts.map((part) => part.text).join(' · ')
-    const minRemaining = Math.min(...buckets.map((bucket) => bucket.remainingPercent))
-
+    const data = query.isError ? undefined : query.data
+    const account = data?.accounts.find(entry => entry.agent === props.agentFlavor)
+    const buckets = selectComposerQuotaBuckets(data, props.agentFlavor)
+    const status = query.isError ? 'error' : account?.status
+    const updatedAt = account?.updatedAt || data?.fetchedAt
     return (
-        <Popover.Root>
-            <Popover.Trigger asChild>
-                <ControlButton
-                    type="button"
-                    aria-label={summary}
-                    className={`min-w-0 shrink-[1000] cursor-pointer overflow-x-clip text-ellipsis whitespace-nowrap rounded-sm bg-transparent p-0 text-[10px] leading-4 outline-none focus-visible:ring-1 focus-visible:ring-[var(--app-link)] ${quotaToneClass(minRemaining)}`}
-                >
-                    {/* When the row is too narrow this chip absorbs the shrinking (flex-shrink 1000 vs the
-                        context meter's 1), so the context label keeps its width instead of painting over
-                        the chip. overflow-x: clip (not hidden) cuts the chip's own text without turning it
-                        into a scroll container, which would move its baseline. */}
-                    {/* On sm+ the context meter is an inline-flex whose baseline is its bar's bottom edge;
-                        a zero-width bar of the same height gives this chip the same baseline. */}
-                    <span className="sm:inline-flex sm:items-center">
-                        <span aria-hidden="true" className="hidden h-1 w-0 sm:block" />
-                        {/* Narrow status bars only have room for the first (5h) window; the rest stay in the popover. */}
-                        {parts.map((part, index) => (
-                            <span key={part.id} className={index === 0 ? undefined : 'hidden sm:inline'}>
-                                {index === 0 ? part.text : `\u00a0·\u00a0${part.text}`}
-                            </span>
-                        ))}
-                    </span>
+        <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+                <strong className="text-sm">{t('settings.usage.quotas.title')}</strong>
+                <ControlButton type="button" disabled={query.isFetching}
+                    className="min-h-8 rounded-full px-2 text-[var(--app-link)] disabled:opacity-60"
+                    onClick={() => {
+                        forceRefresh.current = true
+                        void query.refetch()
+                    }}>
+                    {t(query.isFetching ? 'settings.usage.quotas.refreshing' : 'settings.usage.quotas.refresh')}
                 </ControlButton>
-            </Popover.Trigger>
-            <Popover.Portal>
-                <Popover.Content
-                    side="top"
-                    align="start"
-                    sideOffset={6}
-                    collisionPadding={8}
-                    className="glass-panel z-50 w-[min(18rem,calc(100vw-1rem))] rounded-md border border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2 shadow-lg"
-                >
-                    <div className="flex flex-col gap-3 text-xs leading-tight text-[var(--app-fg)]">
-                        {buckets.map((bucket) => (
-                            <div key={bucket.id} className="flex flex-col gap-1">
-                                <div className="flex items-baseline justify-between gap-2">
-                                    <span className="font-medium">{bucket.label}</span>
-                                    <span className="text-[var(--app-hint)]">
-                                        {t('settings.usage.quotas.used', { used: String(Math.round(bucket.usedPercent)) })}
-                                    </span>
-                                </div>
-                                <div className="h-1.5 overflow-hidden rounded-full bg-[var(--app-subtle-bg)]">
-                                    <div
-                                        className={`h-full rounded-full ${quotaBarClass(bucket.remainingPercent)}`}
-                                        style={{ width: `${Math.max(0, Math.min(100, bucket.usedPercent))}%` }}
-                                    />
-                                </div>
-                                {bucket.resetsAt ? (
-                                    <span className="text-[11px] text-[var(--app-hint)]">
-                                        {bucket.resetsAt > now
-                                            ? t('settings.usage.quotas.resetsIn', { time: formatLongCountdown(bucket.resetsAt - now, locale) })
-                                            : t('settings.usage.quotas.resetsSoon')}
-                                        {' · '}
-                                        {formatResetTime(bucket.resetsAt)}
-                                    </span>
-                                ) : null}
-                            </div>
-                        ))}
+            </div>
+            <span className="text-[var(--app-hint)]">
+                {t('composer.quota.source', { agent: props.agentFlavor === 'codex' ? 'Codex' : props.agentFlavor })}
+            </span>
+            {!buckets.length && (
+                <p role="status">{query.isPending ? t('settings.usage.quotas.loading')
+                    : status && status !== 'unavailable' && status !== 'ok'
+                        ? t(`settings.usage.quotas.status.${status}`)
+                        : t('composer.quota.unavailable')}</p>
+            )}
+            {buckets.map((bucket) => (
+                <div key={bucket.id} className="flex flex-col gap-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                        <span className="font-medium">{bucket.label}</span>
+                        <span className={quotaToneClass(bucket.remainingPercent)}>
+                            {t('settings.usage.quotas.remaining', {
+                                used: Math.round(bucket.usedPercent), remaining: Math.round(bucket.remainingPercent)
+                            })}
+                        </span>
                     </div>
-                </Popover.Content>
-            </Popover.Portal>
-        </Popover.Root>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-[var(--app-subtle-bg)]">
+                        <div
+                            className={`h-full rounded-full ${quotaBarClass(bucket.remainingPercent)}`}
+                            style={{ width: `${Math.max(0, Math.min(100, bucket.usedPercent))}%` }}
+                        />
+                    </div>
+                    {bucket.resetsAt ? (
+                        <span className="text-[11px] text-[var(--app-hint)]">
+                            {bucket.resetsAt > now
+                                ? t('settings.usage.quotas.resetsIn', { time: formatLongCountdown(bucket.resetsAt - now, locale) })
+                                : t('settings.usage.quotas.resetsSoon')}
+                            {' · '}
+                            {formatResetTime(bucket.resetsAt)}
+                        </span>
+                    ) : null}
+                </div>
+            ))}
+            {updatedAt ? <span className="text-[11px] text-[var(--app-hint)]">
+                {t('composer.quota.updated', { time: formatResetTime(updatedAt) })}
+            </span> : null}
+        </div>
     )
 }

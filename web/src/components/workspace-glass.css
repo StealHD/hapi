@@ -206,17 +206,8 @@
     border-block-end-color: transparent;
 }
 
-.workspace-pwa-dock .workspace-browser-tools::after {
-    content: "";
-    position: absolute;
-    inset: 100% 0 auto;
-    height: 12px;
-    pointer-events: none;
-    background: linear-gradient(var(--app-bg), transparent);
-}
-
-/* Only fade the material, never the heading's text or the button lenses.
-   The controls stay anchored below the existing iOS status-bar clearance. */
+/* Let each lens draw its own glass. A full-width backdrop filter here
+   also samples stationary text and can survive an iOS navigation snapshot. */
 .workspace-pwa-dock :is(.session-list-heading, .settings-page-header, header.workspace-page-bar) {
     position: relative;
     z-index: 12;
@@ -224,34 +215,47 @@
     border-block-end-color: transparent;
 }
 
-.workspace-pwa-dock :is(.session-list-heading, .settings-page-header, header.workspace-page-bar)::before {
+/* Match only the scrollports extended under the action row above. A parked
+   list, active filters or a nested menu must not shade another page. */
+.session-list-pwa .session-list-heading:has(+ .session-list-scrollbar-offset:empty + .session-list-viewport > [data-pwa-past-top])::before,
+.workspace-pwa-dock .settings-page-header:has(+ .workspace-page-content main[data-pwa-past-top])::before,
+.workspace-pwa-dock header.workspace-page-bar:has(+ .workspace-page-content[data-pwa-past-top], + .workspace-page-content > .project-scroll:first-child[data-pwa-past-top])::before {
     content: "";
     position: absolute;
     inset: 0;
     z-index: -1;
     pointer-events: none;
-    background: var(--app-bg);
+    background: linear-gradient(to top, transparent, var(--app-bg) 10px);
 }
 
-@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    .workspace-pwa-dock :is(.session-list-heading, .settings-page-header, header.workspace-page-bar)::before {
-        --header-fade: linear-gradient(to top, transparent, #000 20px);
-        --header-wash: color-mix(in srgb, var(--app-bg) 58%, transparent);
-        background: linear-gradient(to top, var(--header-wash) 26px, var(--app-bg) var(--workspace-glass-height));
-        -webkit-backdrop-filter: blur(8px) saturate(130%);
-        backdrop-filter: blur(8px) saturate(130%);
-        -webkit-mask-image: var(--header-fade);
-        mask-image: var(--header-fade);
-    }
+/* These panes scroll below a separate, fixed toolbar. Shade only the
+   exposed edge of the scrolling pane, never its toolbar or first resting row. */
+[data-workspace-pwa] :is([data-outline-toolbar], .session-dock-filter-card > :first-child) {
+    position: relative;
+    z-index: 1;
 }
 
-/* Some WebKit compositors accept filter syntax yet skip the blur above a
-   scrolling layer. Keep overlapping text legible in that case. */
+[data-workspace-pwa] :is(.workspace-browser-tools, [data-outline-toolbar], .session-dock-filter-card > :first-child):has(+ .app-scroll-y[data-pwa-past-top])::after,
+[data-workspace-pwa] [data-thread-reading-area]:has(> .chat-scroll-y[data-pwa-past-top])::before {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: var(--edge-start, 100%) 0 auto;
+    z-index: 1;
+    height: 8px;
+    background: linear-gradient(color-mix(in srgb, var(--app-bg) 80%, transparent), transparent);
+}
+
+[data-workspace-pwa] [data-thread-reading-area]::before {
+    --edge-start: 0;
+}
+
+.workspace-pwa-dock .workspace-page-content:not([data-pwa-past-top]) .project-search-sticky {
+    background: none;
+}
+
+/* The search capsule, controls and menus retain their own material. */
 @supports (-webkit-backdrop-filter: blur(1px)) {
-    .workspace-pwa-dock :is(.session-list-heading, .settings-page-header, header.workspace-page-bar)::before {
-        --header-wash: color-mix(in srgb, var(--app-bg) 93%, transparent);
-    }
-
     .session-action-surface.glass-surface,
     .project-search-field.glass-capsule {
         --material-alpha: 97%;
@@ -259,15 +263,12 @@
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-    .workspace-pwa-dock :is(.session-list-heading, .settings-page-header, header.workspace-page-bar)::before {
+    .workspace-pwa-dock :is(.session-list-heading, .settings-page-header, header.workspace-page-bar) {
         background: var(--app-bg);
-        -webkit-backdrop-filter: none;
-        backdrop-filter: none;
-        -webkit-mask-image: none;
-        mask-image: none;
     }
 
-    .workspace-pwa-dock .workspace-browser-tools::after {
-        content: none;
+    [data-workspace-pwa] :is(.workspace-browser-tools, [data-outline-toolbar], .session-dock-filter-card > :first-child)::after,
+    [data-workspace-pwa] [data-thread-reading-area]::before {
+        display: none;
     }
 }

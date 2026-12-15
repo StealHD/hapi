@@ -30,28 +30,57 @@ export function AskUserQuestionOptionRow(props: {
     description?: string | null
     onClick: () => void
     markdown?: boolean
+    glass?: boolean
 }) {
     return (
         <ControlButton
             type="button"
             role={props.mode === 'multi' ? 'checkbox' : 'radio'}
             aria-checked={props.checked}
-            className={getAskUserQuestionOptionFrameClassName(
+            className={props.glass ? 'chat-question-choice' : getAskUserQuestionOptionFrameClassName(
                 props.checked,
                 'w-full text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)] disabled:pointer-events-none disabled:opacity-50'
             )}
             disabled={props.disabled}
             onClick={props.onClick}
         >
-            <AskUserQuestionOptionBody
-                checked={props.checked}
-                mode={props.mode}
-                title={props.title}
-                description={props.description}
-                interactive
-                markdown={props.markdown}
-            />
+            {props.glass ? (
+                <GlassQuestionChoice {...props} />
+            ) : (
+                <AskUserQuestionOptionBody
+                    checked={props.checked}
+                    mode={props.mode}
+                    title={props.title}
+                    description={props.description}
+                    interactive
+                    markdown={props.markdown}
+                />
+            )}
         </ControlButton>
+    )
+}
+
+// Codex sometimes sends "A" as the answer token and the actual option as
+// its description. Keep both in the accessible name and the original payload.
+function GlassQuestionChoice(props: {
+    checked: boolean
+    mode: AskUserQuestionChoiceMode
+    title: string
+    description?: string | null
+}) {
+    const description = props.description?.trim() ?? ''
+    const index = description && /^(?:[a-z]|[0-9]{1,2})[.、:]?$/i.test(props.title.trim())
+    return (
+        <span className="flex min-h-11 items-center gap-2.5 px-3 py-2">
+            {index ? <span className="chat-question-index">{props.title}</span> : null}
+            <span className="min-w-0 flex-1">
+                <MarkdownRenderer content={index ? description : props.title} className="chat-question-label" />
+                {!index && description ? (
+                    <MarkdownRenderer content={description} className="chat-question-description" />
+                ) : null}
+            </span>
+            <AskUserQuestionSelectionControl checked={props.checked} mode={props.mode} />
+        </span>
     )
 }
 

@@ -537,12 +537,14 @@ export const MetadataSchema = z.object({
 
 export type Metadata = z.infer<typeof MetadataSchema>
 
-export const DesktopAnswerRequestSchema = z.object({
-    id: z.string().min(1),
+// Absence of a turn id is the original single-question contract.
+export const DesktopAnswerBodySchema = z.object({
+    turnId: z.string().trim().min(1).optional(),
     answers: z.record(z.string().min(1), z.object({
         answers: z.array(z.string().refine(value => value.trim().length > 0)).min(1)
-    }).strict()).refine(answers => Object.keys(answers).length === 1)
-}).strict()
+    }).strict())
+}).strict().refine(({ answers, turnId }) => turnId ? Object.keys(answers).length > 1 : Object.keys(answers).length === 1)
+export const DesktopAnswerRequestSchema = DesktopAnswerBodySchema.safeExtend({ id: z.string().min(1) })
 export type DesktopAnswerRequest = z.infer<typeof DesktopAnswerRequestSchema>
 
 export const DesktopAnswerResultSchema = z.object({
@@ -555,6 +557,8 @@ export const AgentStateRequestSchema = z.object({
     tool: z.string(),
     // Only a desktop Runner can offer this path for a native non-blocking question.
     desktopAnswer: z.enum(['ready', 'sending', 'queued', 'unconfirmed']).optional(),
+    // Only questions advertised by the same root Runner in this native turn can share a reply.
+    desktopQuestionTurnId: z.string().min(1).optional(),
     // Correlation only; replies use the request map key, never this tool id.
     toolCallId: z.string().optional(),
     arguments: z.unknown(),
@@ -584,7 +588,20 @@ export const AgentStateCompletedRequestSchema = z.object({
 
 export type AgentStateCompletedRequest = z.infer<typeof AgentStateCompletedRequestSchema>
 
+// A single native root-thread reading. Deliberately exclude the rollout path,
+// cumulative billing totals, prompts and any provider-specific payloads.
+export const CodexContextUsageSchema = z.object({
+    contextSize: z.number().int().nonnegative(),
+    contextWindow: z.number().int().positive().optional(),
+    cacheRead: z.number().int().nonnegative().optional(),
+    model: z.string().min(1).max(200).optional(),
+    updatedAt: z.number().int().nonnegative(),
+    source: z.enum(['live', 'rollout', 'compaction'])
+})
+export type CodexContextUsage = z.infer<typeof CodexContextUsageSchema>
+
 export const AgentStateSchema = z.object({
+    codexContextUsage: CodexContextUsageSchema.nullish(),
     controlledByUser: z.boolean().nullish(),
     // Last native Codex turn observed by the active Runner connection.
     codexActiveTurnId: z.string().min(1).nullish(),

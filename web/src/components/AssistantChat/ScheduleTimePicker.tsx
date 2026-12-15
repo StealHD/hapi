@@ -1,8 +1,11 @@
+import { ChatGlassSurface } from '@/components/ui/ChatGlassSurface'
+import './composer-picker.css'
 import { ControlButton, ControlInput } from '@/components/ui/glass-controls'
 import { GlassTabs } from '@/components/liquid-glass/glass-tabs'
 import '@/components/ui/glass-segments.css'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from '@/lib/use-translation'
+import type { useComposerPicker } from './ComposerPanels'
 
 // ---------------------------------------------------------------------------
 // PendingSchedule — discriminated union for "what the user chose"
@@ -153,14 +156,17 @@ interface ScheduleTimePickerProps {
     anchorRef: React.RefObject<HTMLButtonElement | null>
     /** Currently active pending schedule, used to highlight the selected preset. */
     pendingSchedule?: PendingSchedule | null
+    panelProps?: ReturnType<typeof useComposerPicker>['panelProps']
 }
 
-export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSchedule }: ScheduleTimePickerProps) {
+export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSchedule, panelProps }: ScheduleTimePickerProps) {
     const { t } = useTranslation()
+    const inTray = !!panelProps
     const [tab, setTab] = useState<'relative' | 'specific'>('relative')
     const [specificValue, setSpecificValue] = useState('')
     const [specificError, setSpecificError] = useState<string | null>(null)
     const panelRef = useRef<HTMLDivElement>(null)
+    const contentRef = useRef<HTMLDivElement>(null)
     const [pos, setPos] = useState<SchedulePickerPlacement | null>(null)
     const [isMobilePanel, setIsMobilePanel] = useState(false)
     const [isContentConstrained, setIsContentConstrained] = useState(false)
@@ -168,13 +174,14 @@ export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSche
     // Compute fixed position and keep it inside the visual viewport. On mobile,
     // use a bottom panel instead of anchoring to the tiny toolbar button.
     useLayoutEffect(() => {
+        if (inTray) return
         function measure() {
             const anchor = anchorRef.current
             const panel = panelRef.current
             if (!anchor) return
             const mobile = window.matchMedia('(max-width: 640px), (pointer: coarse)').matches
             setIsMobilePanel(mobile)
-            const fullHeight = (panel?.scrollHeight ?? (tab === 'specific' ? 260 : 180)) + 4
+            const fullHeight = (contentRef.current?.scrollHeight ?? (tab === 'specific' ? 260 : 180)) + 4
             if (mobile) {
                 const viewportHeight = window.visualViewport?.height ?? window.innerHeight
                 setIsContentConstrained(fullHeight > Math.min(viewportHeight * 0.85, viewportHeight - 24))
@@ -208,8 +215,7 @@ export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSche
             window.visualViewport?.removeEventListener('resize', measure)
             window.visualViewport?.removeEventListener('scroll', measure)
         }
-    // anchorRef is a useRef object — stable identity, so this effect runs once on mount.
-    }, [anchorRef, tab])
+    }, [anchorRef, tab, inTray])
 
     // Click-outside closes the panel.
     //
@@ -220,6 +226,7 @@ export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSche
     // to OPEN, never to close.  Skip pointerdown events whose target is inside
     // the anchor so the click handler is the sole toggle path.
     useEffect(() => {
+        if (inTray) return
         function handlePointerDown(e: PointerEvent) {
             const target = e.target as Node
             if (panelRef.current?.contains(target)) return
@@ -228,7 +235,7 @@ export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSche
         }
         document.addEventListener('pointerdown', handlePointerDown)
         return () => document.removeEventListener('pointerdown', handlePointerDown)
-    }, [onClose, anchorRef])
+    }, [onClose, anchorRef, inTray])
 
     // Compute max value for datetime-local input (7 days from now)
     const maxDatetimeLocal = (() => {
@@ -282,97 +289,103 @@ export function ScheduleTimePicker({ onSchedule, onClose, anchorRef, pendingSche
     }
 
     return (
-        <div
+        <ChatGlassSurface
+            {...panelProps}
             ref={panelRef}
             role="dialog"
             aria-label={t('composer.scheduleSend')}
-            style={
+            style={inTray ? undefined :
                 isMobilePanel
                     ? { position: 'fixed' }
                     : pos
                     ? { position: 'fixed', top: pos.top, left: pos.left, maxHeight: pos.maxHeight }
                     : { position: 'fixed', visibility: 'hidden' }
             }
-            className={
+            className={inTray ? 'composer-schedule-panel composer-tool-panel mx-auto w-full max-w-content' :
                 isMobilePanel
-                    ? `glass-panel z-[72] box-border max-h-[min(85dvh,calc(var(--app-viewport-height,100dvh)-24px))] ${isContentConstrained ? 'overflow-y-auto' : 'overflow-y-visible'} rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)] shadow-lg fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+12px)] sm:left-1/2 sm:right-auto sm:w-80 sm:-translate-x-1/2`
-                    : `glass-panel z-[72] box-border w-80 max-w-[calc(100vw-16px)] ${isContentConstrained ? 'overflow-y-auto' : 'overflow-y-visible'} rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)] shadow-lg`
+                    ? `composer-schedule-panel glass-panel z-[72] box-border max-h-[min(85dvh,calc(var(--app-viewport-height,100dvh)-24px))] rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)] shadow-lg fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+12px)] sm:left-1/2 sm:right-auto sm:w-80 sm:-translate-x-1/2`
+                    : `composer-schedule-panel glass-panel z-[72] box-border w-80 max-w-[calc(100vw-16px)] rounded-xl border border-[var(--app-border)] bg-[var(--app-bg)] shadow-lg`
             }
             onPointerDown={(e) => e.stopPropagation()}
         >
-            {/* Header */}
-            <div className="px-3 pt-3 pb-2">
-                <p className="text-xs font-semibold text-[var(--app-hint)]">
-                    {t('composer.scheduleSend')}
-                </p>
-            </div>
+            <div ref={contentRef}
+                className={inTray ? 'composer-tool-scroll' :
+                    isContentConstrained ? 'max-h-[inherit] overflow-y-auto overscroll-contain rounded-[inherit]' : undefined}>
+                {/* Header */}
+                <div className="px-3 pt-3 pb-2">
+                    <p className="text-xs font-semibold text-[var(--app-hint)]">
+                        {t('composer.scheduleSend')}
+                    </p>
+                </div>
 
-            <div className="mb-2 px-3">
-                <GlassTabs
-                    aria-label={t('composer.scheduleSend')}
-                    value={tab}
-                    options={[
-                        { value: 'relative', label: t('composer.scheduleRelativeTab') },
-                        { value: 'specific', label: t('composer.scheduleSpecificTab') }
-                    ]}
-                    onValueChange={setTab}
-                    size="md"
-                    className="app-glass-segments"
-                    highlightClassName="app-glass-selection"
-                />
-            </div>
+                <div className="mb-2 px-3">
+                    <GlassTabs
+                        aria-label={t('composer.scheduleSend')}
+                        value={tab}
+                        options={[
+                            { value: 'relative', label: t('composer.scheduleRelativeTab') },
+                            { value: 'specific', label: t('composer.scheduleSpecificTab') }
+                        ]}
+                        onValueChange={setTab}
+                        size="md"
+                        className="app-glass-segments"
+                        highlightClassName="app-glass-selection"
+                    />
+                </div>
 
-            {/* Tab content */}
-            <div className="px-3 pb-3">
-                {tab === 'relative' ? (
-                    <div className="grid grid-cols-2 gap-1.5">
-                        {PRESETS.map((preset) => {
-                            const isSelected = pendingSchedule?.type === 'preset' && pendingSchedule.preset === preset
-                            return (
-                                <ControlButton
-                                    key={preset}
-                                    type="button"
-                                    onClick={() => handlePresetClick(preset)}
-                                    className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
-                                        isSelected
-                                            ? 'border-blue-500 bg-blue-500 text-white'
-                                            : 'border-[var(--app-border)] text-[var(--app-fg)] hover:bg-[var(--app-secondary-bg)] hover:border-[var(--app-link)]'
-                                    }`}
-                                >
-                                    {preset}
-                                </ControlButton>
-                            )
-                        })}
-                    </div>
-                ) : (
-                    <div className="flex flex-col gap-2">
-                        <ControlInput
-                            type="datetime-local"
-                            value={specificValue}
-                            min={minDatetimeLocal}
-                            max={maxDatetimeLocal}
-                            onChange={(e) => handleSpecificChange(e.target.value)}
-                            onKeyDown={handleSpecificKeyDown}
-                            className="w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2 text-sm text-[var(--app-fg)] focus:outline-none focus:ring-1 focus:ring-[var(--app-link)]"
-                        />
-                        {specificError ? (
-                            <p className="text-xs text-red-500">{specificError}</p>
-                        ) : (
-                            <p className="break-words text-xs text-[var(--app-hint)]">
-                                {t('composer.scheduleSpecificHint')}
-                            </p>
-                        )}
-                        <ControlButton
-                            type="button"
-                            disabled={!specificValue}
-                            onClick={handleSpecificSubmit}
-                            className="w-full rounded-lg bg-blue-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                            {t('composer.scheduleSend')}
-                        </ControlButton>
-                    </div>
-                )}
+                {/* Tab content */}
+                <div className="px-3 pb-3">
+                    {tab === 'relative' ? (
+                        <div className="grid grid-cols-2 gap-1.5">
+                            {PRESETS.map((preset) => {
+                                const isSelected = pendingSchedule?.type === 'preset' && pendingSchedule.preset === preset
+                                return (
+                                    <ControlButton
+                                        key={preset}
+                                        type="button"
+                                        aria-pressed={isSelected}
+                                        onClick={() => handlePresetClick(preset)}
+                                        className={`composer-schedule-preset rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                                            isSelected
+                                                ? 'border-blue-500 bg-blue-500 text-white'
+                                                : 'border-[var(--app-border)] text-[var(--app-fg)] hover:bg-[var(--app-secondary-bg)] hover:border-[var(--app-link)]'
+                                        }`}
+                                    >
+                                        {preset}
+                                    </ControlButton>
+                                )
+                            })}
+                        </div>
+                    ) : (
+                        <div className="flex flex-col gap-2">
+                            <ControlInput
+                                type="datetime-local"
+                                value={specificValue}
+                                min={minDatetimeLocal}
+                                max={maxDatetimeLocal}
+                                onChange={(e) => handleSpecificChange(e.target.value)}
+                                onKeyDown={handleSpecificKeyDown}
+                                className="w-full rounded-lg border border-[var(--app-border)] bg-[var(--app-bg)] px-3 py-2 text-sm text-[var(--app-fg)] focus:outline-none focus:ring-1 focus:ring-[var(--app-link)]"
+                            />
+                            {specificError ? (
+                                <p className="text-xs text-red-500">{specificError}</p>
+                            ) : (
+                                <p className="break-words text-xs text-[var(--app-hint)]">
+                                    {t('composer.scheduleSpecificHint')}
+                                </p>
+                            )}
+                            <ControlButton
+                                type="button"
+                                disabled={!specificValue}
+                                onClick={handleSpecificSubmit}
+                                className="composer-schedule-confirm w-full rounded-lg bg-blue-500 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                {t('composer.scheduleSend')}
+                            </ControlButton>
+                        </div>
+                    )}
+                </div>
             </div>
-        </div>
+        </ChatGlassSurface>
     )
 }

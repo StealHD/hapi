@@ -1,5 +1,6 @@
 import {
     classifyKind,
+    isObject,
     type AgentStateRequest,
     type PendingRequestKind
 } from '@hapi/protocol'
@@ -10,6 +11,8 @@ export type PendingRequestEntry = {
     tool: string
     kind: PendingRequestKind
     createdAt: number
+    desktopQuestionTurnId?: string
+    desktopAnswer?: AgentStateRequest['desktopAnswer']
     arguments: unknown
 }
 
@@ -24,8 +27,20 @@ export function getPendingRequestEntries(
             kind: classifyKind(request.tool),
             createdAt: request.createdAt ?? 0,
             arguments: request.arguments,
+            ...(request.desktopAnswer && request.desktopQuestionTurnId ? {
+                desktopQuestionTurnId: request.desktopQuestionTurnId, desktopAnswer: request.desktopAnswer
+            } : {}),
         }))
         .sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id))
+}
+
+/** Only a single native turn may bypass the mixed approval/request menu. */
+export function isDesktopQuestionGroup(requests: readonly Pick<PendingRequestEntry, 'tool' | 'arguments' | 'desktopQuestionTurnId' | 'desktopAnswer'>[]): boolean {
+    const turnId = requests[0]?.desktopQuestionTurnId
+    const status = requests[0]?.desktopAnswer
+    return Boolean(turnId && status) && requests.every(request =>
+        request.desktopAnswer === status && request.desktopQuestionTurnId === turnId && request.tool === 'request_user_input'
+        && isObject(request.arguments) && request.arguments.isBlocking === false)
 }
 
 export function getPendingRequestStatusText(

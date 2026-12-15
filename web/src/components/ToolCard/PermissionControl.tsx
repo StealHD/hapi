@@ -1,8 +1,10 @@
+import { ComposerPanelsProvider } from '@/components/AssistantChat/ComposerPanels'
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ApiError, type ApiClient } from '@/api/client'
 import type { DesktopAnswerRequest } from '@hapi/protocol/schemas'
 import { isAsyncRequestUserInput } from './requestUserInput'
 import type { AgentState, Session } from '@/types/api'
+import { isDesktopQuestionGroup } from '@/lib/pendingRequests'
 import { useTranslation } from '@/lib/use-translation'
 import { Button } from '@/components/ui/button'
 
@@ -11,10 +13,11 @@ type Phase = 'checkRequired' | 'locked' | 'checking' | 'checkingFailed' | 'threa
     | 'requestInactive' | 'unconfirmed' | 'submitting' | 'submitted' | 'ready'
 type DesktopAnswerPhase = NonNullable<NonNullable<AgentState['requests']>[string]['desktopAnswer']>
     | 'requestInactive' | 'submitted'
-type AnswerBody = Pick<DesktopAnswerRequest, 'answers'>
+type AnswerBody = Omit<DesktopAnswerRequest, 'id'>
 type Control = {
     desktopPhase: (id: string) => DesktopAnswerPhase | undefined
-    desktopAction: (id: string, body?: AnswerBody) => Promise<boolean>
+    desktopAction: (id: string, body?: AnswerBody, ids?: string[]) => Promise<boolean>
+    locateQuestion?: (id: string) => void
     refresh: () => void
     phase: (id: string) => Phase
     check: (id: string) => Promise<void>
@@ -47,22 +50,24 @@ function responsePhase(error: unknown): Phase | undefined {
     }
 }
 
-export function PermissionControlProvider({ api, sessionId, mode, active, enabled = true, agentState, agentStateVersion = 0, onRefresh, onRequestInactive, children }: {
+export function PermissionControlProvider({ api, sessionId, mode, active, enabled = true, compactQuestions = false, hostControlsModel = false, agentState, agentStateVersion = 0, onRefresh, onRequestInactive, onLocateQuestion, children }: {
     api: ApiClient
     sessionId: string
     mode: DesktopMode
     active: boolean
     enabled?: boolean
+    compactQuestions?: boolean
+    hostControlsModel?: boolean
     agentState?: AgentState | null
     agentStateVersion?: number
     onRefresh: () => void
     onRequestInactive?: (id: string) => void
+    onLocateQuestion?: (id: string) => void
     children: ReactNode
 }) {
     const [snapshot, setSnapshot] = useState<Snapshot>({ mode, active, revision: 0, requests: new Map() })
     const inFlight = useRef(new Set<string>())
-    // The provider is keyed by session. Both the transcript and inbox share this
-    // per-request lock, independent of who controls the rest of the Mac session.
+    // A single native reply locks all its members until session state catches up.
     const [answers, setAnswers] = useState(() => new Map<string, { phase: DesktopAnswerPhase; version: number }>())
     const latestVersion = useRef(agentStateVersion)
     useLayoutEffect(() => { latestVersion.current = agentStateVersion }, [agentStateVersion])
@@ -155,15 +160,17 @@ export function PermissionControlProvider({ api, sessionId, mode, active, enable
             return 'ready'
         }
 
-        async function desktopAction(id: string, body?: AnswerBody): Promise<boolean> {
-            if (!active || desktopPhase(id) !== 'ready' || inFlight.current.has(id)) return false
+        async function desktopAction(id: string, body?: AnswerBody, ids = [id]): Promise<boolean> {
+            if (!active || ids.some(key => desktopPhase(key) !== 'ready' || inFlight.current.has(key))) return false
             const remember = (phase?: DesktopAnswerPhase, version = latestVersion.current) => setAnswers(current => {
                 const next = new Map(current)
-                if (phase) next.set(id, { phase, version })
-                else next.delete(id)
+                for (const key of ids) {
+                    if (phase) next.set(key, { phase, version })
+                    else next.delete(key)
+                }
                 return next
             })
-            inFlight.current.add(id)
+            for (const key of ids) inFlight.current.add(key)
             remember('sending', Infinity)
             try {
                 if (!body) {
@@ -171,14 +178,16 @@ export function PermissionControlProvider({ api, sessionId, mode, active, enable
                     remember('submitted')
                     return true
                 }
-                const { status } = await api.answerDesktopQuestion(sessionId, id, body)
+                const { status } = await api.answerDesktopQuestion(sessionId, ids[0]!, body)
                 // Only the completedRequests projection settles the card.
                 remember(status === 'resolved' ? 'sending' : status)
             } catch (error) {
                 const result = responsePhase(error)
                 if (result === 'requestInactive') {
                     remember('requestInactive')
-                    onRequestInactive?.(id)
+                    // A batch rejection does not identify which sibling expired.
+                    // Refetch the authoritative set instead of hiding a valid question.
+                    if (ids.length === 1) onRequestInactive?.(id)
                 } else if (result === 'unconfirmed' || (error instanceof ApiError && error.status >= 500
                     && error.code !== 'rpc_target_missing')) remember('unconfirmed')
                 else {
@@ -187,18 +196,29 @@ export function PermissionControlProvider({ api, sessionId, mode, active, enable
                     throw error
                 }
             } finally {
-                inFlight.current.delete(id)
+                for (const key of ids) inFlight.current.delete(key)
             }
             onRefresh()
             return false
         }
 
-        return { phase, check, submit, desktopPhase, desktopAction, refresh: onRefresh }
-    }, [active, agentState, agentStateVersion, answers, api, mode, onRefresh, onRequestInactive, sessionId, snapshot])
+        return { phase, check, submit, desktopPhase, desktopAction, refresh: onRefresh, locateQuestion: onLocateQuestion }
+    }, [active, agentState, agentStateVersion, answers, api, mode, onLocateQuestion, onRefresh, onRequestInactive, sessionId, snapshot])
 
+    const pending = Object.values(agentState?.requests ?? {})
+    const single = pending.length === 1 ? pending[0] : undefined
+    const compact = Boolean(compactQuestions && active && enabled && mode && (
+        single ? single.desktopAnswer && isAsyncRequestUserInput(single.tool, single.arguments) : isDesktopQuestionGroup(pending)
+    ))
     return <PermissionControlContext.Provider value={enabled ? control : null}>
-        {children}
+        <ComposerPanelsProvider compact={compact} hostControlsModel={hostControlsModel}>
+            {children}
+        </ComposerPanelsProvider>
     </PermissionControlContext.Provider>
+}
+
+export function useQuestionLocator() {
+    return useContext(PermissionControlContext)?.locateQuestion
 }
 
 export function useDesktopAnswerLabel() {
@@ -219,7 +239,7 @@ export function usePermissionControl(requestId: string | undefined, disabled: bo
             phase: desktop,
             blocked: disabled || desktop !== 'ready',
             check: desktop === 'unconfirmed' && !disabled ? provider.refresh : undefined,
-            desktopAction: (body?: AnswerBody) => provider.desktopAction(requestId, body)
+            desktopAction: (body?: AnswerBody, ids?: string[]) => provider.desktopAction(requestId, body, ids)
         }
     }
     const phase = requestId && provider ? provider.phase(requestId) : 'ready'

@@ -1,3 +1,4 @@
+import { ChatGlassSurface } from '@/components/ui/ChatGlassSurface'
 import { ControlButton } from '@/components/ui/glass-controls'
 import { useCallback, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { useTranslation } from '@/lib/use-translation'
@@ -390,10 +391,11 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
     const linkedPrHeadingId = `${resolvedMenuId}-linked-pr`
 
     return (
-        <div
+        <ChatGlassSurface
             ref={menuRef}
             className="glass-panel glass-surface session-action-surface fixed z-50 box-border w-max max-w-[calc(100vw-16px)] max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-16px)] overflow-y-auto rounded-[22px] p-1.5 animate-menu-pop"
             style={menuStyle}
+            scrollClassName="session-action-scroll"
         >
             {linkedPr ? (
                 <div
@@ -658,6 +660,6 @@ export function SessionActionMenu(props: SessionActionMenuProps) {
                     </>
                 )}
             </div>
-        </div>
+        </ChatGlassSurface>
     )
 }

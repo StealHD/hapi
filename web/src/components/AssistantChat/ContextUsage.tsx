@@ -1,5 +1,9 @@
+import { ChatPopoverContent } from '@/components/ui/ChatGlassSurface'
 import { useRef, useState } from 'react'
 import * as Popover from '@radix-ui/react-popover'
+import type { AgentState } from '@/types/api'
+import type { LatestUsage } from '@/chat/reducer'
+import type { CodexContextUsage } from '@hapi/protocol/schemas'
 import { getContextBudgetTokens } from '@/chat/modelConfig'
 import { ControlButton } from '@/components/ui/glass-controls'
 import { useTranslation } from '@/lib/use-translation'
@@ -50,9 +54,10 @@ export function getContextUsageDetails(
     remaining: string | null
     remainingPercentage: number | null
 } {
+    const cacheRead = contextCacheRead != null && contextCacheRead >= 0 ? formatTokenCount(contextCacheRead) : null
     if (!maxContextSize) {
         return {
-            cacheRead: contextCacheRead && contextCacheRead > 0 ? formatTokenCount(contextCacheRead) : null,
+            cacheRead,
             used: formatTokenCount(contextSize),
             usedPercentage: null,
             remaining: null,
@@ -62,7 +67,7 @@ export function getContextUsageDetails(
 
     const { usedPercentage, remainingPercentage } = getContextPercentages(contextSize, maxContextSize)
     return {
-        cacheRead: contextCacheRead && contextCacheRead > 0 ? formatTokenCount(contextCacheRead) : null,
+        cacheRead,
         used: formatTokenCount(contextSize),
         usedPercentage,
         remaining: formatTokenCount(Math.max(0, maxContextSize - contextSize)),
@@ -70,7 +75,14 @@ export function getContextUsageDetails(
     }
 }
 
+// Codex message windows can contain only an old or cumulative billing event.
+// The verified root snapshot is session state, independent of the loaded page.
+export function sessionContextUsage(flavor: string | null, state: AgentState | null | undefined, latest: LatestUsage | null) {
+    return flavor === 'codex' ? state?.codexContextUsage : latest
+}
+
 export type ContextUsage = {
+    contextSource?: CodexContextUsage['source']
     contextSize?: number
     contextCacheRead?: number
     contextWindow?: number | null
@@ -108,12 +120,20 @@ export function ContextUsageButton(props: ContextUsage) {
             : 8)
     }
 
-    const { contextSize: size, contextWindow, contextCacheRead, contextModel, agentFlavor } = props
-    const reported = contextWindow && contextWindow > 0 ? contextWindow : null
+    const { contextSize, contextWindow, contextCacheRead, contextModel, agentFlavor, contextSource } = props
+    const size = contextSize !== undefined && Number.isSafeInteger(contextSize) && contextSize >= 0 ? contextSize : undefined
+    const reported = contextWindow && Number.isSafeInteger(contextWindow) && contextWindow > 0 ? contextWindow : null
     const budget = reported ?? getContextBudgetTokens(contextModel, agentFlavor)
-    const details = size === undefined ? null : getContextUsageDetails(size, budget, contextCacheRead)
+    // Other providers' timeline reducer normalizes missing cache data to zero.
+    const cache = contextSource ? contextCacheRead : contextCacheRead || undefined
+    const details = size === undefined ? null : getContextUsageDetails(size, budget, cache)
     const percent = details?.usedPercentage ?? null
-    const estimated = reported === null && percent !== null
+    const estimatedWindow = reported === null && percent !== null
+    const estimated = estimatedWindow || contextSource === 'compaction'
+    const source = contextSource === 'live' ? t('misc.contextLive')
+        : contextSource === 'rollout' ? t('misc.contextHistory')
+        : contextSource === 'compaction' ? t('misc.contextCompaction')
+        : null
     const label = t('misc.contextDetails')
     const used = !details ? t('misc.contextUnavailable')
         : percent === null ? t('misc.contextUsedTokens', { value: details.used })
@@ -131,16 +151,14 @@ export function ContextUsageButton(props: ContextUsage) {
                 </ControlButton>
             </Popover.Trigger>
             <Popover.Portal>
-                <Popover.Content side="top" sideOffset={sideOffset} collisionPadding={12} aria-label={label}
+                <ChatPopoverContent side="top" sideOffset={sideOffset} collisionPadding={12} aria-label={label}
                     className="glass-panel glass-surface composer-context-details rounded-[22px] z-[72] animate-menu-pop">
-                    <div className="flex items-center justify-between gap-4 font-medium">
-                        {label}
-                        {budget && details ? (
-                            <span className="text-[var(--app-icon-fg)]">
-                                {estimated ? t('misc.contextEstimate', { value: formatTokenCount(budget) }) : formatTokenCount(budget)}
-                            </span>
-                        ) : null}
-                    </div>
+                    <div className="font-medium">{label}</div>
+                    {budget && details ? (
+                        <span>{t('misc.contextWindow', {
+                            value: estimatedWindow ? t('misc.contextEstimate', { value: formatTokenCount(budget) }) : formatTokenCount(budget)
+                        })}</span>
+                    ) : null}
                     <div className="flex flex-col gap-1 text-[var(--app-icon-fg)]">
                         {details?.cacheRead && <span>{t('misc.contextCache', { value: details.cacheRead })}</span>}
                         <span>{used}</span>
@@ -148,7 +166,10 @@ export function ContextUsageButton(props: ContextUsage) {
                             <span>{t('misc.contextRemaining', { value: details.remaining, percent: details.remainingPercentage })}</span>
                         )}
                     </div>
-                </Popover.Content>
+                    {source && details ? (
+                        <span className="text-xs text-[var(--app-hint)]">{source}</span>
+                    ) : null}
+                </ChatPopoverContent>
             </Popover.Portal>
         </Popover.Root>
     )

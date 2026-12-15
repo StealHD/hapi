@@ -929,3 +929,25 @@ describe('updates sent without an acknowledgement', () => {
         expect(store.sessions.getSession(session.id)?.agentState).toBeNull()
     })
 })
+
+it('persists root context via the versioned session patch without creating messages or bumping activity', () => {
+    const store = new Store(':memory:')
+    const session = store.sessions.getOrCreateSession('context', { flavor: 'codex' }, null, 'default')
+    const socket = new FakeSocket()
+    const events: SyncEvent[] = []
+    registerSessionHandlers(socket as unknown as CliSocketWithData, {
+        store, resolveSessionAccess: () => ({ ok: true, value: session }), emitAccessError() {},
+        onWebappEvent: event => events.push(event)
+    })
+    const codexContextUsage = { contextSize: 80000, cacheRead: 62000, contextWindow: 200000, source: 'live', updatedAt: 100 }
+    const update = { sid: session.id, expectedVersion: session.agentStateVersion, agentState: { codexContextUsage } }
+    socket.trigger('update-state', update)
+    socket.trigger('update-state', { ...update, agentState: { codexContextUsage: null } })
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+        type: 'session-updated', sessionId: session.id,
+        data: { agentState: { version: session.agentStateVersion + 1, value: { codexContextUsage } } }
+    })
+    expect(store.sessions.getSession(session.id)).toMatchObject({ agentState: { codexContextUsage }, updatedAt: session.updatedAt })
+    expect(store.messages.getMessages(session.id, 10)).toHaveLength(0)
+})
