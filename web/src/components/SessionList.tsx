@@ -128,6 +128,7 @@ import {
 } from '@/hooks/usePinInProgressSessions'
 import {
     hasAgentForegroundWork,
+    hasDesktopWork,
     hasRunningAttachedJob,
     hasInProgressJobSession,
     hasUnarchivedJob,
@@ -249,11 +250,8 @@ type RunningBucketKey = (typeof RUNNING_BUCKETS)[number]['key']
 
 /** True when the agent is working or waiting on the operator — not merely connected. */
 function hasAgentInProgressActivity(session: SessionSummary): boolean {
-    if (!session.active) {
-        return false
-    }
     return hasAgentForegroundWork(session)
-        || (session.pendingRequestsCount ?? 0) > 0
+        || (session.active && (session.pendingRequestsCount ?? 0) > 0)
 }
 
 export function emptyRunningBuckets(): Record<RunningBucketKey, SessionSummary[]> {
@@ -555,6 +553,7 @@ export function prepareSidebarSessions(
 export function filterActiveSessionsOnly(sessions: SessionSummary[], selectedSessionId?: string | null): SessionSummary[] {
     return sessions.filter(session =>
         session.active
+        || hasDesktopWork(session)
         || session.id === selectedSessionId
         || hasUnarchivedJob(session)
     )
@@ -656,7 +655,7 @@ export function groupSessionsByDirectory(
                 (max, s) => Math.max(max, getSessionSortKey(s, order.sort)),
                 -Infinity
             )
-            const hasActiveSession = group.sessions.some(s => s.active)
+            const hasActiveSession = group.sessions.some(s => s.active || hasDesktopWork(s))
             const hasPinnedSession = group.sessions.some(s => s.pinned)
             const codexProject = group.sessions.find(session => session.metadata?.codexProject)?.metadata?.codexProject
             const displayName = codexProject?.name || getSessionProjectLabel(group.directory)
@@ -988,7 +987,7 @@ export function getVisibleSessionPreview(
 
     const requiredIds = new Set<string>()
     for (const session of sessions) {
-        if (session.active && session.pendingRequestsCount > 0) requiredIds.add(session.id)
+        if (hasDesktopWork(session) || (session.active && session.pendingRequestsCount > 0)) requiredIds.add(session.id)
         else if (options.isRequired?.(session)) requiredIds.add(session.id)
         else if (options.isUnread?.(session)) requiredIds.add(session.id)
     }
@@ -1756,7 +1755,7 @@ const SessionItem = memo(function SessionItem(props: SessionItemProps) {
     // still goes through the confirmation, since archiving stops its agent.
     // Pending state comes from the list's mutation cache subscription so the
     // spinner follows a session when it moves to a different section.
-    const archiveNeedsConfirmation = s.thinking || s.pendingRequestsCount > 0 || (s.backgroundTaskCount ?? 0) > 0
+    const archiveNeedsConfirmation = hasDesktopWork(s) || s.thinking || s.pendingRequestsCount > 0 || (s.backgroundTaskCount ?? 0) > 0
     // The row can turn inactive before the archive request settles (the hub
     // still confirms cleanup); keep the spinner until it does.
     const canArchive = s.active || isLiveLifecycleState(s.metadata?.lifecycleState)
@@ -2990,7 +2989,7 @@ export function SessionList(props: {
             : false
         // An active member keeps the folder open, as its own row did.
         const hasActiveMember = group.sessions.some(session =>
-            groupMembersByLeader.get(session.id)?.some(member => member.active) ?? false
+            groupMembersByLeader.get(session.id)?.some(member => member.active || hasDesktopWork(member)) ?? false
         )
         return !group.hasActiveSession && !hasActiveMember && !group.hasPinnedSession && !hasSelectedSession
     }
@@ -3493,16 +3492,19 @@ export function SessionList(props: {
         let totalSessionCount = 0
         let hasAttention = false
         let hasUnread = false
+        let desktopWorking = 0
         for (const session of group.sessions) {
             totalSessionCount += 1
             if (session.active && (session.pendingRequestsCount ?? 0) > 0) hasAttention = true
             if (isSessionUnread(session)) hasUnread = true
+            if (hasDesktopWork(session)) desktopWorking++
             const members = groupMembersByLeader.get(session.id)
             if (members) {
                 for (const member of members) {
                     totalSessionCount += 1
                     if (member.active && (member.pendingRequestsCount ?? 0) > 0) hasAttention = true
                     if (isSessionUnread(member)) hasUnread = true
+                    if (hasDesktopWork(member)) desktopWorking++
                 }
             }
         }
@@ -3536,6 +3538,11 @@ export function SessionList(props: {
                     </div>
                     <CopyPathButton path={group.directory} className="opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100 transition-opacity duration-150" />
                     {renderNewSessionInGroupButton(group)}
+                    {isCollapsed && desktopWorking > 0 && (
+                        <span className="shrink-0 text-[11px] font-medium text-[var(--app-badge-success-text)]">
+                            {t('sessions.members.working', { n: desktopWorking })}
+                        </span>
+                    )}
                     {isCollapsed && hasAttention ? (
                         <span
                             data-testid="project-group-attention-dot"
@@ -3668,7 +3675,7 @@ export function SessionList(props: {
                 let neededLimit = targetIndex + 1
                 for (let i = targetIndex + 1; i < targetGroup.sessions.length; i += 1) {
                     const s = targetGroup.sessions[i]!
-                    if (s.id === folderSelectedId || (s.active && s.pendingRequestsCount > 0) || rowHasWaitingMember(s) || rowPreviewIsUnread?.(s)) {
+                    if (s.id === folderSelectedId || hasDesktopWork(s) || (s.active && s.pendingRequestsCount > 0) || rowHasWaitingMember(s) || rowPreviewIsUnread?.(s)) {
                         neededLimit += 1
                     }
                 }

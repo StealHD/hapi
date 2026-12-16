@@ -35,6 +35,7 @@ type SessionReadyPayload = {
 }
 
 type MachineAlivePayload = {
+    desktopActivity?: unknown
     machineId: string
     time: number
 }

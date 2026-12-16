@@ -1,6 +1,6 @@
 import { getPendingRequestMap, mergeClaudeSessionIdHistory, mergeReadState } from '@hapi/protocol'
 import { SESSION_LIFECYCLE_IDLE, SESSION_LIFECYCLE_RUNNING } from '@hapi/protocol'
-import { AgentStateSchema, ExternalRefsSchema, MetadataSchema, SessionPatchSchema, TeamStateSchema } from '@hapi/protocol/schemas'
+import { type CodexDesktopActivity, AgentStateSchema, ExternalRefsSchema, MetadataSchema, SessionPatchSchema, TeamStateSchema } from '@hapi/protocol/schemas'
 import type { BackgroundTask, CodexCollaborationMode, CopilotAgentMode, ExternalRef, PermissionMode, Session, SessionPatch } from '@hapi/protocol/types'
 import type { SessionTurnEndReason, SessionTurnTrigger, Store } from '../store'
 import type { TransferSessionJobsResult } from '../store/sessionJobs'
@@ -227,6 +227,9 @@ function isDistinctNativeIdentity(
 
 export class SessionCache {
     private readonly sessions: Map<string, Session> = new Map()
+    private readonly desktopActivity = new Map<string, {
+        namespace: string; home: string; running: Set<string>; receivedAt: number
+    }>()
     private readonly lastBroadcastAtBySessionId: Map<string, number> = new Map()
     private readonly todoBackfillAttemptedSessionIds: Set<string> = new Set()
     private readonly deduplicateInProgress: Set<string> = new Set()
@@ -509,6 +512,7 @@ export class SessionCache {
             backgroundTasks: existing?.backgroundTasks ?? [],
             // Transient derived flag: survive a cache refresh, never persist.
             derivedToolWork: existing?.derivedToolWork ?? false,
+            ...(this.desktopRunning(stored.namespace, metadata) ? { desktopRunning: true } : {}),
             todos,
             teamState,
             todosUpdatedAt: stored.todosUpdatedAt ?? 0,
@@ -897,6 +901,41 @@ export class SessionCache {
         }
     }
 
+    private desktopRunning(namespace: string, metadata: Session['metadata']): boolean {
+        const desktop = metadata?.codexDesktop
+        if (!desktop || desktop.projectIndex || desktop.missing || metadata.flavor !== 'codex'
+            || !metadata.codexSessionId || !metadata.machineId || metadata.lifecycleState === 'archived'
+            || metadata.codexRuntime?.kind === 'attached') return false
+        const activity = this.desktopActivity.get(metadata.machineId)
+        return activity?.namespace === namespace && activity.home === desktop.home
+            && activity.running.has(metadata.codexSessionId)
+    }
+
+    // A desktop observation must never enable RPCs, wake a worker, change
+    // unread/sort times or persist as a live session after a Hub restart.
+    noteDesktopActivity(machineId: string, namespace: string, snapshot: CodexDesktopActivity): void {
+        const { home, running } = snapshot
+        const previous = this.desktopActivity.get(machineId)
+        if (previous?.namespace === namespace && previous.home === home
+            && previous.running.size === running.length && running.every(id => previous.running.has(id))) {
+            previous.receivedAt = Date.now()
+            return
+        }
+        if (running.length) {
+            this.desktopActivity.set(machineId, { namespace, home, running: new Set(running), receivedAt: Date.now() })
+        } else {
+            this.desktopActivity.delete(machineId)
+        }
+        for (const session of this.sessions.values()) {
+            if (session.namespace !== namespace || session.metadata?.machineId !== machineId) continue
+            const desktopRunning = this.desktopRunning(namespace, session.metadata)
+            if (!!session.desktopRunning === desktopRunning) continue
+            session.desktopRunning = desktopRunning
+            this.publisher.emit({ type: 'session-updated', sessionId: session.id, namespace,
+                data: { desktopRunning } satisfies SessionPatch })
+        }
+    }
+
     setBackgroundTasks(sessionId: string, tasks: BackgroundTask[]): void {
         const session = this.sessions.get(sessionId)
         if (!session) return
@@ -1216,6 +1255,11 @@ export class SessionCache {
     }
 
     expireInactive(now: number = Date.now()): string[] {
+        for (const [machineId, activity] of this.desktopActivity) {
+            if (now - activity.receivedAt > 45_000) {
+                this.noteDesktopActivity(machineId, activity.namespace, { home: activity.home, running: [] })
+            }
+        }
         const sessionTimeoutMs = 30_000
         // Thinking sessions get a longer offline grace: turns routinely outlive brief
         // transport blackouts on the runner host (outbound messages are buffered and

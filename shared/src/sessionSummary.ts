@@ -136,6 +136,7 @@ export type SessionSummary = {
      * Optional because older hubs never send it.
      */
     derivedToolWork?: boolean
+    desktopRunning?: boolean
     futureScheduledMessageCount: number
     /** Epoch ms of the soonest uninvoked future scheduled message, or null. */
     nextScheduledAt: number | null
@@ -324,6 +325,7 @@ export function toSessionSummary(
         pendingRequests: computePendingRequests(session.agentState, session.updatedAt),
         backgroundTaskCount: session.backgroundTaskCount ?? 0,
         derivedToolWork: session.derivedToolWork === true,
+        ...(session.desktopRunning ? { desktopRunning: true } : {}),
         futureScheduledMessageCount: 0,
         nextScheduledAt: null,
         attachedJob,

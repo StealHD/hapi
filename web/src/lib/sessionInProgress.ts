@@ -33,8 +33,15 @@ export function isAgentForegroundThinking(session: SessionSummary): boolean {
     return true
 }
 
+/** Native work can be visible before a HAPI session worker connects. */
+export function hasDesktopWork(session: SessionSummary): boolean {
+    return session.desktopRunning === true && session.metadata?.lifecycleState !== 'archived'
+        && (!session.active || session.pendingRequestsCount === 0)
+}
+
 /** Agent work that belongs in the In progress "Running" bucket (not Jobs). */
 export function hasAgentForegroundWork(session: SessionSummary): boolean {
+    if (hasDesktopWork(session)) return true
     if (!session.active) {
         return false
     }

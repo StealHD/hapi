@@ -1,3 +1,4 @@
+import { hasDesktopWork } from './sessionInProgress'
 import type { SessionSummary } from '@/types/api'
 import type { SessionListSort, SessionListView } from '@/hooks/useSessionListView'
 
@@ -47,11 +48,13 @@ export function createSessionComparator(view: Pick<SessionListView, 'sort' | 'ac
                 || (b.metadata?.agentSessionId ?? b.id).localeCompare(a.metadata?.agentSessionId ?? a.id)
         }
         if (view.activeFirst) {
-            if (a.active !== b.active) return a.active ? -1 : 1
+            const leftActive = a.active || hasDesktopWork(a)
+            const rightActive = b.active || hasDesktopWork(b)
+            if (leftActive !== rightActive) return leftActive ? -1 : 1
             // Stopped and archived sessions: the one stopped most recently comes
             // first. Stopping is not a user message, so the chosen sort alone
             // would leave it mid-block.
-            if (!a.active) {
+            if (!leftActive) {
                 const stopped = stoppedAtBucket(b) - stoppedAtBucket(a)
                 if (stopped !== 0) return stopped
             }

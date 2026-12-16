@@ -977,6 +977,51 @@ describe('ApiMachineClient keepAlive lifecycle', () => {
         vi.useRealTimers()
     })
 
+    it('uses the indexed desktop page to push changes and renews them on the existing heartbeat', async () => {
+        const config = await import('@/codex/shared/desktopConfig')
+        const { DesktopActivity } = await import('@/codex/shared/desktopActivity')
+        const desktop = await import('@/codex/shared/desktopCooperation')
+        const home = 'a'.repeat(64)
+        const id = '00000000-0000-4000-8000-000000000001'
+        const page = { home, projects: [], threads: [{ id, cwd: '/work', createdAt: 1, updatedAt: Date.now() }] }
+        const enabled = vi.spyOn(config, 'desktopEnabled').mockReturnValue(true)
+        const request = vi.spyOn(desktop, 'desktopRequest').mockResolvedValue(page)
+        const observe = vi.spyOn(DesktopActivity.prototype, 'observe')
+        const machine = makeMachine('mac')
+        const client = new ApiMachineClient('cli-token', machine)
+        const emit = vi.fn()
+        const priv = client as unknown as {
+            socket: unknown
+            registration: object
+            desktopActivity: { read: () => Promise<string[]> }
+            startKeepAlive(): void
+            rpcHandlerManager: { handleRequest(req: { method: string; params: string }): Promise<string> }
+        }
+        priv.socket = { connected: true, emit, close: vi.fn() }
+        priv.registration = {}
+        try {
+            priv.startKeepAlive()
+            const index = () => priv.rpcHandlerManager.handleRequest({ method: 'mac:codexDesktop', params: '{"action":"index"}' })
+            await index()
+            expect(observe).toHaveBeenCalledWith(page)
+            priv.desktopActivity.read = async () => [id]
+            await vi.advanceTimersByTimeAsync(20_050)
+            const reports = emit.mock.calls.filter(([key, data]) => key === 'machine-alive' && data.desktopActivity)
+            expect(reports).toHaveLength(2)
+            expect(reports[0]![1]).toEqual({ machineId: 'mac', time: expect.any(Number), desktopActivity: { home, running: [id] } })
+            expect(reports[1]![1].desktopActivity).toEqual(reports[0]![1].desktopActivity)
+            const oldIndex = index()
+            priv.registration = {}
+            await oldIndex
+            expect(observe).toHaveBeenCalledTimes(1)
+        } finally {
+            client.shutdown()
+            observe.mockRestore()
+            request.mockRestore()
+            enabled.mockRestore()
+        }
+    })
+
     it('clears priming timeout on shutdown before first machine-alive emit', () => {
         const machine = makeMachine('machine-keepalive')
         const client = new ApiMachineClient('cli-token', machine)

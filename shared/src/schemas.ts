@@ -184,6 +184,13 @@ export const ExternalRefsSchema = z.array(ExternalRefSchema)
 export type ExternalRefs = z.infer<typeof ExternalRefsSchema>
 
 const CodexHomeKeySchema = z.string().regex(/^[a-f0-9]{64}$/)
+// Ephemeral display state, independent of session ownership or control.
+export const CodexDesktopActivitySchema = z.object({
+    home: CodexHomeKeySchema,
+    running: z.array(z.string().uuid()).max(128).refine(ids => new Set(ids).size === ids.length)
+}).strict()
+export type CodexDesktopActivity = z.infer<typeof CodexDesktopActivitySchema>
+
 export const CodexProjectCatalogSchema = z.object({
     home: CodexHomeKeySchema,
     projects: z.array(z.object({
@@ -765,6 +772,7 @@ export const SessionSchema = z.object({
     // hub's inactivity tick; covers autonomous rounds the CLI's turn-scoped
     // `thinking` flag misses.
     derivedToolWork: z.boolean().optional(),
+    desktopRunning: z.boolean().optional(),
     todos: TodosSchema.optional(),
     teamState: TeamStateSchema.optional(),
     // Watermarks for structured SSE patches (PR #897). Dual EventSource
@@ -936,6 +944,7 @@ export const SessionPatchSchema = z.object({
     // hub's derived-work sweep so list rows can render a working state for
     // autonomous rounds that carry no `thinking` flag.
     derivedToolWork: z.boolean().optional(),
+    desktopRunning: z.boolean().optional(),
     // tiann/hapi#893 (scratchlist v2). Bumped whenever any entry on the
     // session_scratchlist table mutates. Web client uses the change as a
     // trigger to refetch the entries query - the timestamp itself is the

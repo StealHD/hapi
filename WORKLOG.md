@@ -11,23 +11,6 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
     "verification"
   ],
   "recorded_on": "2026-12-13",
-  "result": "底部四个入口共用随当前主题变化的半透明选中胶囊。深色模式下加深选中区域，图标和文字使用主题色，保留玻璃滑动效果。",
-  "status": "completed",
-  "task_id": "2026-12-13-inkite-dock-selection",
-  "unresolved": [],
-  "validation": [
-    "Web 类型检查和生产构建通过。Chrome 与 WebKit 共 30 项相关回归通过，覆盖窄屏、快速切换、减少动态效果和无 WebGL 场景。",
-    "本地预览检查四个入口的选中位置，以及深色、浅色、OLED 和高对比度下的显示。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
-    "verification"
-  ],
-  "recorded_on": "2026-12-13",
   "result": "会话筛选、创建项目、设置、会话文件、定时发送和终端的分段单选按钮与底栏共用选中胶囊的颜色、阴影和内边距。保留原生单选框与标签键盘操作，限制动画画布引起的横向滚动。",
   "status": "completed",
   "task_id": "2026-12-13-inkite-glass-segment-selection",
@@ -402,6 +385,29 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   "validation": [
     "Web 类型检查与构建通过，5350 项通过，1 项原有预期失败。Chrome 和 WebKit 桌面协作问答及浮层回归共 60 项通过。",
     "分支构建在两种浏览器、四档手机宽度与深浅主题共 16 组检查通过。本机模拟 Runner 验证了目标发送与普通跟进、档位和模式切换、文件及目录重试，原 70 条会话与 495 条消息均保留。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "architecture",
+    "capabilities",
+    "interface",
+    "verification"
+  ],
+  "recorded_on": "2026-12-16",
+  "result": "Mac Runner 只读采样已授权桌面会话的轮次状态，变化时主动上报。Hub 按账号、设备、目录和会话隔离内存状态。手机 Web/PWA 列表可直接查看运行中标识、折叠计数并按工作中筛选，保留原有控制权限。",
+  "status": "completed",
+  "task_id": "2026-12-16-codex-desktop-activity",
+  "unresolved": [
+    "未推送、发布或部署，待正式环境及手机真机验收。短任务或原生时间连续 15 分钟未更新的任务可能无标识。"
+  ],
+  "validation": [
+    "全仓类型检查和 Web 构建通过。原目录一项 macOS 重执行测试报入口缺失，同源码隔离副本全仓 15221 项通过、46 项跳过、1 项原有预期失败。Runner 集成 16 项通过、10 项跳过。",
+    "Chrome 和 WebKit 手机视图用模拟轮次验证列表自动更新、结束清除和刷新恢复，未打开会话。实测单个真实轮次查询中位耗时 0.142 毫秒。",
+    "本地 pr 收录前复跑 178 项相关测试及全仓类型检查，全部通过。"
   ]
 }
 ```

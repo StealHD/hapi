@@ -7,6 +7,7 @@ import type { CliSocketWithData } from '../../socketTypes'
 import type { AccessErrorReason, AccessResult } from './types'
 
 type MachineAlivePayload = {
+    desktopActivity?: unknown
     machineId: string
     time: number
     health?: unknown
@@ -69,6 +70,8 @@ export function registerMachineHandlers(socket: CliSocketWithData, deps: Machine
             emitAccessError('machine', data.machineId, machineAccess.reason)
             return
         }
+        // Only the socket registered for this machine can advertise native work.
+        if (data.desktopActivity !== undefined && socket.handshake.auth?.machineId !== data.machineId) return
         onMachineAlive?.(data)
     })
 

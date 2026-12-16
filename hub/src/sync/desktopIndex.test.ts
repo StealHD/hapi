@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { randomUUID } from 'node:crypto'
-import { MACHINE_CAPABILITIES } from '@hapi/protocol'
+import { MACHINE_CAPABILITIES, toSessionSummary } from '@hapi/protocol'
 import type { Machine } from '@hapi/protocol/types'
 import { Store } from '../store'
 import { RpcRegistry } from '../socket/rpcRegistry'
@@ -27,6 +27,66 @@ function fixture() {
 }
 
 describe('Codex desktop index', () => {
+    it('reports native execution without activating, reading, touching or controlling a session', () => {
+        const { engine, sessions, store, close } = fixture()
+        try {
+            const id = randomUUID()
+            engine.getOrCreateMachine(machine.id, machine.metadata!, null, machine.namespace)
+            const report = (running: string[], at = Date.now()) => engine.handleMachineAlive({
+                machineId: machine.id, time: at, desktopActivity: { home, running }
+            })
+            const create = (key: string, owner: string, root = home, namespace = machine.namespace) =>
+                engine.getOrCreateSession(key, { path: '/work', machineId: owner, host: 'mac', flavor: 'codex',
+                    codexSessionId: id, codexDesktop: { home: root, createdAt: 1, updatedAt: 1 } }, null, namespace)
+            const row = create('desktop', machine.id)
+            const other = create('other', 'another')
+            const wrongHome = create('moved', machine.id, 'b'.repeat(64))
+            const elsewhere = create('tenant', machine.id, home, 'other')
+            const before = [row.updatedAt, row.activeAt, row.metadataVersion]
+            const changes: unknown[] = []
+            engine.subscribe(event => {
+                if (event.type === 'session-updated' && event.sessionId === row.id) changes.push(event.data)
+            })
+            report([id], Date.now() - 60_000)
+            report(['bad'])
+            expect(changes).toEqual([])
+            report([id])
+            report([id])
+            expect(changes).toEqual([{ desktopRunning: true }])
+            expect(toSessionSummary(engine.getSession(row.id)!)).toMatchObject({
+                desktopRunning: true, active: false, thinking: false
+            })
+            for (const excluded of [other, wrongHome, elsewhere]) expect(engine.getSession(excluded.id)?.desktopRunning).toBeFalsy()
+            expect(store.messages.getAllMessages(row.id)).toHaveLength(0)
+            expect([row.updatedAt, row.activeAt, row.metadataVersion]).toEqual(before)
+            sessions.refreshSession(row.id)
+            expect(engine.getSession(row.id)?.desktopRunning).toBe(true)
+            report([])
+            expect(changes.at(-1)).toEqual({ desktopRunning: false })
+            report([id])
+            sessions.expireInactive(Date.now() + 46_000)
+            expect(engine.getSession(row.id)?.desktopRunning).toBe(false)
+            report([id])
+            expect(engine.getSession(row.id)?.desktopRunning).toBe(true)
+        } finally { close() }
+    })
+
+    it('accepts a status arriving before the index but excludes archives and project-only rows', () => {
+        const { engine, close } = fixture()
+        try {
+            const id = randomUUID()
+            engine.getOrCreateMachine(machine.id, machine.metadata!, null, machine.namespace)
+            engine.handleMachineAlive({ machineId: machine.id, time: Date.now(), desktopActivity: { home, running: [id] } })
+            for (const key of ['native', 'archived', 'projectIndex', 'missing']) {
+                const session = engine.getOrCreateSession(key, { path: '/work', machineId: machine.id, host: 'mac',
+                    flavor: 'codex', codexSessionId: id, ...(key === 'archived' ? { lifecycleState: 'archived' as const } : {}),
+                    codexDesktop: { home, createdAt: 1, updatedAt: 1, missing: key === 'missing',
+                        ...(key === 'projectIndex' ? { projectIndex: true as const } : {}) } }, null, machine.namespace)
+                expect(!!session.desktopRunning).toBe(key === 'native')
+            }
+        } finally { close() }
+    })
+
     it('indexes a confirmed member’s official directory outside its execution root without reading chat bodies', async () => {
         const { store, engine, sessions, close } = fixture()
         try {

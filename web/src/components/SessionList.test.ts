@@ -827,6 +827,18 @@ describe('filterScratchlistSessionsOnly', () => {
     })
 })
 describe('filterWorkingSessionsOnly', () => {
+    it('shows desktop work in previews, active and working filters without granting a connection', () => {
+        const work = makeSession({ id: 'mac', active: false, desktopRunning: true, metadata: { path: '/p', flavor: 'codex' } })
+        const rows = [makeSession({ id: 'quiet' }), makeSession({ id: 'quiet-2' }), work]
+        expect(filterWorkingSessionsOnly(rows)).toEqual([work])
+        expect(filterActiveSessionsOnly(rows)).toEqual([work])
+        expect(bucketRunningSessions(rows, 'all').working).toEqual([work])
+        expect(getVisibleSessionPreview(rows, { limit: 1 })).toContain(work)
+        expect(work.active).toBe(false)
+        expect(filterWorkingSessionsOnly([{ ...work, desktopRunning: false }])).toEqual([])
+        expect(filterWorkingSessionsOnly([{ ...work, active: true, pendingRequestsCount: 1 }])).toEqual([])
+    })
+
     it('keeps connected thinking sessions and sessions with a running background task', () => {
         const sessions = [
             makeSession({ id: 'thinking', active: true, thinking: true, metadata: { path: '/p' } }),

@@ -42,6 +42,24 @@ hapi ping-peer --list  # Active peers with machine and cwd (prefer MCP list_peer
 
 MCP peer tools let an agent find, read, message, and spawn other sessions on the same hub and namespace: `list_peers`, `inspect_peer`, `ping_peer`, and `spawn_peer`. Runners can hide them with `HAPI_DISABLE_PEER_TOOLS=1`. See [Peer sessions](./peer-sessions.md).
 
+#### Codex desktop activity in the session list
+
+With Mac desktop cooperation enabled, the Runner samples the latest native turn
+for up to 128 recently updated user threads already admitted by the project
+index. The read-only lookup uses the local Codex history index every two seconds
+while there are candidates. It does not fetch message bodies, open conversations
+or claim their writer locks. The Runner sends changed sets of running thread IDs
+on its machine connection and renews nonempty sets with the regular heartbeat.
+
+A new or long-idle conversation first needs to appear in the next project scan
+(normally every five seconds). The indicator can miss short turns. A thread
+without any native update for 15 minutes drops out to avoid reporting abandoned
+turns. Hosts without a compatible history index keep the usual on-open sync.
+
+The Hub matches the account, machine, Codex home and thread before publishing
+a list update. Observations expire after 45 seconds without renewal, checked
+every five seconds. They stay in memory and grant no session controls.
+
 ### HAPI Hub
 
 The hub is the central service that connects everything:

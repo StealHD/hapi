@@ -70,6 +70,12 @@ the `content-search` routes above. List badges come from
 `pendingRequests` (capped at 5, oldest-first) — do not derive counts from
 `pendingRequests.length`.
 
+The optional boolean `desktopRunning` on `Session` and `SessionSummary` indicates
+a recent Runner observation of an in-progress native Codex turn. A row can have
+`active: false` and `desktopRunning: true`. Show work on that row while keeping
+the existing rules for opening a session and using controls. False or absent
+means no current observation and cannot establish success, failure or cancellation.
+
 ### Sessions — lifecycle
 
 Source: `hub/src/web/routes/sessions.ts`; request schemas in `shared/src/apiTypes.ts`.

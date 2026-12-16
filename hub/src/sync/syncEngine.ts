@@ -99,7 +99,7 @@ import { AutomaticTitleSuggestionService } from './automaticTitleSuggestion'
 import { extractMessageEventType } from '../notifications/eventParsing'
 import { SessionEnumerationCache } from './sessionEnumerationCache'
 import { ingestNotifySummaryFromMessage } from './workGraphNotifyIngest'
-import { CodexDesktopRequestSchema, DesktopHistoryProofSchema, DesktopStartupRetrySchema, MetadataSchema, type OpenCodeRewindOperation } from '@hapi/protocol/schemas'
+import { CodexDesktopActivitySchema, CodexDesktopRequestSchema, DesktopHistoryProofSchema, DesktopStartupRetrySchema, MetadataSchema, type OpenCodeRewindOperation } from '@hapi/protocol/schemas'
 import type { OpenCodeRewindReport } from '@hapi/protocol/apiTypes'
 import { extractTodoWriteTodosFromMessageContent } from './todos'
 import {
@@ -2000,10 +2000,17 @@ export class SyncEngine {
         return { buffer: read.buffer, mimeType: 'application/octet-stream', filename: 'attachment' }
     }
 
-    handleMachineAlive(payload: { machineId: string; time: number; health?: unknown }): void {
+    handleMachineAlive(payload: { machineId: string; time: number; health?: unknown; desktopActivity?: unknown }): void {
         const wasActive = this.machineCache.getMachine(payload.machineId)?.active === true
         this.machineCache.handleMachineAlive(payload)
-        const nowActive = this.machineCache.getMachine(payload.machineId)?.active === true
+        const machine = this.machineCache.getMachine(payload.machineId)
+        const nowActive = machine?.active === true
+        if (payload.desktopActivity !== undefined && machine?.active
+            && machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)
+            && Math.abs(Date.now() - payload.time) <= 45_000) {
+            const activity = CodexDesktopActivitySchema.safeParse(payload.desktopActivity)
+            if (activity.success) this.sessionCache.noteDesktopActivity(machine.id, machine.namespace, activity.data)
+        }
         if (!wasActive && nowActive) {
             // Runner recovery: requeue wakes whose rapid-retry budget expired.
             this.requeuePendingJobTerminalWakes()

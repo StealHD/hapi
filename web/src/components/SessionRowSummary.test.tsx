@@ -54,6 +54,22 @@ function renderSummary(showDetailedStatus: boolean) {
 }
 
 describe('SessionRowSummary background status', () => {
+    it.each([true, false])('renders and clears native work without a session worker (recent=%s)', recent => {
+        const row = (desktopRunning: boolean) => (
+            <I18nProvider>
+                <SessionRowSummary session={makeSummary({ active: false, desktopRunning, backgroundTaskCount: 0,
+                    metadata: { path: '/project', flavor: 'codex' } })}
+                    showDetailedStatus={true} recentSort={recent ? 'codex' : undefined} />
+            </I18nProvider>
+        )
+        const view = render(row(true))
+        expect(screen.getByTestId('desktop-running')).toBeVisible()
+        expect(screen.getByTestId('session-activity')).toHaveAttribute('data-activity', 'foreground')
+        view.rerender(row(false))
+        expect(screen.queryByTestId('desktop-running')).toBeNull()
+        expect(screen.queryByTestId('session-activity')).toBeNull()
+    })
+
     beforeEach(() => {
         localStorage.clear()
     })

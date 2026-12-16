@@ -76,6 +76,7 @@ import {
 import { listLocalPiSessionSummaries, listLocalPiSessionsWithMessagesByIds } from '../modules/common/piSessions'
 import { listLocalOpencodeSessionSummaries, listLocalOpencodeSessionsWithMessagesByIds } from '../modules/common/opencodeSessions'
 import { memberClient, projectHomeKey, selectedProjectHome, usesWindowsProjectWorkspace } from '@/member/projectPreferences'
+import { DesktopActivity } from '@/codex/shared/desktopActivity'
 import { desktopEnabled } from '@/codex/shared/desktopConfig'
 import { registerLocalSessionHandlers } from '../modules/common/localSessions/rpcHandlers'
 import { registerLocalSessionSource } from '../modules/common/localSessions/registry'
@@ -177,6 +178,7 @@ export function resolveFailoverThreshold(envValue: string | undefined): number {
 export class ApiMachineClient {
     private socket!: Socket<ServerToClientEvents, ClientToServerEvents>
     private registration?: { acknowledged: boolean }
+    private desktopActivity?: DesktopActivity
     private keepAliveInterval: NodeJS.Timeout | null = null
     private keepAliveStartTimeout: ReturnType<typeof setTimeout> | null = null
     // Hub entry rotation ring: primary (HAPI_API_URL) first, fallbacks from
@@ -581,8 +583,22 @@ export class ApiMachineClient {
         }
         if (desktopEnabled()) {
             this.rpcHandlerManager.registerHandler(RPC_METHODS.CodexDesktop, async (raw: unknown) => {
-                const { desktopRequest } = await import('@/codex/shared/desktopCooperation')
-                return desktopRequest(raw, cwd => this.isLocalSessionWithinWorkspaceRoots({ cwd }))
+                const socket = this.socket
+                const registration = this.registration
+                const [{ desktopRequest }, { codexHome }] = await Promise.all([
+                    import('@/codex/shared/desktopCooperation'), import('@/codex/shared/registry')
+                ])
+                const result = await desktopRequest(raw, cwd => this.isLocalSessionWithinWorkspaceRoots({ cwd }))
+                if (typeof result === 'object' && 'threads' in result && socket?.connected
+                    && this.socket === socket && registration && this.registration === registration) {
+                    this.desktopActivity ??= new DesktopActivity(codexHome(), desktopActivity => {
+                        if (socket.connected && this.registration === registration) {
+                            socket.emit('machine-alive', { machineId: this.machine.id, time: Date.now(), desktopActivity })
+                        }
+                    })
+                    this.desktopActivity.observe(result)
+                }
+                return result
             })
         }
         registerLocalSessionHandlers({
@@ -1032,6 +1048,7 @@ export class ApiMachineClient {
             this.socket.emit('machine-alive', {
                 machineId: this.machine.id,
                 time: Date.now(),
+                desktopActivity: this.desktopActivity?.heartbeat(),
                 health: collectMachineHealth()
             })
             const installedCliMtimeMs = getInstalledCliMtimeMs()
@@ -1058,6 +1075,8 @@ export class ApiMachineClient {
     }
 
     private stopKeepAlive(): void {
+        this.desktopActivity?.stop()
+        this.desktopActivity = undefined
         if (this.keepAliveStartTimeout) {
             clearTimeout(this.keepAliveStartTimeout)
             this.keepAliveStartTimeout = null

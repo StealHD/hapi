@@ -16,6 +16,7 @@ import { formatScheduledTooltipDetail } from '@/lib/scheduledTime'
 import { getCodexImportedAt, subscribeCodexImportedSessions } from '@/lib/codexImportedSessions'
 import { useMinuteTick } from '@/hooks/useMinuteTick'
 import { LOW_RATE_STRIPES_CLASS, useLowRateAnimation } from '@/hooks/useLowRateAnimation'
+import { hasDesktopWork } from '@/lib/sessionInProgress'
 import { getSessionTitle } from '@/lib/sessionTitle'
 import { useTranslation } from '@/lib/use-translation'
 import { getWorktreeSessionLabel } from '@/lib/sessionWorktreeLabel'
@@ -79,7 +80,7 @@ function getSessionTimeLabel(
     showStoppedTime: boolean,
     recentSort?: SessionListSort
 ): string | null {
-    if (recentSort && (!showStoppedTime || session.active)) {
+    if (recentSort && (!showStoppedTime || session.active || hasDesktopWork(session))) {
         // Older summaries can lack both sort timestamps. Zero orders them last.
         const time = getSessionSortKey(session, recentSort) || session.updatedAt
         return time > 0 ? formatRelativeTime(time, t) : null
@@ -234,7 +235,8 @@ export function SessionRowSummary(props: {
         : null
 
     // An attached process reports through its own meter, independently of the agent.
-    const hasForegroundWork = s.active && (s.thinking || s.derivedToolWork === true)
+    const desktopWork = hasDesktopWork(s)
+    const hasForegroundWork = desktopWork || (s.active && (s.thinking || s.derivedToolWork === true))
     const isBackgroundOnly = s.active && !hasForegroundWork && (s.backgroundTaskCount ?? 0) > 0
     const hasRunningWork = hasForegroundWork || isBackgroundOnly
     const presence = hasRunningWork ? 'working' : s.active ? 'waiting' : 'stopped'
@@ -324,7 +326,7 @@ export function SessionRowSummary(props: {
                 <div className={`session-row-header grid items-center gap-2 ${recentSort ? 'grid-cols-[minmax(min(44%,9rem),1fr)_minmax(0,max-content)]' : 'grid-cols-[minmax(9rem,1fr)_minmax(0,max-content)]'}`}>
                     <div className="flex min-w-0 items-center gap-2">
                         <div
-                            className={`min-w-0 flex-1 truncate text-[var(--app-fg)] ${recentSort ? 'text-[0.9375rem]' : 'text-sm'} ${emphasizeUnread ? 'font-semibold' : recentSort ? 'font-medium' : 'font-normal'} ${!s.active && !recentSort ? 'opacity-50' : ''}`}
+                            className={`min-w-0 flex-1 truncate text-[var(--app-fg)] ${recentSort ? 'text-[0.9375rem]' : 'text-sm'} ${emphasizeUnread ? 'font-semibold' : recentSort ? 'font-medium' : 'font-normal'} ${!s.active && !desktopWork && !recentSort ? 'opacity-50' : ''}`}
                             title={sessionName}
                         >
                             {sessionName}
@@ -416,7 +418,11 @@ export function SessionRowSummary(props: {
                                 interactive={false}
                             />
                         ) : null}
-                        {timeLabel ? (
+                        {desktopWork ? (
+                            <span data-testid="desktop-running" aria-hidden="true" className="shrink-0 whitespace-nowrap font-medium text-[var(--app-badge-success-text)]">
+                                {t('session.item.running')}
+                            </span>
+                        ) : timeLabel ? (
                             <span className={`min-w-0 translate-y-[0.5px] truncate whitespace-nowrap tabular-nums ${
                                 emphasizeUnread ? 'font-semibold text-[var(--app-link)]' : 'text-[var(--app-hint)]'
                             }`}>{timeLabel}</span>

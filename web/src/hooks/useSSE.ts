@@ -140,6 +140,7 @@ export function isRenderIrrelevantPatch(current: SessionSummary, next: SessionSu
         && current.lastUserMessageAt === next.lastUserMessageAt
         && current.backgroundTaskCount === next.backgroundTaskCount
         && current.derivedToolWork === next.derivedToolWork
+        && !!current.desktopRunning === !!next.desktopRunning
         && current.attachedJob?.key === next.attachedJob?.key
         && current.attachedJob?.label === next.attachedJob?.label
         && current.attachedJob?.status === next.attachedJob?.status
@@ -540,6 +541,7 @@ export function useSSE(options: {
                     readState: mergeReadState(current.readState, patch.readState),
                     active: patch.active ?? current.active,
                     thinking: patch.thinking ?? current.thinking,
+                    desktopRunning: patch.desktopRunning ?? current.desktopRunning,
                     activeAt: patch.activeAt ?? current.activeAt,
                     // Monotonic: stale versioned-patch replays can carry an
                     // older updatedAt; never move the list clock backward.
