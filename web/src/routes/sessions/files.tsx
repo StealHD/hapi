@@ -7,7 +7,7 @@ import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { PRESERVE_SESSION_SIDEBAR_SCROLL } from '@/lib/sessionNavigation'
 import type { FileSearchItem, GitFileStatus } from '@/types/api'
 import { FileIcon } from '@/components/FileIcon'
-import { ExpandableErrorMessage } from '@/components/ExpandableErrorMessage'
+import { FileNotice, useFileHostOffline } from '@/components/SessionFiles/FileNotice'
 import { DirectoryTree } from '@/components/SessionFiles/DirectoryTree'
 import { FileActionMenu } from '@/components/FileActionMenu'
 import { useFileMenuTrigger } from '@/hooks/useFileMenuTrigger'
@@ -361,6 +361,7 @@ export default function FilesPage() {
     const { sessionId } = useParams({ from: '/sessions/$sessionId/files' })
     const search = useSearch({ from: '/sessions/$sessionId/files' })
     const { session } = useSession(api, sessionId)
+    const offline = useFileHostOffline(api, session?.metadata?.machineId)
     const scrollRef = useRef<HTMLDivElement>(null)
     const tabsId = useId()
 
@@ -465,7 +466,6 @@ export default function FilesPage() {
     }, [navigate, sessionId])
 
     const branchLabel = getDetachedBranchLabel(gitStatus?.branch, t)
-    const showGitErrorBanner = Boolean(gitError)
     const gitErrorMessage = useMemo(
         () => (gitError ? formatGitStatusError(gitError, t) : null),
         [gitError, t]
@@ -682,19 +682,20 @@ export default function FilesPage() {
                 className="app-scroll-y flex-1 min-h-0"
             >
                 <div className="mx-auto w-full max-w-content">
-                    {showGitErrorBanner && activeTab === 'changes' ? (
-                        <ExpandableErrorMessage
-                            message={gitErrorMessage ?? ''}
-                            expandLabel={t('files.changes.expandError')}
-                            collapseLabel={t('files.changes.collapseError')}
-                            className="border-b border-[var(--app-divider)] bg-amber-500/10 px-3 py-2 text-xs text-[var(--app-hint)]"
-                        />
+                    {!shouldSearch && activeTab === 'changes' && !gitLoading && (gitErrorMessage || !gitStatus) ? (
+                        <div className="m-3">
+                            <FileNotice kind={gitStatus ? 'partial' : 'git'} offline={offline} retry={refetchGit}
+                                detail={gitErrorMessage ?? t('files.changes.empty.unavailable')} />
+                        </div>
                     ) : null}
                     {shouldSearch ? (
                         searchResults.isLoading ? (
                             <FileListSkeleton label={t('loading.files')} />
                         ) : searchResults.error ? (
-                            <div className="p-6 text-sm text-[var(--app-hint)]">{searchErrorMessage}</div>
+                            <div className="m-3">
+                                <FileNotice kind="search" offline={offline} retry={searchResults.refetch}
+                                    detail={searchErrorMessage ?? t('files.search.error.failed')} />
+                            </div>
                         ) : searchResults.files.length === 0 ? (
                             <div className="p-6 text-sm text-[var(--app-hint)]">
                                 {t(searchResults.isPathSearch ? 'files.search.emptyPath' : 'files.search.empty')}
@@ -715,6 +716,7 @@ export default function FilesPage() {
                     ) : activeTab === 'directories' ? (
                         <DirectoryTree
                             key={sessionId}
+                            offline={offline}
                             api={api}
                             sessionId={sessionId}
                             rootLabel={rootLabel}
@@ -760,13 +762,7 @@ export default function FilesPage() {
                                 </div>
                             ) : null}
 
-                            {!gitStatus ? (
-                                <div className="p-6 text-sm text-[var(--app-hint)]">
-                                    {t('files.changes.empty.unavailable')}
-                                </div>
-                            ) : null}
-
-                            {gitStatus && gitStatus.stagedFiles.length === 0 && gitStatus.unstagedFiles.length === 0 ? (
+                            {gitStatus && !gitError && gitStatus.stagedFiles.length === 0 && gitStatus.unstagedFiles.length === 0 ? (
                                 <div className="p-6 text-sm text-[var(--app-hint)]">
                                     {t('files.changes.empty.none')}
                                 </div>

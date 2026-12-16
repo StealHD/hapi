@@ -78,7 +78,8 @@ import { getCursorReasoningOptions } from '@/lib/cursorModelOptions'
 import { useTranslation } from '@/lib/use-translation'
 import { getModelOptionsForFlavor, getNextModelForFlavor } from './modelOptions'
 import { getClaudeComposerEffortOptions } from './claudeEffortOptions'
-import { getCodexComposerReasoningEffortOptions } from './codexReasoningEffortOptions'
+import { formatCodexReasoningEffortLabel, getCodexComposerReasoningEffortOptions } from './codexReasoningEffortOptions'
+import { goalInputError, type GoalChoice } from './codexGoal'
 import { getDisplayedCodexServiceTier } from './codexFastMode'
 import { getPiThinkingLevelOptions, getHighestThinkingLevel, isThinkingLevelSupported } from './piThinkingLevelOptions'
 import { groupModelsByProvider } from './piModelGroups'
@@ -292,6 +293,8 @@ export function HappyComposer(props: {
     isAborting?: boolean
     permissionMode?: PermissionMode
     collaborationMode?: CodexCollaborationMode
+    goalChoice?: GoalChoice
+    onGoalSelect?: (choice: GoalChoice) => void
     copilotAgentMode?: CopilotAgentMode
     model?: string | null
     modelReasoningEffort?: string | null
@@ -778,7 +781,9 @@ export function HappyComposer(props: {
             pendingSchedule,
             scratchlistMode: props.scratchlistMode ?? false,
         })
-    const canSend = (hasText || hasAnyAttachments) && attachmentsReady && !controlsDisabled
+    const enteringGoal = props.goalChoice === 'objective' && !props.scratchlistMode
+    const goalError = enteringGoal ? goalInputError(composerText, hasAnyAttachments, pendingSchedule != null) : null
+    const canSend = (hasText || hasAnyAttachments) && attachmentsReady && !controlsDisabled && !goalError
 
     useEffect(() => {
         if (!sessionId) return
@@ -1229,7 +1234,7 @@ export function HappyComposer(props: {
 
     const clearInFlight = useRef(false)
     const handleSend = useCallback(async (intent: ComposerSendIntent = 'default') => {
-        if (configurationPending || clearInFlight.current) return
+        if (configurationPending || clearInFlight.current || goalError) return
         if (dictationActive && (dictation.status === 'connected' || dictation.status === 'connecting')) {
             const canDirectSend = dictation.status === 'connected'
                 && dictationDirectSendEligible({
@@ -1388,6 +1393,7 @@ export function HappyComposer(props: {
         api,
         attachments,
         canSend,
+        goalError,
         blocksScheduling,
         draftHydration.hasStoredAttachments,
         configurationPending,
@@ -1762,7 +1768,10 @@ export function HappyComposer(props: {
     ], [t])
 
     const showCollaborationSettings = Boolean(onCollaborationModeChange && collaborationModeOptions.length > 0)
-    const collaborationLabel = collaborationMode === 'plan' ? 'Plan' : t('newSession.model.default')
+    const compactCodex = isStandalone && phoneLayout && agentFlavor === 'codex'
+    const collaborationLabel = props.goalChoice ? 'Goal' : compactCodex
+        ? t(collaborationMode === 'plan' ? 'composer.mode.plan' : 'composer.mode.normal')
+        : collaborationMode === 'plan' ? 'Plan' : t('newSession.model.default')
     const showCopilotAgentModeSettings = Boolean(onCopilotAgentModeChange && copilotAgentModeOptions.length > 0)
     const showPermissionSettings = Boolean(onPermissionModeChange && permissionModeOptions.length > 0)
     const showModelSettings = agentFlavor === 'pi'
@@ -1946,6 +1955,9 @@ export function HappyComposer(props: {
     }, [modelCatalogNotice, t, onModelChange, agentFlavor, selectedPiModel, model, modelOptions, currentModelKey, normalizedModelKey])
     const effortValueLabel = useMemo(() => {
         if (showModelReasoningEffortSettings) {
+            if (compactCodex && (!modelReasoningEffort || /^(default|auto)$/i.test(modelReasoningEffort))) {
+                return defaultModelReasoningEffort ? formatCodexReasoningEffortLabel(defaultModelReasoningEffort) : t('composer.effortAuto')
+            }
             if (!modelReasoningEffort) return t('composer.effortDefault')
             const option = codexReasoningEffortOptions.find((candidate) => candidate.value === modelReasoningEffort)
             return option?.label ?? modelReasoningEffort
@@ -1970,7 +1982,7 @@ export function HappyComposer(props: {
         if (!effort) return t('composer.effortDefault')
         const option = claudeEffortOptions.find((candidate) => candidate.value === effort)
         return option?.label ?? effort
-    }, [modelEffortOptions, model, selectedModelVariant, showModelEffortSettings, showModelReasoningEffortSettings, modelReasoningEffort, codexReasoningEffortOptions, t, onEffortChange, agentFlavor, selectedPiModel, effort, claudeEffortOptions, availableEffortOptions])
+    }, [modelEffortOptions, model, selectedModelVariant, showModelEffortSettings, showModelReasoningEffortSettings, modelReasoningEffort, defaultModelReasoningEffort, compactCodex, codexReasoningEffortOptions, t, onEffortChange, agentFlavor, selectedPiModel, effort, claudeEffortOptions, availableEffortOptions])
 
     // Wrapper for DOM onClick consumers: never leak the MouseEvent into the
     // `section` parameter (the gear must always open the full sheet).
@@ -2114,7 +2126,11 @@ export function HappyComposer(props: {
                         <section>
                             <h3>{t('misc.effort')}</h3>
                             {codexReasoningEffortOptions.map(option => (
-                                <ComposerChoice key={option.value ?? 'default'} label={option.label}
+                                <ComposerChoice key={option.value ?? 'default'} label={compactCodex && option.value === null
+                                    ? defaultModelReasoningEffort
+                                        ? t('composer.hostDefaultEffort', { effort: formatCodexReasoningEffortLabel(defaultModelReasoningEffort) })
+                                        : t('composer.effortAuto')
+                                    : option.label}
                                     selected={modelReasoningEffort === option.value} disabled={settingsControlsDisabled}
                                     onSelect={() => handleModelReasoningEffortChange(option.value)} />
                             ))}
@@ -2155,10 +2171,20 @@ export function HappyComposer(props: {
                         <section>
                             <h3>{t('misc.collaborationMode')}</h3>
                             {collaborationModeOptions.map(option => (
-                                <ComposerChoice key={option.mode} label={option.mode === 'default' ? t('newSession.model.default') : option.label}
-                                    selected={collaborationMode === option.mode} disabled={settingsControlsDisabled}
+                                <ComposerChoice key={option.mode} label={compactCodex
+                                    ? t(option.mode === 'plan' ? 'composer.mode.plan' : 'composer.mode.normal')
+                                    : option.mode === 'default' ? t('newSession.model.default') : option.label}
+                                    selected={!props.goalChoice && collaborationMode === option.mode} disabled={settingsControlsDisabled}
                                     onSelect={() => handleCollaborationChange(option.mode)} />
                             ))}
+                            {compactCodex && props.onGoalSelect && (
+                                <ComposerChoice label="Goal" selected={Boolean(props.goalChoice)} disabled={settingsControlsDisabled}
+                                    onSelect={() => {
+                                        if (!props.goalChoice) props.onGoalSelect?.('objective')
+                                        dismissSettings()
+                                        haptic('light')
+                                    }} />
+                            )}
                         </section>
                     ) : null}
                     {sheetCopilotAgentModeSettings ? (
@@ -2201,6 +2227,12 @@ export function HappyComposer(props: {
         piSelectedModel,
         selectedPiModel,
         showCollaborationSettings,
+        compactCodex,
+        defaultModelReasoningEffort,
+        props.goalChoice,
+        props.onGoalSelect,
+        dismissSettings,
+        haptic,
         showCopilotAgentModeSettings,
         showPermissionSettings,
         showModelSettings,
@@ -2271,6 +2303,9 @@ export function HappyComposer(props: {
     return (
         <ComposerParkingContext.Provider value={isParkingScratchlist}>
         <div ref={shell} className={"chat-composer-shell " + shellClassName} data-testid="composer-shell" data-expanded={isExpanded || undefined}>
+            {goalError && !configurationPending && !controlError && (
+                <div role="status" className="px-3 pb-1 text-xs text-[var(--app-badge-warning-text)]">{t(goalError)}</div>
+            )}
             {!pendingInPicker && (configurationPending || controlError) && (
                 <ComposerControlFeedback
                     pending={pendingLabel}
@@ -2311,13 +2346,14 @@ export function HappyComposer(props: {
                         inputTranslation={inputTranslation}
                         backgroundTaskCount={backgroundTaskCount}
                         modelReasoningEffort={modelReasoningEffort}
+                        defaultModelReasoningEffort={compactCodex ? defaultModelReasoningEffort ?? null : undefined}
                         effort={effort}
                         serviceTier={serviceTier}
                         permissionMode={permissionMode}
                         collaborationMode={collaborationMode}
                         collaborationControl={showCollaborationSettings ? (
                             <ControlButton type="button" ref={collaborationButtonRef} className="composer-collaboration"
-                                data-plan={collaborationMode === 'plan' || undefined}
+                                data-plan={Boolean(props.goalChoice) || collaborationMode === 'plan' || undefined}
                                 aria-label={t('misc.collaborationMode') + ' · ' + collaborationLabel}
                                 title={t('misc.collaborationMode')}
                                 aria-expanded={showSettings && settingsSection === 'collaboration'}
@@ -2420,7 +2456,7 @@ export function HappyComposer(props: {
                                             ref={richInputRef}
                                             value={composerText}
                                             autoFocus={!controlsDisabled && !isTouch}
-                                            placeholder={t(resolveComposerPlaceholderKey({
+                                            placeholder={enteringGoal ? t('composer.goal.placeholder') : t(resolveComposerPlaceholderKey({
                                                 richMentionsEnabled: true,
                                                 showContinueHint,
                                             }))}
@@ -2449,7 +2485,7 @@ export function HappyComposer(props: {
                                         onPaste={handlePaste}
                                     >
                                         <textarea
-                                            placeholder={t(resolveComposerPlaceholderKey({
+                                            placeholder={enteringGoal ? t('composer.goal.placeholder') : t(resolveComposerPlaceholderKey({
                                                 richMentionsEnabled: false,
                                                 showContinueHint,
                                             }))}
@@ -2462,7 +2498,7 @@ export function HappyComposer(props: {
                                         ref={textareaRef}
                                         value={inputState.text}
                                         autoFocus={!controlsDisabled && !isTouch}
-                                        placeholder={t(resolveComposerPlaceholderKey({
+                                        placeholder={enteringGoal ? t('composer.goal.placeholder') : t(resolveComposerPlaceholderKey({
                                             richMentionsEnabled: false,
                                             showContinueHint,
                                         }))}

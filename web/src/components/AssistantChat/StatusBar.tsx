@@ -209,6 +209,7 @@ export function StatusBar(props: {
     agentState: AgentState | null | undefined
     backgroundTaskCount?: number
     modelReasoningEffort?: string | null
+    defaultModelReasoningEffort?: string | null
     effort?: string | null
     serviceTier?: string | null
     permissionMode?: PermissionMode
@@ -285,8 +286,10 @@ export function StatusBar(props: {
     const compactReasoningLabel = displaysReasoning
         ? formatCompactReasoningLabel(reasoningEffort)
         : null
-    const hostEffort = compactReasoningLabel && compactReasoningLabel !== 'default'
-        ? formatCodexReasoningEffortLabel(compactReasoningLabel) : null
+    const hostEffort = compactReasoningLabel && !/^(default|auto)$/.test(compactReasoningLabel)
+        ? formatCodexReasoningEffortLabel(compactReasoningLabel)
+        : props.defaultModelReasoningEffort ? formatCodexReasoningEffortLabel(props.defaultModelReasoningEffort)
+            : props.defaultModelReasoningEffort === null ? t('composer.effortAuto') : null
     const codexFastMode = shouldShowCodexFastBadge(props.agentFlavor, props.serviceTier)
 
     return (
@@ -403,7 +406,7 @@ export function StatusBar(props: {
                         </Popover.Root>
                     )
                 ) : props.active ? (
-                    <AgentQuotaStatus machineId={props.machineId} agentFlavor={props.agentFlavor}>
+                    <AgentQuotaStatus machineId={props.machineId} agentFlavor={props.agentFlavor} summary={glass && props.floating}>
                         {statusLabel}
                     </AgentQuotaStatus>
                 ) : <span className="inline-flex items-center gap-1.5">{statusLabel}</span>}

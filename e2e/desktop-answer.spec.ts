@@ -173,7 +173,7 @@ test('PWA keeps Mac control icon-only and both composer status pills glass at 45
     await control.tap()
     await expect(details).toBeHidden()
 
-    const effort = page.getByRole('button', { name: '默认强度', exact: true })
+    const effort = page.getByRole('button', { name: '自动', exact: true })
     const panel = page.getByRole('region', { name: '待回复' })
     for (const expanded of [true, false]) {
         await status.tap()

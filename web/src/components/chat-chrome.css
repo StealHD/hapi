@@ -416,6 +416,27 @@
     --status-height: 40px;
 }
 
+[data-floating-composer] .chat-composer-status:has(.chat-quota-ring) {
+    flex-wrap: nowrap;
+    column-gap: var(--status-gap);
+}
+
+.chat-composer-status:has(.chat-quota-ring) > [data-composer-pill]:not(.chat-queue-slot) {
+    flex-shrink: 1;
+    flex-wrap: nowrap;
+}
+
+.chat-composer-status .chat-quota-trigger:has(.chat-quota-ring) {
+    min-width: 0;
+    padding-inline-end: 8px;
+}
+
+@media (max-width: 380px) {
+    .chat-composer-status:has(.chat-quota-ring) { --status-inset: 7px; }
+    .chat-composer-status:has(.chat-quota-ring) .composer-collaboration > svg:first-child { display: none; }
+    .chat-composer-status:has(.chat-queue-trigger) .chat-quota-ring { display: none; }
+}
+
 .chat-composer-status:has(.chat-queue-trigger) {
     container: chat-status / inline-size;
     flex-wrap: nowrap;

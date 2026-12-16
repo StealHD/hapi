@@ -11,24 +11,6 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
     "verification"
   ],
   "recorded_on": "2026-12-13",
-  "result": "会话搜索面板按可见视口确定高度，切换显示、主机和排序时固定标签与首排选项的位置。长列表在面板内滚动，更多筛选保留展开动画。",
-  "status": "completed",
-  "task_id": "2026-12-13-stable-session-filter-height",
-  "unresolved": [],
-  "validation": [
-    "Web 类型检查与生产构建通过，Chrome、WebKit 共 22 项相关浏览器回归通过。",
-    "在 393 像素宽的两台主机场景复现标签原先下移 50 像素。修复后在 320 和 393 像素宽的预览中，用初始坐标连续点选均无偏移。",
-    "模拟短视口、零匹配和减少动态效果，复测切换主机以及清空和重新筛选。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
-    "verification"
-  ],
-  "recorded_on": "2026-12-13",
   "result": "底部四个入口共用随当前主题变化的半透明选中胶囊。深色模式下加深选中区域，图标和文字使用主题色，保留玻璃滑动效果。",
   "status": "completed",
   "task_id": "2026-12-13-inkite-dock-selection",
@@ -400,6 +382,26 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   "validation": [
     "逐项验证旧版手机问答与控制权功能提交在历史中，已部署的 Hub、Mac 及卡片三个补丁均能在整合树反向校验。四个模块类型检查通过，CLI 6456、Hub 2639、Web 5339、Shared 649、Relay 118 项通过，共 46 项跳过及 1 项预期失败。",
     "额外验证 16 项 Runner 集成、193 项桌面问答含隔离双进程、63 项网页用例、70 项数据库检查及历史 DDL。文档构建与模拟发布流程通过。当前线程仅检查唤醒资格，未代用户发送答案。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "interface",
+    "verification"
+  ],
+  "recorded_on": "2026-12-16",
+  "result": "手机 PWA 精简会话项目名，显示实际或已匹配模型的推理档位，支持普通、计划与 Goal 直接选择。Goal 首次发送复用 /goal，保留后续跟进。在线状态预载设备 CLI 额度并显示双环，统一变更、目录、搜索、文件与差异的玻璃提示和重试。仅在 codex/hapi-pwa-session-info 与本机隔离预览验证。",
+  "status": "completed",
+  "task_id": "2026-12-16-pwa-session-info",
+  "unresolved": [
+    "未推送或部署。真实 iPhone、订阅额度响应速度及真实目标执行待独立验证。"
+  ],
+  "validation": [
+    "Web 类型检查与构建通过，5350 项通过，1 项原有预期失败。Chrome 和 WebKit 桌面协作问答及浮层回归共 60 项通过。",
+    "分支构建在两种浏览器、四档手机宽度与深浅主题共 16 组检查通过。本机模拟 Runner 验证了目标发送与普通跟进、档位和模式切换、文件及目录重试，原 70 条会话与 495 条消息均保留。"
   ]
 }
 ```

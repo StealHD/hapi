@@ -36,6 +36,7 @@ import { useSessionInputTranslation } from '@/hooks/useSessionInputTranslation'
 import {
     DEFAULT_PR_CHIP_DISPLAY,
     getPrimaryGithubPrRef,
+    indexCodexProjects,
     resolveGithubPrChipDisplay
 } from '@hapi/protocol'
 import { formatGithubPrChipDetailParts } from '@/components/SessionPrChip'
@@ -48,6 +49,7 @@ import { formatSessionHeaderTimestamp } from '@/lib/sessionHeaderTimestamp'
 import { selectMobileSessionHeaderSecondary } from '@/lib/sessionHeaderMobileMetadata'
 import { useMinuteTick } from '@/hooks/useMinuteTick'
 import { useNarrowViewport } from '@/hooks/useNarrowViewport'
+import { useStandaloneDisplayMode } from '@/hooks/useStandaloneDisplayMode'
 
 /** Same preference order as session-list chips: display label → host → short id. */
 export function resolveSessionHeaderMachineLabel(
@@ -234,7 +236,18 @@ export function SessionHeader(props: {
         ? session.metadata.piSessionId?.trim() || null
         : null
     const { machines } = useMachines(api, Boolean(api), true)
-    const machineActive = machines.find(machine => machine.id === session.metadata?.machineId)?.active
+    const machine = machines.find(machine => machine.id === session.metadata?.machineId)
+    const machineActive = machine?.active
+    const compact = useStandaloneDisplayMode() && !isTelegramApp()
+    const catalog = machine?.metadata?.codexProjects
+    const desktop = session.metadata?.codexDesktop
+    const shortProject = useMemo(() => {
+        if (!compact || !projectPath) return null
+        const matched = catalog && (!desktop || desktop.home === catalog.home)
+            && (!machine?.metadata?.projectIndexHome || machine.metadata.projectIndexHome === catalog.home)
+            ? indexCodexProjects(catalog.projects)(projectPath, desktop?.projectId) : null
+        return matched?.name.trim() || projectPath.split(/[\\/]+/).filter(Boolean).at(-1) || projectPath
+    }, [compact, projectPath, desktop?.home, desktop?.projectId, catalog, machine?.metadata?.projectIndexHome])
     const machineLabelsById = useMachineLabels(machines)
     const machineLabel = useMemo(
         () => resolveSessionHeaderMachineLabel(session, machineLabelsById),
@@ -489,10 +502,14 @@ export function SessionHeader(props: {
                                 {headerMetadata.agent && agentLabel ? (
                                     <span className="inline-flex shrink-0 items-center gap-1">
                                         <AgentFlavorIcon flavor={session.metadata?.flavor} className="h-3.5 w-3.5 shrink-0 -translate-y-px" />
-                                        {agentLabel}
+                                        <span className={compact ? 'sr-only' : undefined}>{agentLabel}</span>
                                     </span>
                                 ) : null}
-                                {mobileSecondary === 'project' && projectLabel ? <span className="truncate" title={projectPath ?? undefined}>{headerMetadata.showLabels ? `${t('session.item.project')}: ` : ''}{projectLabel}</span> : null}
+                                {mobileSecondary === 'project' && projectLabel ? (
+                                    <span className="truncate" title={projectPath ?? undefined} aria-description={projectPath ?? undefined}>
+                                        {!compact && headerMetadata.showLabels ? `${t('session.item.project')}: ` : ''}{shortProject ?? projectLabel}
+                                    </span>
+                                ) : null}
                                 {mobileSecondary === 'model' && modelLabel ? <span className="inline-flex truncate items-center gap-1.5">{headerMetadata.showLabels ? `${t(modelLabel.key)}: ` : ''}{modelLabel.value}{isModelChanging ? <ModelChangingStatus /> : null}</span> : null}
                                 {mobileSecondary === 'reasoning' && reasoningLabel ? <span className="truncate">{reasoningLabel}</span> : null}
                                 {mobileSecondary === 'machine' && machineLabel ? <span className="truncate">{headerMetadata.showLabels ? `${t('session.item.machine')}: ` : ''}{machineLabel}</span> : null}

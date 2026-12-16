@@ -405,6 +405,21 @@ describe('SessionHeader', () => {
         expect(screen.getByText('worktree: fix/resume')).toBeInTheDocument()
     })
 
+    it('shows only the leaf name on a phone PWA and preserves the full path', () => {
+        const previous = Object.getOwnPropertyDescriptor(navigator, 'standalone')
+        Object.defineProperty(navigator, 'standalone', { configurable: true, value: true })
+        try {
+            const path = 'D:\\Preview\\在线体验'
+            renderHeader(baseSession({ metadata: { name: 'Review changes', flavor: 'codex', path, host: 'machine' } }))
+            expect(screen.getByText('在线体验')).toHaveAttribute('title', path)
+            expect(screen.getAllByText('codex').some(el => el.classList.contains('sr-only'))).toBe(true)
+            expect(screen.getByTestId('session-header-project')).toHaveTextContent('project: Preview/在线体验')
+        } finally {
+            if (previous) Object.defineProperty(navigator, 'standalone', previous)
+            else Reflect.deleteProperty(navigator, 'standalone')
+        }
+    })
+
     it('hides the project label when its display setting is disabled', () => {
         localStorage.setItem('hapi-session-header-metadata', JSON.stringify({ project: false }))
         renderHeader(baseSession({ metadata: { flavor: 'cursor', path: '/home/user/coding/hapi', host: 'machine' } }))

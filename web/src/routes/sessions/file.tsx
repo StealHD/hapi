@@ -18,7 +18,7 @@ import { ImagePreview } from '@/components/ImagePreview'
 import { MarkdownRenderer } from '@/components/MarkdownRenderer'
 import { HtmlFilePreview } from '@/components/HtmlFilePreview'
 import { isHtmlFile } from '@/lib/file-html-preview'
-import { ExpandableErrorMessage } from '@/components/ExpandableErrorMessage'
+import { FileNotice, useFileHostOffline } from '@/components/SessionFiles/FileNotice'
 import { formatFileMetadata } from '@/lib/file-metadata'
 import {
     getInitialMarkdownPreviewMode,
@@ -226,6 +226,7 @@ export default function FilePage() {
     const { sessionId } = useParams({ from: '/sessions/$sessionId/file' })
     const search = useSearch({ from: '/sessions/$sessionId/file' })
     const { session } = useSession(api, sessionId)
+    const offline = useFileHostOffline(api, session?.metadata?.machineId)
     const encodedPath = typeof search.path === 'string' ? search.path : ''
     const staged = search.staged
     const markdownLinkSearch = useMemo(
@@ -263,9 +264,9 @@ export default function FilePage() {
     })
 
     const diffContent = diffQuery.data?.success ? (diffQuery.data.stdout ?? '') : ''
-    const diffError = extractCommandError(diffQuery.data)
+    const diffError = diffQuery.error?.message ?? extractCommandError(diffQuery.data)
     const diffSuccess = diffQuery.data?.success === true
-    const diffFailed = diffQuery.data?.success === false
+    const diffFailed = Boolean(diffError)
 
     const fileContentResult = fileQuery.data
     const decodedContentResult = fileContentResult?.success && fileContentResult.content
@@ -393,9 +394,9 @@ export default function FilePage() {
     }, [diffSuccess, diffFailed, diffContent, imageMimeType])
 
     const loading = diffQuery.isLoading || fileQuery.isLoading
-    const fileError = fileContentResult && !fileContentResult.success
+    const fileError = fileQuery.error?.message ?? (fileContentResult && !fileContentResult.success
         ? (fileContentResult.error ?? 'Failed to read file')
-        : null
+        : null)
     const missingPath = !filePath
     const diffErrorMessage = diffError ? formatDiffError(diffError, t) : null
     const fileErrorMessage = fileError ? formatReadFileError(fileError, t) : null
@@ -490,28 +491,23 @@ export default function FilePage() {
 
             <div ref={fileScrollRef} data-hapi-file-scroll="true" className="app-scroll-y file-preview-scroll-y flex-1 min-h-0">
                 <div className="file-preview-scroll-content mx-auto w-full max-w-content p-4">
-                    {diffErrorMessage ? (
-                        <ExpandableErrorMessage
-                            message={diffErrorMessage}
-                            expandLabel={t('file.page.expandError')}
-                            collapseLabel={t('file.page.collapseError')}
-                            className="mb-3 rounded-md bg-amber-500/10 p-2 text-xs text-[var(--app-hint)]"
-                        />
+                    {!missingPath && !loading && (fileErrorMessage || diffErrorMessage) ? (
+                        <div className="mb-3">
+                            <FileNotice kind={fileErrorMessage ? 'file' : 'diff'} offline={offline}
+                                detail={[fileErrorMessage, diffError !== fileError && diffErrorMessage].filter(Boolean).join('\n')}
+                                retry={() => Promise.all([
+                                    fileErrorMessage && fileQuery.refetch(),
+                                    diffErrorMessage && diffQuery.refetch()
+                                ])} />
+                        </div>
                     ) : null}
                     {missingPath ? (
                         <div className="text-sm text-[var(--app-hint)]">{t('file.page.missingPath')}</div>
                     ) : loading ? (
                         <FileContentSkeleton label={t('loading.file')} />
-                    ) : fileErrorMessage ? (
-                        <ExpandableErrorMessage
-                            message={fileErrorMessage}
-                            expandLabel={t('file.page.expandError')}
-                            collapseLabel={t('file.page.collapseError')}
-                            className="text-sm text-[var(--app-hint)]"
-                        />
                     ) : displayMode === 'diff' && diffContent ? (
                         <DiffDisplay diffContent={diffContent} />
-                    ) : displayMode === 'diff' && diffError ? null
+                    ) : fileErrorMessage || (displayMode === 'diff' && diffError) ? null
                     : displayMode === 'file' ? (
                         imagePreviewUrl ? (
                             <ImagePreview

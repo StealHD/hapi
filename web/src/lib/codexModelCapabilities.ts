@@ -2,6 +2,17 @@ import type { CodexModelSummary } from '@/types/api'
 
 type ModelSelection = string | { modelId: string } | null | undefined
 
+// The picker can fall back to the first model for browsing. Its default is
+// not evidence about this session's actual reasoning level.
+export function codexDefaultEffort(models: readonly CodexModelSummary[], model: string | null | undefined) {
+    const id = model?.trim()
+    const entry = id && !/^(auto|default)$/i.test(id)
+        ? models.find(candidate => candidate.id === id)
+        : models.find(candidate => candidate.isDefault)
+    const level = entry?.defaultReasoningEffort?.trim()
+    return level && !/^(auto|default)$/i.test(level) ? level : undefined
+}
+
 function normalizeEfforts(efforts: readonly string[] | undefined): string[] | undefined {
     if (!efforts) return undefined
 

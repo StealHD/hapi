@@ -26,10 +26,16 @@ export function useGitStatusFiles(api: ApiClient | null, sessionId: string | nul
                 }
             }
 
-            const [unstagedResult, stagedResult] = await Promise.all([
-                api.getGitDiffNumstat(sessionId, false),
-                api.getGitDiffNumstat(sessionId, true)
-            ])
+            // A failed numstat request must not discard the successful status
+            // or the line counts from the other half of the working tree.
+            const numstat = async (staged: boolean) => {
+                try {
+                    return await api.getGitDiffNumstat(sessionId, staged)
+                } catch (error) {
+                    return { success: false, error: String(error), stdout: '', stderr: '' }
+                }
+            }
+            const [unstagedResult, stagedResult] = await Promise.all([numstat(false), numstat(true)])
 
             const status = buildGitStatusFiles(
                 statusResult.stdout ?? '',

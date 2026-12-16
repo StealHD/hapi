@@ -7,6 +7,7 @@ import { useSessionDirectory } from '@/hooks/queries/useSessionDirectory'
 import { useFileMenuTrigger } from '@/hooks/useFileMenuTrigger'
 import type { AnchoredMenuPoint } from '@/hooks/useAnchoredMenu'
 import { formatDirectoryError } from '@/lib/files-i18n'
+import { FileNotice } from './FileNotice'
 import { useTranslation } from '@/lib/use-translation'
 import { useToast } from '@/lib/toast-context'
 import { downloadBase64File } from '@/lib/file-download'
@@ -81,18 +82,6 @@ function DirectorySkeleton(props: { depth: number; rows?: number }) {
     )
 }
 
-function DirectoryErrorRow(props: { depth: number; message: string }) {
-    const indent = 12 + props.depth * 14
-    return (
-        <div
-            className="px-3 py-2 text-xs text-[var(--app-hint)] bg-amber-500/10"
-            style={{ paddingLeft: indent }}
-        >
-            {props.message}
-        </div>
-    )
-}
-
 type FileMenuRequestHandler = (path: string, point: AnchoredMenuPoint) => void
 
 function DirectoryFileRow(props: {
@@ -141,6 +130,7 @@ function DirectoryFileRow(props: {
 }
 
 function DirectoryNode(props: {
+    offline?: boolean
     api: ApiClient | null
     sessionId: string
     path: string
@@ -156,7 +146,7 @@ function DirectoryNode(props: {
     const toast = useToast()
     const [downloadingPath, setDownloadingPath] = useState<string | null>(null)
     const isExpanded = props.expanded.has(props.path)
-    const { entries, error, isLoading } = useSessionDirectory(props.api, props.sessionId, props.path, {
+    const { entries, error, isLoading, refetch } = useSessionDirectory(props.api, props.sessionId, props.path, {
         enabled: isExpanded
     })
 
@@ -211,7 +201,9 @@ function DirectoryNode(props: {
                 isLoading ? (
                     <DirectorySkeleton depth={childDepth} />
                 ) : error ? (
-                    <DirectoryErrorRow depth={childDepth} message={formatDirectoryError(error, t)} />
+                    <div className="my-2 mr-3" style={{ marginInlineStart: 12 + Math.min(childDepth, 3) * 14 }}>
+                        <FileNotice kind="directory" offline={props.offline} detail={formatDirectoryError(error, t)} retry={refetch} />
+                    </div>
                 ) : (
                     <div>
                         {directories.map((entry) => {
@@ -219,6 +211,7 @@ function DirectoryNode(props: {
                             return (
                                 <DirectoryNode
                                     key={childPath}
+                                    offline={props.offline}
                                     api={props.api}
                                     sessionId={props.sessionId}
                                     path={childPath}
@@ -293,6 +286,7 @@ function writeExpanded(sessionId: string, expanded: Set<string>) {
 }
 
 export function DirectoryTree(props: {
+    offline?: boolean
     api: ApiClient | null
     sessionId: string
     rootLabel: string
@@ -321,6 +315,7 @@ export function DirectoryTree(props: {
     return (
         <div className="border-t border-[var(--app-divider)]">
             <DirectoryNode
+                offline={props.offline}
                 api={props.api}
                 sessionId={props.sessionId}
                 path=""

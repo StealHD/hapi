@@ -319,6 +319,22 @@ describe('FilesPage change errors', () => {
         window.sessionStorage.clear()
     })
 
+    it('does not pair a Git failure with a second empty-state warning', () => {
+        mocks.gitStatus.error = 'RPC handler not registered: demo:git-status'
+        renderFilesPage()
+        expect(screen.getAllByText(/Git status unavailable/)).toHaveLength(1)
+        expect(screen.queryByText(/Use Directories/)).toBeNull()
+    })
+
+    it('shows only search feedback when a background Git request also fails', () => {
+        mocks.search.query = 'README'
+        mocks.gitStatus.error = 'RPC handler not registered: demo:git-status'
+        mocks.fileSearchResult = { files: [], isLoading: false, error: 'search offline', isPathSearch: false }
+        renderFilesPage()
+        expect(screen.queryByText(/git-status/)).toBeNull()
+        expect(screen.getByText(/search offline/)).toBeVisible()
+    })
+
     it('collapses long Git status errors until clicked', () => {
         const tail = 'FULL GIT STATUS ERROR TAIL'
         const longError = `Command failed: git status --porcelain=v2 --branch --untracked-files=all ${'diagnostic '.repeat(30)}${tail}`

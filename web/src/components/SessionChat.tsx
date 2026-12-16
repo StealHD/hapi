@@ -42,12 +42,13 @@ import type { DesktopHistoryStatus } from '@/hooks/useDesktopHistoryRecheck'
 import { inactiveSessionBannerKey, inactiveSessionCanResume } from '@/lib/sessionResume'
 import {
     getCodexModelReasoningEfforts,
-    resolveCodexModel,
+    codexDefaultEffort,
     supportsCodexReasoningEffort
 } from '@/lib/codexModelCapabilities'
 import { createSerialAsyncQueue } from '@/lib/serialAsyncQueue'
 import { sessionContextUsage } from '@/components/AssistantChat/ContextUsage'
 import { HappyComposer, type ComposerSendError } from '@/components/AssistantChat/HappyComposer'
+import { goalMessage, useGoalChoice } from '@/components/AssistantChat/codexGoal'
 import {
     isDictateHotkeyBlockedTarget,
     isDictateToggleHotkey,
@@ -1329,6 +1330,8 @@ function SessionChatInner(props: SessionChatProps) {
         : undefined
     const canEditLiveSettings = !sessionInactive && !desktopControlUnavailable
     const codexCollaborationModeSupported = agentFlavor === 'codex' && !controlledByUser
+    const allowGoal = standalone && !isTelegram && phoneLayout && codexCollaborationModeSupported && canEditLiveSettings
+    const [goalChoice, selectGoal] = useGoalChoice(sessionId, allowGoal)
     const codexModelsState = useCodexModels({
         api: props.api,
         sessionId: props.session.id,
@@ -2115,8 +2118,14 @@ function SessionChatInner(props: SessionChatProps) {
     }, [agentFlavor, controlledByUser, needsPermissionConfirmation, props.onClearSendError, runSessionControl, setPermissionMode])
 
     const handleCollaborationModeChange = useCallback((mode: CodexCollaborationMode) => {
-        void runSessionControl('mode', () => setCollaborationMode(mode))
-    }, [runSessionControl, setCollaborationMode])
+        if (goalChoice && mode === (props.session.collaborationMode ?? 'default')) {
+            selectGoal(null)
+            return
+        }
+        void runSessionControl('mode', () => setCollaborationMode(mode)).then(result => {
+            if (result && goalChoice) selectGoal(null)
+        })
+    }, [runSessionControl, setCollaborationMode, goalChoice, selectGoal, props.session.collaborationMode])
 
     const handleCopilotAgentModeChange = useCallback((mode: CopilotAgentMode) => {
         void runSessionControl('mode', () => setCopilotAgentMode(mode))
@@ -2366,8 +2375,12 @@ function SessionChatInner(props: SessionChatProps) {
             scheduledAt,
             routesToScratchlist: routedToScratchlist,
         })
-        const accepted = await onSendForComposer(text, attachments, scheduledAt, deliveryMode)
+        const goal = goalChoice === 'objective' && !routedToScratchlist && !attachments?.length && scheduledAt == null
+            ? goalMessage(text) : null
+        const accepted = await onSendForComposer(goal?.text ?? text, attachments, scheduledAt, deliveryMode)
         if (!accepted) return
+        if (goal?.setsGoal) selectGoal('followup')
+        if (!routedToScratchlist && goalChoice && /^\/goal\s+clear$/i.test(text.trim())) selectGoal(null)
         if (!routedToScratchlist) {
             // Clear pendingSchedule only after the mutation is actually
             // accepted - covers both pre-mutation guards AND async
@@ -2379,7 +2392,7 @@ function SessionChatInner(props: SessionChatProps) {
             updatePendingSchedule(null)
             setForceScrollToken((token) => token + 1)
         }
-    }, [agentFlavor, onSendForComposer, props.session.thinking, scratchlistMode, updatePendingSchedule])
+    }, [agentFlavor, onSendForComposer, props.session.thinking, scratchlistMode, updatePendingSchedule, goalChoice, selectGoal])
 
     const attachmentAdapter = useMemo(() => {
         if (props.session.active && scratchlistMode) {
@@ -2802,11 +2815,13 @@ function SessionChatInner(props: SessionChatProps) {
                         onClearSchedule={() => updatePendingSchedule(null)}
                         permissionMode={props.session.permissionMode}
                         collaborationMode={codexCollaborationModeSupported ? props.session.collaborationMode : undefined}
+                        goalChoice={goalChoice}
+                        onGoalSelect={allowGoal ? selectGoal : undefined}
                         copilotAgentMode={agentFlavor === 'copilot' ? props.session.copilotAgentMode : undefined}
                         model={agentFlavor === 'agy' ? agyCurrentModel : props.session.model}
                         modelReasoningEffort={supportsModelReasoningEffort ? props.session.modelReasoningEffort : undefined}
                         defaultModelReasoningEffort={agentFlavor === 'codex'
-                            ? resolveCodexModel(codexModelsState.models, props.session.model)?.defaultReasoningEffort
+                            ? codexDefaultEffort(codexModelsState.models, hostSettings?.id ?? props.session.model)
                             : undefined}
                         effort={agentFlavor === 'agy' ? agyCurrentEffort : props.session.effort}
                         agentFlavor={agentFlavor}
