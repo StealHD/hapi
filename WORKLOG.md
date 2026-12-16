@@ -11,23 +11,6 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
     "verification"
   ],
   "recorded_on": "2026-12-13",
-  "result": "最近会话、主机分组、项目列表、主机筛选和会话标题使用主机目录的在线状态，绿实点表示在线，灰空心点表示离线。未知主机不显示状态，读屏仍可获取说明。",
-  "status": "completed",
-  "task_id": "2026-12-13-inkite-session-host-presence",
-  "unresolved": [],
-  "validation": [
-    "Web 类型检查、生产构建、22 个文件的 445 项单元测试和 12 项 Chrome、WebKit 浏览器回归通过。",
-    "本地预览模拟主机断线与重连，核对已停止会话、主机折叠、320 像素长名称、桌面主机筛选和聊天标题。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
-    "verification"
-  ],
-  "recorded_on": "2026-12-13",
   "result": "会话搜索面板按可见视口确定高度，切换显示、主机和排序时固定标签与首排选项的位置。长列表在面板内滚动，更多筛选保留展开动画。",
   "status": "completed",
   "task_id": "2026-12-13-stable-session-filter-height",
@@ -397,6 +380,26 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   "validation": [
     "Hub 类型检查、2639 项 Hub 测试和 70 项迁移检查通过。生产一致性副本在私有网络中完成升级、重开、旧程序兼容读取和原快照恢复。首次推送选项写回差异已定位，去除演练环境覆盖后配置逐字节一致。",
     "14:24 正式切换，停写 19.28 秒。原 27 张业务表无行差异，1192 条会话及 39806 条消息的内容、设备与 MFA 验证通过。原设备自动重连，已有认证继续有效，34 项公网资源符合原版本。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "decisions",
+    "verification"
+  ],
+  "recorded_on": "2026-12-16",
+  "result": "本地 pr 收录 e2441740 的 Hub 独立迁移、Mac 工作区预检和升级保护，以及 73ba6234 的手机问答修复。ChatGPT 41015 与 40556 分别核对版本组合，保留线程归属与进程链检查。PWA 单条异步问题的开合不再依赖答题资格，命令和文件审批边界保持。",
+  "status": "completed",
+  "task_id": "2026-12-16-pr-mobile-card-41015",
+  "unresolved": [
+    "真实手机选择后的原生回执需用户验证。未来新桌面应用版本仍需单独核对。生产切换和回退证据在本机 HAPI 迭代记录中，此次不推送或发布 GitHub。"
+  ],
+  "validation": [
+    "逐项验证旧版手机问答与控制权功能提交在历史中，已部署的 Hub、Mac 及卡片三个补丁均能在整合树反向校验。四个模块类型检查通过，CLI 6456、Hub 2639、Web 5339、Shared 649、Relay 118 项通过，共 46 项跳过及 1 项预期失败。",
+    "额外验证 16 项 Runner 集成、193 项桌面问答含隔离双进程、63 项网页用例、70 项数据库检查及历史 DDL。文档构建与模拟发布流程通过。当前线程仅检查唤醒资格，未代用户发送答案。"
   ]
 }
 ```
