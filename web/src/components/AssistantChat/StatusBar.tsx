@@ -22,6 +22,7 @@ import {
     shouldShowReasoningStatusLabel
 } from '@/lib/codexStatusLabels'
 import { isFastServiceTier } from './codexFastMode'
+import { CodexTurnUsageButton, TurnElapsed } from './CodexTurnUsageButton'
 import { AgentQuotaStatus } from './AgentQuotaStatus'
 import { useTranslation, type I18nContextValue } from '@/lib/use-translation'
 import { useDesktopAnswerLabel } from '@/components/ToolCard/PermissionControl'
@@ -199,6 +200,8 @@ function StatusGroup(props: { floating?: boolean; className: string; children: R
 
 export function StatusBar(props: {
     floating?: boolean
+    turnMeter?: boolean
+    activeTurnStartedAt?: number | null
     effortControl?: React.ReactNode
     hideConnectionStatus?: boolean
     inputTranslation?: StatusBarInputTranslation
@@ -241,10 +244,19 @@ export function StatusBar(props: {
     const fullLabel = phaseLabel ?? (grouped ? t('misc.inputRequired') : connectionStatus.text)
     const singleLabel = grouped ? `${fullLabel} · ${pendingRequests.length}` : fullLabel
     const shortLabel = glass && questionToggle && !phaseLabel ? t('composer.replyShort') : fullLabel
+    const native = props.agentState?.codexTurnUsage
+    const nativeStart = native && !native.finished && native.turnId === props.agentState?.codexActiveTurnId
+        ? native.startedAt : undefined
+    const startedAt = nativeStart ?? props.activeTurnStartedAt
+    const timed = props.active && props.thinking && !connectionStatus.hasPendingRequests && props.voiceStatus !== 'connecting'
+        && startedAt != null && startedAt > 0 && props.activeTurnStartedAt !== undefined
     const statusLabel = (
         <>
             <span aria-hidden="true" className={`h-2 w-2 rounded-full ${connectionStatus.dotColor} ${connectionStatus.isPulsing ? 'animate-pulse' : ''}`} />
             <span className={`whitespace-nowrap text-[0.8125rem] ${connectionStatus.color}`}>{connectionStatus.text}</span>
+            {timed && <span className="chat-turn-elapsed text-[0.8125rem] text-[var(--app-link)]">
+                <TurnElapsed startedAt={startedAt} />
+            </span>}
         </>
     )
     const permissionMode = props.permissionMode
@@ -252,6 +264,7 @@ export function StatusBar(props: {
     // still surface the bottom-right mode chip. Other flavors keep Codex-style
     // "hide default" parity.
     const displayPermissionMode = permissionMode
+        && !(props.turnMeter && (permissionMode === 'auto' || permissionMode === 'autoReview'))
         && isPermissionModeAllowedForFlavor(permissionMode, props.agentFlavor)
         && (permissionMode !== 'default' || props.agentFlavor === 'copilot')
         ? permissionMode
@@ -416,7 +429,8 @@ export function StatusBar(props: {
 
             <StatusGroup floating={props.floating} className="ml-auto flex min-w-0 max-w-full flex-wrap items-baseline justify-end gap-2">
                 {props.inputTranslation ? <InputTranslationChip {...props.inputTranslation} /> : null}
-                {props.effortControl === null ? null : glass && panels?.hostControlsModel ? (
+                {props.turnMeter ? <CodexTurnUsageButton state={props.agentState} thinking={props.thinking} />
+                    : props.effortControl === null ? null : glass && panels?.hostControlsModel ? (
                     <ControlButton type="button" data-glass-flat data-panel-trigger="model" data-testid="host-model-trigger"
                         className="chat-effort-trigger" aria-controls={panels.modelId}
                         aria-expanded={panels.modelOpen && panels.modelSection === 'effort'}
@@ -450,7 +464,7 @@ export function StatusBar(props: {
                         {copilotAgentModeLabel}
                     </span>
                 ) : null}
-                {displayPermissionMode && !panels?.hostControlsModel ? (
+                {displayPermissionMode && (props.turnMeter || !panels?.hostControlsModel) ? (
                     <span className={`whitespace-nowrap text-[0.8125rem] ${permissionModeColor}`}>
                         {permissionModeLabel}
                     </span>

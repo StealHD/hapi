@@ -521,6 +521,11 @@ export class SharedCodexRoot {
             (threadId, item, turnId, replay) => this.asyncQuestions.observeItem(threadId, item, turnId, replay), this.host.desktopReplayIds,
             {
                 previous: this.bootstrap.sessionInfo.agentState?.codexContextUsage,
+                publishTurn: codexTurnUsage => {
+                    if (!this.stopping && !this.closed && this.threadId === threadId) {
+                        this.session.updateAgentState(state => ({ ...state, codexTurnUsage }));
+                    }
+                },
                 publish: codexContextUsage => {
                     if (!this.stopping && !this.closed) this.session.updateAgentState(state => ({ ...state, codexContextUsage }));
                 }

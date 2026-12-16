@@ -8,23 +8,6 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
 ```json
 {
   "control_topics": [
-    "verification"
-  ],
-  "recorded_on": "2026-12-13",
-  "result": "会话筛选、创建项目、设置、会话文件、定时发送和终端的分段单选按钮与底栏共用选中胶囊的颜色、阴影和内边距。保留原生单选框与标签键盘操作，限制动画画布引起的横向滚动。",
-  "status": "completed",
-  "task_id": "2026-12-13-inkite-glass-segment-selection",
-  "unresolved": [],
-  "validation": [
-    "Web 类型检查、生产构建及 59 个文件的 770 项单元测试通过。Chrome 与 WebKit 的 36 项相关浏览器回归通过。",
-    "本地预览按深色、浅色、OLED、Nord 检查 80 个选中位置及配色，覆盖 320 像素窄屏和 125% 字号。复测快速连点、高对比度、减少动态效果和筛选面板横向滚动。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
     "architecture",
     "interface",
     "verification"
@@ -408,6 +391,27 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
     "全仓类型检查和 Web 构建通过。原目录一项 macOS 重执行测试报入口缺失，同源码隔离副本全仓 15221 项通过、46 项跳过、1 项原有预期失败。Runner 集成 16 项通过、10 项跳过。",
     "Chrome 和 WebKit 手机视图用模拟轮次验证列表自动更新、结束清除和刷新恢复，未打开会话。实测单个真实轮次查询中位耗时 0.142 毫秒。",
     "本地 pr 收录前复跑 178 项相关测试及全仓类型检查，全部通过。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "interface",
+    "verification"
+  ],
+  "recorded_on": "2026-12-16",
+  "result": "手机 PWA 的 HAPI 与 Mac 控制会话统一显示本轮 Token、模式和模型强度。保留原有菜单与只读边界，新增玻璃面板、分档滑杆、快速模式和独立持续模式。去掉两处下拉箭头，优化闪电、无限符号及粒子动画。Runner 从校验过的原生记录增量提取轮次用量。",
+  "status": "completed",
+  "task_id": "2026-12-16-mobile-codex-model-usage",
+  "unresolved": [
+    "实体手机和正式账号持续模式操作待验。正式环境与三平台的发布状态单独记录。"
+  ],
+  "validation": [
+    "17 个原生完成轮次统计与逐响应复算一致。隔离副本全仓 15229 项通过、46 项跳过，另有 1 项原有预期失败。CLI 集成 16 项通过。",
+    "全仓类型检查、Web 构建、743 项组件测试和 66 项移动浏览器回归通过。计时调整后复跑 14 项相关交互，Chrome 和 WebKit 各记录 269 帧，两个计时显示一致。",
+    "确认手机弹窗字号、附件面板与输入框等宽及滑杆主题色。逐帧核验闪电和持续模式反复切换时的亮度与位置稳定。"
   ]
 }
 ```

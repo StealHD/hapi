@@ -1,0 +1,221 @@
+/* The same ChatGlassSurface and positioning as the other composer pickers. */
+.composer-picker:is([data-composer-picker="modelQuick"], [data-compact-models]) {
+    width: min(100%, 15.9375rem);
+    border: 0;
+    border-radius: 16px;
+}
+.composer-picker[data-composer-picker="modelQuick"] .composer-picker-scroll { padding: 0; }
+.codex-model-controls {
+    color: var(--app-fg);
+    font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding-block-end: 2.5px;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.codex-model-top > .chat-control-feedback {
+    inset: 0;
+    align-items: center;
+    justify-content: center;
+}
+.codex-model-top:has(.chat-control-feedback) .codex-model-center { visibility: hidden; }
+.codex-model-top {
+    position: relative;
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    align-items: start;
+}
+.codex-model-center { position: relative; min-width: 0; text-align: center; padding-block-start: 9.5px; }
+.codex-model-center strong { display: block; color: var(--app-fg); font-size: .875rem; font-weight: 500; line-height: 1.25rem; }
+.codex-model-center .codex-model-link {
+    font-size: .75rem;
+    font-weight: 400;
+    line-height: 1rem;
+    padding: 0 0 5px;
+}
+/* Keep the caption centred independently of the trailing disclosure icon. */
+.codex-model-link:has(svg)::before { content: ""; width: 12px; flex: none; }
+.codex-model-link::after { content: ""; position: absolute; inset: 0; }
+.codex-model-link {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    gap: 0;
+    color: var(--app-hint);
+}
+.codex-model-link span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.codex-model-link svg {
+    flex: none; width: 12px; height: 12px;
+    fill: none; stroke: currentColor; stroke-width: 1.2; opacity: .75; stroke-linecap: round; stroke-linejoin: round;
+}
+.codex-model-controls .codex-model-link:disabled { opacity: 1; }
+.codex-glass-action, .codex-persistent {
+    display: grid; place-items: center;
+    width: 44px; height: 44px; border-radius: 50%; color: var(--app-hint);
+}
+/* Match the optical centre of the heading without reducing the hit area. */
+.codex-glass-action > svg { transform: translate(-1.5px, -1.5px); }
+.codex-glass-action:not([role="switch"]) > svg { width: 16px; height: 16px; }
+.codex-glass-action[role="switch"] > svg { width: 17px; height: 17px; transform: translate(-4.5px, -1.5px); }
+.codex-glass-action[aria-checked="true"] { color: var(--app-badge-warning-text); }
+.codex-glass-action:enabled:active, .codex-model-link:enabled:active { color: var(--app-link); }
+.codex-model-bottom { display:flex; align-items:center; padding-inline: 12.5px 4.5px; }
+.codex-model-bottom .codex-persistent { touch-action: pan-y; position: relative; isolation: isolate; color: #6a696d; }
+.codex-persistent::before {
+    content: ""; position: absolute; inset: 8px; border-radius: 50%; background: #fff;
+    z-index: -1; box-shadow: 0 0 0 .5px #0001, 0 1px 2px #0001;
+}
+.codex-persistent svg { width: 16px; height: 16px; }
+.codex-model-controls[data-level="persistent"] .codex-persistent svg { color: #654a89; stroke-width: 2.5; transform: scale(1.13); }
+@media (prefers-reduced-motion: no-preference) {
+    .codex-persistent svg { transition: transform .17s ease-out, color .17s, stroke-width .17s; }
+    .codex-glass-action { transition: color .14s ease-out; }
+}
+:is([data-theme="dark"], [data-theme="oled"]) .codex-model-center .codex-model-link { color: #b6b6b6; }
+.codex-model-controls[data-level="ultra"] .codex-model-center strong { color: #8451c2; }
+.codex-model-controls[data-level="persistent"] .codex-model-center strong { color: #76519e; }
+:is([data-theme="dark"], [data-theme="oled"]) .codex-model-controls[data-level="ultra"] .codex-model-center strong { color: #bc93f9; }
+:is([data-theme="dark"], [data-theme="oled"]) .codex-model-controls[data-level="persistent"] .codex-model-center strong { color: #ddc9fc; }
+.codex-model-controls button:disabled { opacity: .43; }
+.codex-effort-range { position: relative; flex: 1; height: 44px; min-width: 0; }
+.codex-effort-range[aria-disabled="true"] { opacity: .7; }
+.codex-effort-track {
+    position: absolute; inset: 10px 0; display: flex; align-items: center; justify-content: space-between;
+    padding-inline: 11px; border-radius: 12px; pointer-events: none;
+    background: color-mix(in srgb, var(--app-fg) 14%, transparent);
+    box-shadow: inset 0 0 0 .5px rgb(255 255 255 / 10%);
+}
+
+.codex-effort-track i {
+    position: relative; width: 4px; height: 4px;
+    background: color-mix(in srgb, var(--app-hint) 50%, transparent);
+    border-radius: 50%;
+}
+
+.codex-effort-track i[data-passed] { background: rgb(255 255 255 / 30%); }
+.codex-effort-fill {
+    position: absolute; inset: 0 auto 0 0; border-radius: inherit;
+    width: calc(13px + (100% - 26px) * var(--effort-position)); background: var(--app-accent);
+}
+.codex-effort-thumb {
+    position: absolute; top: 50%; left: calc(13px + (100% - 26px) * var(--effort-position) + var(--effort-offset, 0px));
+    transform: translate(-50%, -50%); width: 32px; height: 32px;
+    background: #fff; border: 2px solid var(--app-accent); border-radius: 50%;
+    box-shadow: 0 1px 4px #0002;
+}
+.codex-effort-range input {
+    position: absolute; inset: 0; appearance: none; margin: 0; padding: 0;
+    width: 100%; height: 100%; opacity: 0; touch-action: pan-y;
+}
+.codex-effort-range input::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 36px; }
+.codex-effort-range input::-moz-range-thumb { width: 26px; height: 36px; }
+.codex-effort-range:focus-within:has(:focus-visible) .codex-effort-track { outline: 2px solid var(--app-link); outline-offset: 4px; }
+
+/* Two independent hit targets, one existing toolbar capsule. */
+.chat-composer-surface [data-pwa-toolbar] [data-composer-item="model"] .codex-model-split {
+    gap: 0;
+    padding-inline: 0;
+    font-size: var(--picker-body, .8125rem);
+    font-weight: 400;
+    letter-spacing: .005em;
+}
+.codex-model-split button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 100%;
+    padding-inline: 10px;
+    border-radius: inherit;
+    white-space: nowrap;
+}
+/* The bolt lives in the label's inset, outside the text flow. Keep the
+   caption, its hit area and neighbouring controls still when Fast changes. */
+.codex-model-split .codex-model-name {
+    min-width: 0;
+    position: relative;
+    padding-inline-start: 19px;
+}
+.codex-model-split .codex-model-name span { overflow: hidden; text-overflow: ellipsis; }
+.codex-model-split .codex-model-name > svg {
+    position: absolute;
+    inset-inline-start: 4px;
+    width: 14px;
+    height: 14px;
+}
+.codex-model-split .codex-model-name:not(:last-child) { padding-inline-end: 1px; }
+/* Keep the slot wide enough for Medium even while showing ∞. */
+.codex-model-split .composer-model-effort {
+    width: 4.25em;
+    flex: none;
+    max-width: none;
+    padding-inline: 1px 5px;
+}
+.chat-composer-surface [data-compact] [data-composer-item="model"]:has(.codex-model-split .composer-model-effort) {
+    min-width: 7rem;
+    flex-shrink: 1;
+}
+.codex-model-split:has(button[aria-expanded="true"])::before { background: color-mix(in srgb, var(--app-fg) 14%, transparent); }
+
+.codex-model-controls[data-level="ultra"] .codex-effort-track {
+    background: radial-gradient(ellipse 36% 240% at 45% 2%, #caadff3d, transparent),
+        linear-gradient(100deg, #21477e, #575ca2 19%, #8f73ca 38%, #986ed5 49%, #8966c9 63%, #937bd5 78%, #816dc9);
+}
+.codex-model-controls[data-level="persistent"] .codex-effort-track {
+    inset-inline-end: -22px;
+    background: linear-gradient(110deg, #2a1c3e, #402e58 26%, #6a5487 50%, #5f5076 78%, #514365);
+}
+.codex-effort-particles {
+    position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border-radius: inherit;
+}
+.codex-effort-particles { contain: strict; transform: translateZ(0); }
+@media (prefers-reduced-motion: no-preference) {
+    .codex-effort-particles { animation: codex-effort-appear .21s ease-out; }
+    @keyframes codex-effort-appear { from { opacity: 0; } }
+}
+
+/* The second step of the phone picker uses the same glass footprint.
+   The check is the selection, the soft fill follows press or pointer. */
+.composer-picker[data-compact-models] .composer-picker-scroll {
+    padding: 0 4px 4px;
+    font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    scrollbar-width: thin;
+}
+.composer-picker[data-compact-models] h3 {
+    color: var(--app-hint);
+    padding: 0 8px;
+    line-height: 2.125rem;
+}
+.composer-picker[data-compact-models] .composer-model-heading { min-height: 34px; }
+.composer-picker[data-compact-models] .composer-choice {
+    color: var(--app-fg);
+    min-height: 1.8125rem;
+    padding: 5px 8px;
+    line-height: 1.125rem;
+    font-size: .8125rem;
+    font-weight: 400;
+    border-radius: 12px;
+    background: transparent;
+}
+.composer-picker[data-compact-models] .composer-choice small {
+    display: block;
+    font-size: .75rem;
+    line-height: 1rem;
+    color: var(--app-hint);
+}
+.composer-picker[data-compact-models] .composer-choice svg {
+    width: 16px;
+    height: 16px;
+    stroke-width: 1.5;
+    color: color-mix(in srgb, var(--app-fg) 78%, transparent);
+}
+.composer-picker[data-compact-models] .composer-choice:enabled:is(:active, :focus-visible) {
+    background: color-mix(in srgb, var(--app-fg) 9%, transparent);
+}
+@media (hover: hover) {
+    .composer-picker[data-compact-models] .composer-choice:enabled:hover {
+        background: color-mix(in srgb, var(--app-fg) 7%, transparent);
+    }
+}

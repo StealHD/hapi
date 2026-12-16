@@ -1352,20 +1352,15 @@ function SessionChatInner(props: SessionChatProps) {
             return undefined
         }
 
-        const options: Array<{ value: string | null; label: string }> = []
-        for (const codexModel of codexModelsState.models) {
-            options.push({
-                value: codexModel.id,
-                label: codexModel.displayName
-            })
-        }
-        return options
+        return codexModelsState.models.map(({ id, displayName, isDefault }) => ({
+            value: id, label: displayName, isDefault
+        }))
     }, [agentFlavor, codexModelsState.models])
     const codexSupportedReasoningEfforts = useMemo(
         () => agentFlavor === 'codex'
-            ? getCodexModelReasoningEfforts(codexModelsState.models, props.session.model)
+            ? getCodexModelReasoningEfforts(codexModelsState.models, hostSettings?.id ?? props.session.model)
             : undefined,
-        [agentFlavor, codexModelsState.models, props.session.model]
+        [agentFlavor, codexModelsState.models, hostSettings?.id, props.session.model]
     )
     const codexReasoningEffortOptions = useMemo(
         () => codexSupportedReasoningEfforts?.map((value) => ({ value })),
@@ -2891,6 +2886,7 @@ function SessionChatInner(props: SessionChatProps) {
                         onVoiceSessionResolved={props.onVoiceSessionResolved}
                         onResumeStoredDraft={() => handleSend('', undefined, null)}
                         thinking={props.session.thinking}
+                        activeTurnStartedAt={props.session.activeTurnStartedAt}
                         agentState={agentState}
                         onPendingRequestClick={locatePendingRequest}
                         backgroundTaskCount={props.session.backgroundTaskCount}

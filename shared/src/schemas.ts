@@ -607,7 +607,20 @@ export const CodexContextUsageSchema = z.object({
 })
 export type CodexContextUsage = z.infer<typeof CodexContextUsageSchema>
 
+// Native, root-only counters for the latest turn. Cache and reasoning
+// are subsets, not separate charges. Never transmit provider response IDs.
+const turnCounter = z.number().int().nonnegative()
+export const CodexTurnUsageSchema = z.object({
+    turnId: z.string().min(1).max(200),
+    input: turnCounter, cached: turnCounter.optional(),
+    output: turnCounter, reasoning: turnCounter.optional(),
+    calls: turnCounter.optional(), startedAt: turnCounter.optional(),
+    finished: z.boolean(), durationMs: turnCounter.optional()
+})
+export type CodexTurnUsage = z.infer<typeof CodexTurnUsageSchema>
+
 export const AgentStateSchema = z.object({
+    codexTurnUsage: CodexTurnUsageSchema.nullish(),
     codexContextUsage: CodexContextUsageSchema.nullish(),
     controlledByUser: z.boolean().nullish(),
     // Last native Codex turn observed by the active Runner connection.

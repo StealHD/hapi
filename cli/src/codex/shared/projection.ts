@@ -7,7 +7,7 @@ import { registerGeneratedImageFromPath } from '@/modules/common/generatedImages
 import { AppServerEventConverter } from '../utils/appServerEventConverter';
 import { record, string } from './gateway';
 import { codexPlanProposalId } from './plan';
-import type { CodexContextUsage } from '@hapi/protocol/schemas';
+import type { CodexContextUsage, CodexTurnUsage } from '@hapi/protocol/schemas';
 import { belongsToRoot, codexContextUsage } from '../utils/codexContextUsage';
 import { CodexCompactionSummaryLookup, type CodexContextReading } from '../utils/codexCompactionSummary';
 import { asyncQuestionReplies, asyncQuestionsForItem } from './asyncQuestions';
@@ -72,6 +72,9 @@ export class SharedCodexProjection {
     private contextBound = false;
     private context?: CodexContextReading & { invalidated?: true };
     private contextCompaction?: { turnId?: string; itemId?: string; previousAt: number; completedBy?: string };
+    private usageTurnId?: string;
+    private publishedTurn?: string;
+    private usageTimer?: ReturnType<typeof setTimeout>;
     private publishedContext?: CodexContextUsage | null;
     constructor(private readonly session: ApiSessionClient, readonly threadId: string,
         private readonly committed: (id: string, content?: unknown) => Promise<void | Array<{ id: string; input: unknown }>>,
@@ -81,6 +84,7 @@ export class SharedCodexProjection {
         private readonly contextState?: {
             previous?: CodexContextUsage | null;
             publish(usage: CodexContextUsage | null): void;
+            publishTurn?(usage: CodexTurnUsage | null): void;
         }) {
         this.compactionSummaries = new CodexCompactionSummaryLookup(threadId);
         // A resumed thread can briefly have no readable rollout (or only a
@@ -104,9 +108,42 @@ export class SharedCodexProjection {
         this.contextState.publish(usage);
     }
 
+    private publishTurn(usage?: CodexTurnUsage): void {
+        if (!this.contextBound || !this.contextState?.publishTurn || this.parentThreadId) return;
+        const current = usage && usage.turnId === this.usageTurnId ? usage : null;
+        const key = JSON.stringify(current);
+        if (this.publishedTurn === key) return;
+        this.publishedTurn = key;
+        this.contextState.publishTurn(current);
+    }
+
+    // Live token events carry thread totals, not per-turn counts. Reuse the
+    // bounded native reader after the writer flushes, without blocking sockets.
+    private scheduleUsageRead(turnId: string, terminal: boolean): void {
+        if (!this.contextBound || !this.contextState?.publishTurn || this.parentThreadId) return;
+        clearTimeout(this.usageTimer);
+        const refresh = async (retry: boolean) => {
+            if (this.usageTurnId !== turnId) return;
+            if (!record(this.summaryThread).path && this.readSummaryThread) {
+                const fresh = await this.readSummaryThread();
+                if (this.usageTurnId !== turnId) return;
+                this.summaryThread = fresh;
+            }
+            const result = await this.compactionSummaries.readings(this.summaryThread);
+            if (this.usageTurnId !== turnId) return;
+            if (result?.turn?.turnId === turnId) this.publishTurn(result.turn);
+            if (retry && (terminal ? !result?.turn?.finished : !result?.turn)) {
+                this.usageTimer = setTimeout(() => void refresh(false).catch(() => {}), 1200);
+                this.usageTimer.unref();
+            }
+        };
+        this.usageTimer = setTimeout(() => void refresh(true).catch(() => {}), 400);
+        this.usageTimer.unref();
+    }
+
     private async refreshContext(thread: unknown, completion?: { receivedAt: number; previousAt: number }): Promise<void> {
         if (!this.contextState || this.parentThreadId) return;
-        const reading = await this.compactionSummaries.latestContext(thread);
+        const reading = await this.compactionSummaries.latestContext(thread, usage => this.publishTurn(usage));
         // A delayed disk flush must not roll back a newer app-server reading
         // or resurrect the exact report invalidated at the last checkpoint.
         if (reading && (!this.context || reading.updatedAt > this.context.updatedAt
@@ -152,6 +189,7 @@ export class SharedCodexProjection {
      */
     resetAfterHubReconnect(): void {
         this.publishedContext = undefined;
+        this.publishedTurn = undefined;
         this.converter = new AppServerEventConverter();
         this.emitted.clear(); this.projected.clear();
     }
@@ -226,8 +264,14 @@ export class SharedCodexProjection {
             const turn = record(p.turn);
             const turnId = string(turn.id);
             if (method === 'turn/started') {
+                this.usageTurnId = turnId;
+                this.publishTurn();
                 this.roundDuration.start(turnId, receivedAt);
                 this.generation.startTurn(turnId, receivedAt);
+            }
+            if (method === 'thread/tokenUsage/updated' || method === 'turn/completed') {
+                const current = turnId ?? string(p.turnId);
+                if (current && this.usageTurnId === current) this.scheduleUsageRead(current, method === 'turn/completed');
             }
             if (method === 'turn/completed') {
                 const completed = turn.status === 'completed';
@@ -472,6 +516,8 @@ export class SharedCodexProjection {
             // notifications received during bind until that proof exists.
             if (!this.parentThreadId && !record(thread).parentThreadId && !record(thread).attachedToThreadId) {
                 this.contextBound = true;
+                const history = record(thread).turns;
+                if (Array.isArray(history)) this.usageTurnId = string(record(history.at(-1)).id);
                 await this.refreshContext(thread);
             }
         }

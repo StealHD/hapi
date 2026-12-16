@@ -140,7 +140,7 @@ export function AttachmentPicker(props: AttachmentPickerProps) {
         </ControlButton>
     )
     const actions = (
-        <div className="grid grid-cols-3 gap-2 pt-3">
+        <div className="composer-source-grid grid grid-cols-3 gap-2 pt-3">
             <PickerAction
                 testId="composer-attachment-picker-photos"
                 label={t('composer.attachmentPicker.photos')}

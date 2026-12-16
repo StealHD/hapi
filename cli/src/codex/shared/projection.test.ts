@@ -812,3 +812,33 @@ describe('context reports across compaction', () => {
         expect(publish).toHaveBeenCalledTimes(2);
     });
 });
+
+describe('Codex composer usage', () => {
+    it('publishes only the selected root turn, including a delayed final native flush', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'codex-usage-'));
+        const path = join(dir, 'native.jsonl');
+        const session = { getMetadata: () => ({}), sendAgentMessage: vi.fn(), sendSessionEvent: vi.fn() } as unknown as ApiSessionClient;
+        const publishTurn = vi.fn();
+        const projection = new SharedCodexProjection(session, 'thread', async () => {}, undefined, undefined, undefined, undefined,
+            { publish: vi.fn(), publishTurn });
+        const events = [
+            { type: 'session_meta', payload: { id: 'thread' } },
+            { type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn', started_at: 123 } },
+            { type: 'token_usage_record', payload: { thread_id: 'thread', turn_id: 'turn', response_id: 'resp',
+                usage: { total_tokens: 159 }, turn_token_usage: { input_tokens: 150, output_tokens: 9, total_tokens: 159 } } }
+        ];
+        try {
+            await writeFile(path, events.map(e => JSON.stringify(e)).join('\n') + '\n');
+            await projection.history({ id: 'thread', path, turns: [{ id: 'turn', status: 'inProgress', items: [] }] });
+            expect(publishTurn).toHaveBeenLastCalledWith(expect.objectContaining({ input: 150, output: 9, calls: 1, startedAt: 123000 }));
+            await projection.notification('turn/completed', { threadId: 'thread', turn: { id: 'turn', status: 'completed' } });
+            const { appendFile } = await import('node:fs/promises');
+            await appendFile(path, JSON.stringify({ type: 'event_msg', payload: {
+                type: 'task_complete', turn_id: 'turn', duration_ms: 1040
+            } }) + '\n');
+            await vi.waitFor(() => expect(publishTurn).toHaveBeenLastCalledWith(expect.objectContaining({ finished: true, durationMs: 1040 })), { timeout: 3000 });
+            await projection.notification('turn/started', { threadId: 'thread', turn: { id: 'next' } });
+            expect(publishTurn).toHaveBeenLastCalledWith(null);
+        } finally { await rm(dir, { recursive: true, force: true }); }
+    });
+});

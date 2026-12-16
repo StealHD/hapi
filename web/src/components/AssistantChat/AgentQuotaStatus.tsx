@@ -160,7 +160,7 @@ export function AgentQuotaStatus(props: QuotaProps & { children: ReactNode }) {
             </Popover.Trigger>
             <Popover.Portal>
                 <ChatPopoverContent side="top" align="start" sideOffset={8} collisionPadding={12}
-                    aria-label={title}
+                    aria-label={title} data-usage-panel={props.summary ? 'quota' : undefined}
                     className="glass-panel glass-surface z-[72] w-[min(20rem,calc(100vw-1.5rem))] rounded-[22px] text-xs text-[var(--app-fg)] shadow-lg">
                     <div className="max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain rounded-[inherit] p-4">
                         {props.machineId && props.agentFlavor
@@ -183,8 +183,8 @@ function QuotaDetails(props: { machineId: string; agentFlavor: string; summary?:
     const status = query.isError ? 'error' : account?.status
     const updatedAt = account?.updatedAt || data?.fetchedAt
     return (
-        <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2">
+        <div className="composer-quota-content flex flex-col gap-3">
+            <div className="composer-info-heading flex items-center justify-between gap-2">
                 <strong className="text-sm">{t('settings.usage.quotas.title')}</strong>
                 <ControlButton type="button" disabled={query.isFetching}
                     className="min-h-8 rounded-full px-2 text-[var(--app-link)] disabled:opacity-60"
@@ -202,7 +202,7 @@ function QuotaDetails(props: { machineId: string; agentFlavor: string; summary?:
                         : t('composer.quota.unavailable')}</p>
             )}
             {buckets.map((bucket) => (
-                <div key={bucket.id} className="flex flex-col gap-1">
+                <div key={bucket.id} className="composer-quota-window flex flex-col gap-1">
                     <div className="flex items-baseline justify-between gap-2">
                         <span className="font-medium">{!props.summary ? bucket.label : buckets.length > 1
                             ? t(bucket.window === '5h' ? 'composer.quota.inner' : 'composer.quota.outer')
@@ -213,7 +213,7 @@ function QuotaDetails(props: { machineId: string; agentFlavor: string; summary?:
                             })}
                         </span>
                     </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-[var(--app-subtle-bg)]">
+                    <div className="composer-quota-meter h-1.5 overflow-hidden rounded-full bg-[var(--app-subtle-bg)]">
                         <div
                             className={`h-full rounded-full ${quotaBarClass(bucket.remainingPercent)}`}
                             style={{ width: `${Math.max(0, Math.min(100, bucket.usedPercent))}%` }}

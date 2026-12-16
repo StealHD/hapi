@@ -145,8 +145,8 @@
 }
 
 .composer-fast-switch > svg {
-    width: 21px;
-    height: 21px;
+    width: 17px;
+    height: 17px;
 }
 
 .composer-fast-switch[aria-checked="true"] {
@@ -282,4 +282,195 @@
 [data-chat-glass] .composer-schedule-confirm {
     background: var(--app-button);
     color: var(--app-button-text);
+}
+
+/* One type scale for phone composer controls and their glass portals. */
+@media (max-width: 919px) {
+    [data-chat-glass]:is(.composer-picker, [data-usage-panel], .composer-tool-panel),
+    [data-floating-composer] :is(.chat-host-model, .chat-composer-status) {
+        --picker-title: .75rem;
+        --picker-body: .8125rem;
+        --picker-note: .71875rem;
+        --picker-muted: color-mix(in srgb, var(--app-fg) 66%, transparent);
+        font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        font-variant-numeric: tabular-nums;
+    }
+
+    [data-floating-composer] .chat-composer-status [data-composer-pill] > button {
+        font-size: var(--picker-body);
+        font-weight: 400;
+    }
+    [data-floating-composer] .chat-composer-status .chat-quota-ring { width: 20px; height: 20px; }
+    [data-floating-composer] .composer-collaboration [data-mode-icon] { width: 15px; height: 15px; }
+
+    [data-chat-glass]:is(.composer-picker, [data-usage-panel], .composer-tool-panel),
+    [data-floating-composer] .chat-host-model {
+        border: 0;
+        border-radius: 16px;
+        color: var(--app-fg);
+    }
+    /* A request locks other controls immediately. The existing delayed
+       status handles network latency without flashing the entire toolbar. */
+    [data-config-pending] :is(.composer-collaboration, .composer-selector, .composer-choice,
+        .composer-fast-switch, .codex-glass-action, .codex-persistent):disabled:not([data-unavailable]),
+    [data-config-pending] .codex-effort-range[aria-disabled="true"],
+    [data-config-pending="draft"] .chat-composer-primary:disabled {
+        opacity: 1;
+    }
+
+    /* Keep the quick model slider's coloured level above the model caption. */
+    .composer-picker[data-chat-glass] :is(h3, h4),
+    [data-chat-glass] .composer-info-heading,
+    [data-chat-glass] .composer-info-heading > strong:first-child,
+    .composer-source-panel[data-chat-glass] h3,
+    .composer-schedule-panel[data-chat-glass] .composer-tool-scroll > div:first-child > p {
+        font-size: var(--picker-title);
+        font-weight: 400;
+        line-height: 1rem;
+        color: var(--app-hint);
+    }
+    .composer-picker[data-chat-glass][data-compact-models] h3 { line-height: 2.125rem; }
+    .composer-picker[data-chat-glass][data-composer-picker="collaboration"] { width: min(100%, 11.25rem); }
+    .composer-picker[data-chat-glass]:is([data-composer-picker="effort"], [data-composer-picker="permission"]) {
+        width: min(100%, 12.75rem);
+    }
+    .composer-picker[data-chat-glass]:not([data-compact-models]) :is(h3, h4) { padding: 5px 10px 6px; }
+    .composer-picker[data-chat-glass]:not([data-compact-models]) .composer-choice {
+        min-height: 2.25rem;
+        padding: 6px 10px;
+        border-radius: 10px;
+        font-size: var(--picker-body);
+        line-height: 1.125rem;
+        font-weight: 400;
+        color: var(--app-fg);
+    }
+    .phone-mode-options .composer-choice { justify-content: flex-start; gap: 9px; }
+    .phone-mode-options .composer-choice [data-mode-icon] {
+        flex: none;
+        width: 15px;
+        height: 15px;
+        color: color-mix(in srgb, var(--app-fg) 75%, transparent);
+    }
+    .composer-picker[data-chat-glass]:not([data-compact-models]) .composer-choice[aria-pressed="true"] {
+        background: color-mix(in srgb, var(--app-fg) 7%, transparent);
+    }
+    .phone-mode-options .composer-choice[aria-pressed="true"] [data-mode-icon] { color: currentColor; }
+    .composer-picker[data-chat-glass] .composer-choice > svg:last-child {
+        margin-inline-start: auto;
+        width: 15px;
+        height: 15px;
+    }
+    .composer-picker[data-chat-glass] .composer-choice:enabled:active {
+        background: color-mix(in srgb, var(--app-fg) 12%, transparent);
+    }
+    @media (hover: hover) {
+        .composer-picker[data-chat-glass] .composer-choice:enabled[aria-pressed="false"]:hover {
+            background: var(--glass-track);
+        }
+    }
+
+    /* Quotas, tokens and context share a baseline and a right-aligned value column. */
+    [data-chat-glass][data-usage-panel].glass-surface {
+        display: block;
+        width: min(var(--info-width, 15rem), calc(100vw - 24px));
+        padding: 0;
+        overflow: clip;
+        color: var(--app-fg);
+        line-height: 1.125rem;
+        font-size: var(--picker-body);
+    }
+    [data-usage-panel="context"] { --info-width: 13rem; }
+    [data-usage-panel="quota"] { --info-width: 17rem; }
+    [data-chat-glass][data-usage-panel].glass-surface > div:not([data-glass-skip]) {
+        max-height: var(--radix-popover-content-available-height);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 12px 14px;
+        font-size: inherit;
+    }
+    [data-chat-glass] .composer-info-heading > strong:last-child {
+        font-size: var(--picker-body);
+        font-weight: 500;
+        color: var(--app-fg);
+    }
+    .composer-info-values dt.composer-info-sub { padding-inline-start: 12px; }
+    .composer-info-values {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: baseline;
+        gap: 5px 10px;
+        margin-top: 9px;
+        font-size: var(--picker-body);
+        line-height: 1.125rem;
+    }
+    .composer-info-values dt { overflow-wrap: anywhere; }
+    .composer-info-values dd { text-align: end; }
+    .composer-info-values .composer-info-rule {
+        grid-column: 1 / -1;
+        border-top: 1px solid var(--app-divider);
+        margin-block: 3px;
+    }
+    [data-usage-panel="context"] .composer-info-values dd > span {
+        display: inline-block;
+        min-width: 2.75rem;
+        color: var(--picker-muted);
+        font-size: var(--picker-title);
+    }
+    .composer-info-source {
+        margin-top: 8px;
+        padding-top: 7px;
+        border-top: 1px solid var(--app-divider);
+    }
+    .composer-info-source,
+    .composer-info-values .composer-info-sub,
+    [data-usage-panel] .composer-quota-content > span,
+    [data-usage-panel] .composer-quota-window > span {
+        font-size: var(--picker-note);
+        line-height: 1rem;
+        color: var(--picker-muted);
+    }
+    [data-usage-panel] .composer-quota-content { gap: 9px; }
+    [data-usage-panel] .composer-quota-content .composer-info-heading {
+        margin-block: -6px -13px;
+    }
+    [data-usage-panel] .composer-info-heading button { padding-inline: 6px; margin-inline-end: -6px; }
+    [data-usage-panel] .composer-quota-window { gap: 4px; }
+    [data-usage-panel] .composer-quota-window .font-medium { font-weight: 400; }
+    [data-usage-panel] .composer-quota-window > div:first-child > span:last-child { text-align: end; }
+    [data-usage-panel] .composer-quota-meter { height: 4px; }
+    [data-usage-panel] .composer-quota-content > span:last-child {
+        padding-top: 6px;
+        border-top: 1px solid var(--app-divider);
+    }
+
+    .composer-source-panel[data-chat-glass] .composer-tool-scroll { padding: 11px 10px 10px; }
+    .composer-source-panel[data-chat-glass] .composer-source-grid { gap: 6px; padding-top: 8px; }
+    .composer-source-panel[data-chat-glass] .composer-source-action {
+        min-width: 0;
+        min-height: 3.75rem;
+        gap: 4px;
+        padding: 7px 2px;
+        border: 0;
+        border-radius: 11px;
+        font-size: var(--picker-body);
+        line-height: 1.125rem;
+        font-weight: 400;
+        background: color-mix(in srgb, var(--app-fg) 4%, transparent);
+    }
+    .composer-source-panel[data-chat-glass] .composer-source-action > span:first-child {
+        height: 22px;
+        color: var(--app-icon-fg);
+    }
+    .composer-source-panel[data-chat-glass] .composer-source-action svg { width: 20px; height: 20px; }
+    .composer-source-panel[data-chat-glass] .composer-source-action:enabled:active { background: var(--app-selection-tint); }
+    [data-chat-glass].composer-schedule-panel :is(.composer-schedule-preset, .composer-schedule-confirm),
+    [data-floating-composer] .chat-host-model :is(dt, dd) {
+        font-size: var(--picker-body);
+        line-height: 1.125rem;
+        font-weight: 400;
+    }
+    [data-floating-composer] .chat-host-model { padding: 8px 14px 10px; }
+    [data-floating-composer] .chat-host-model dl > div { padding-block: 4px; }
+    [data-floating-composer] .chat-host-model p { padding-top: 7px; font-size: var(--picker-note); }
 }

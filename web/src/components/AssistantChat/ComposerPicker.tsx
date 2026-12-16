@@ -4,10 +4,12 @@ import { ControlButton } from '@/components/ui/glass-controls'
 import { CheckIcon } from '@/components/icons'
 import './composer-picker.css'
 
-export type ComposerSection = 'model' | 'effort' | 'permission' | 'collaboration' | null
+export type ComposerSection = 'modelQuick' | 'model' | 'effort' | 'permission' | 'collaboration' | null
 
 export function ComposerChoice(props: {
     label: string
+    description?: string
+    icon?: ReactNode
     selected: boolean
     disabled: boolean
     onSelect: () => void
@@ -16,7 +18,8 @@ export function ComposerChoice(props: {
         <ControlButton type="button" className="composer-choice"
             aria-pressed={props.selected} disabled={props.disabled}
             onMouseDown={event => event.preventDefault()} onClick={props.onSelect}>
-            <span>{props.label}</span>
+            {props.icon}
+            <span>{props.label}{props.description && <small>{props.description}</small>}</span>
             {props.selected && <CheckIcon className="size-[18px] shrink-0" />}
         </ControlButton>
     )
@@ -26,10 +29,11 @@ export function ComposerPicker(props: {
     panel: RefObject<HTMLDivElement | null>
     anchor: RefObject<HTMLButtonElement | null>
     section: ComposerSection
+    compactModels?: boolean
     label: string
     children: ReactNode
 }) {
-    const { panel, anchor, section } = props
+    const { panel, anchor, section, compactModels } = props
     const scrollRef = useRef<HTMLDivElement>(null)
     // Keyboard activation starts at the selected option. Pointer activation
     // leaves focus alone, especially when the software keyboard is visible.
@@ -56,7 +60,8 @@ export function ComposerPicker(props: {
             const button = trigger?.getBoundingClientRect()
             const viewportTop = (viewport?.offsetTop ?? 0) + 12
             const viewportBottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - 12
-            const desiredHeight = Math.min(352, content.scrollHeight)
+            const heightLimit = compactModels ? 320 : 352
+            const desiredHeight = Math.min(heightLimit, content.scrollHeight)
             const top = bounds.top - viewportTop >= desiredHeight + 8
                 ? bounds.top
                 : button?.top ?? container.querySelector('[data-composer-toolbar]')?.getBoundingClientRect().top ?? bounds.top
@@ -71,7 +76,7 @@ export function ComposerPicker(props: {
             node.style.top = openBelow ? (below - bounds.top) + 'px' : 'auto'
             node.style.bottom = openBelow ? 'auto' : (bounds.bottom - top + 8) + 'px'
             node.style.transformOrigin = openBelow ? 'top center' : 'bottom center'
-            node.style.maxHeight = Math.max(44, Math.min(352, openBelow ? spaceBelow : spaceAbove)) + 'px'
+            node.style.maxHeight = Math.max(44, Math.min(heightLimit, openBelow ? spaceBelow : spaceAbove)) + 'px'
         }
         update()
         const selected = node.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
@@ -90,10 +95,10 @@ export function ComposerPicker(props: {
             viewport?.removeEventListener('resize', update)
             viewport?.removeEventListener('scroll', update)
         }
-    }, [panel, anchor, section])
+    }, [panel, anchor, section, compactModels])
     return (
         <ChatGlassSurface className="composer-picker glass-panel glass-surface" data-composer-picker={section ?? 'settings'} ref={panel}
-            role="group" aria-label={props.label}
+            role="group" data-compact-models={compactModels || undefined} aria-label={props.label}
             onKeyDown={event => {
                 if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
                 const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'))

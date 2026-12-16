@@ -36,6 +36,7 @@ export const Autocomplete = memo(function Autocomplete(props: AutocompleteProps)
                     key={suggestion.key}
                     type="button"
                     data-suggestion-index={index}
+                    aria-current={index === selectedIndex ? 'true' : undefined}
                     aria-expanded={suggestion.action?.expanded}
                     className={`flex w-full cursor-pointer flex-col items-start gap-0.5 px-3 py-2 text-left text-sm transition-colors ${
                         index > 0 && !suggestion.sessionMention && !suggestion.action
@@ -54,7 +55,7 @@ export const Autocomplete = memo(function Autocomplete(props: AutocompleteProps)
                         {suggestion.label}
                     </span>
                     {suggestion.description && (
-                        <span className={`w-full min-h-[2.25rem] text-xs leading-snug line-clamp-2 ${
+                        <span className={`suggestion-description w-full min-h-[2.25rem] text-xs leading-snug line-clamp-2 ${
                             index === selectedIndex
                                 ? 'opacity-80'
                                 : 'text-[var(--app-hint)]'

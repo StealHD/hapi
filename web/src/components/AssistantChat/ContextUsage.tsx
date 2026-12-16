@@ -1,4 +1,4 @@
-import { ChatPopoverContent } from '@/components/ui/ChatGlassSurface'
+import { ChatPopoverContent, useChatGlass } from '@/components/ui/ChatGlassSurface'
 import { useRef, useState } from 'react'
 import * as Popover from '@radix-ui/react-popover'
 import type { AgentState } from '@/types/api'
@@ -82,6 +82,7 @@ export function sessionContextUsage(flavor: string | null, state: AgentState | n
 }
 
 export type ContextUsage = {
+    phoneLayout?: boolean
     contextSource?: CodexContextUsage['source']
     contextSize?: number
     contextCacheRead?: number
@@ -107,6 +108,7 @@ export function ContextRing({ percent }: { percent: number | null }) {
 
 export function ContextUsageButton(props: ContextUsage) {
     const { t } = useTranslation()
+    const compact = useChatGlass() && props.phoneLayout
     const trigger = useRef<HTMLButtonElement>(null)
     const [sideOffset, setSideOffset] = useState(8)
 
@@ -138,6 +140,9 @@ export function ContextUsageButton(props: ContextUsage) {
     const used = !details ? t('misc.contextUnavailable')
         : percent === null ? t('misc.contextUsedTokens', { value: details.used })
         : t('misc.contextUsed', { value: details.used, percent })
+    const windowLabel = budget && details
+        ? estimatedWindow ? t('misc.contextEstimate', { value: formatTokenCount(budget) }) : formatTokenCount(budget)
+        : null
     const summary = size !== undefined && budget ? formatContextUsageLabel(size, budget) : used
     const tone = size !== undefined && budget ? getContextWarning(size, budget).color : 'text-[var(--app-icon-fg)]'
 
@@ -152,23 +157,41 @@ export function ContextUsageButton(props: ContextUsage) {
             </Popover.Trigger>
             <Popover.Portal>
                 <ChatPopoverContent side="top" sideOffset={sideOffset} collisionPadding={12} aria-label={label}
+                    data-usage-panel={compact ? 'context' : undefined}
                     className="glass-panel glass-surface composer-context-details rounded-[22px] z-[72] animate-menu-pop">
-                    <div className="font-medium">{label}</div>
-                    {budget && details ? (
-                        <span>{t('misc.contextWindow', {
-                            value: estimatedWindow ? t('misc.contextEstimate', { value: formatTokenCount(budget) }) : formatTokenCount(budget)
-                        })}</span>
-                    ) : null}
-                    <div className="flex flex-col gap-1 text-[var(--app-icon-fg)]">
-                        {details?.cacheRead && <span>{t('misc.contextCache', { value: details.cacheRead })}</span>}
-                        <span>{used}</span>
-                        {details?.remaining && details.remainingPercentage !== null && (
-                            <span>{t('misc.contextRemaining', { value: details.remaining, percent: details.remainingPercentage })}</span>
-                        )}
-                    </div>
-                    {source && details ? (
-                        <span className="text-xs text-[var(--app-hint)]">{source}</span>
-                    ) : null}
+                    {compact ? (
+                        <div>
+                            <div className="composer-info-heading">{label}</div>
+                            {details ? (
+                                <dl className="composer-info-values">
+                                    {windowLabel && <><dt>{t('composer.contextWindow')}</dt><dd>{windowLabel}</dd></>}
+                                    {details.cacheRead && <><dt>{t('composer.contextCache')}</dt><dd>{details.cacheRead}</dd></>}
+                                    <dt>{t('composer.contextUsed')}</dt>
+                                    <dd>{details.used}{percent != null && <span> {percent}%</span>}</dd>
+                                    {details.remaining && details.remainingPercentage != null && (
+                                        <><dt>{t('composer.contextLeft')}</dt>
+                                            <dd>{details.remaining}<span> {details.remainingPercentage}%</span></dd></>
+                                    )}
+                                </dl>
+                            ) : <p className="mt-2">{used}</p>}
+                            {source && details && <p className="composer-info-source">{source}</p>}
+                        </div>
+                    ) : (
+                        <>
+                            <div className="font-medium">{label}</div>
+                            {windowLabel && <span>{t('misc.contextWindow', { value: windowLabel })}</span>}
+                            <div className="flex flex-col gap-1 text-[var(--app-icon-fg)]">
+                                {details?.cacheRead && <span>{t('misc.contextCache', { value: details.cacheRead })}</span>}
+                                <span>{used}</span>
+                                {details?.remaining && details.remainingPercentage !== null && (
+                                    <span>{t('misc.contextRemaining', { value: details.remaining, percent: details.remainingPercentage })}</span>
+                                )}
+                            </div>
+                            {source && details ? (
+                                <span className="text-xs text-[var(--app-hint)]">{source}</span>
+                            ) : null}
+                        </>
+                    )}
                 </ChatPopoverContent>
             </Popover.Portal>
         </Popover.Root>

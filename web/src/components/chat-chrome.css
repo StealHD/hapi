@@ -70,6 +70,13 @@
 
 /* The visual viewport already excludes the keyboard. Only reserve the part
    of the home indicator inset still inside that viewport. */
+/* Shrink only the empty hint. Keep the text editor at its original
+   size so focusing it on iOS never zooms the page. */
+[data-composer-shortcut-input][data-phone-pwa] .rich-composer-placeholder,
+[data-composer-shortcut-input][data-phone-pwa] textarea::placeholder {
+    font-size: .875rem;
+}
+
 .chat-composer-pwa {
     --composer-obscured: max(0px, 100dvh - var(--app-viewport-height, 100dvh));
     padding-bottom: max(12px, env(safe-area-inset-bottom, 0px) - var(--composer-obscured));
@@ -433,7 +440,7 @@
 
 @media (max-width: 380px) {
     .chat-composer-status:has(.chat-quota-ring) { --status-inset: 7px; }
-    .chat-composer-status:has(.chat-quota-ring) .composer-collaboration > svg:first-child { display: none; }
+    .chat-composer-status:has(.chat-quota-ring) .composer-collaboration > svg:first-child:not([data-mode-icon]) { display: none; }
     .chat-composer-status:has(.chat-queue-trigger) .chat-quota-ring { display: none; }
 }
 
@@ -641,7 +648,7 @@
         gap: 3px;
     }
     .chat-composer-status:has(.composer-collaboration) .chat-effort-trigger svg,
-    .chat-composer-status:has(.composer-collaboration) .composer-collaboration > svg:first-child {
+    .chat-composer-status:has(.composer-collaboration) .composer-collaboration > svg:first-child:not([data-mode-icon]) {
         display: none;
     }
 }
@@ -867,4 +874,52 @@
 
 [data-floating-composer] .chat-footer:has(> [data-expanded]) .chat-composer-status {
     flex-shrink: 0;
+}
+
+/* The slash menu keeps the composer and the status pills in place. */
+.chat-command-panel.glass-surface {
+    overflow: clip;
+    border: 0;
+    border-radius: 16px;
+    -webkit-font-smoothing: antialiased;
+    font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+[data-theme="dark"] .chat-command-panel[data-chat-glass].glass-surface {
+    outline: none;
+    box-shadow: inset 0 0 0 .5px rgb(255 255 255 / 14%), var(--glass-shadow);
+}
+.chat-command-scroll {
+    position: relative;
+    max-height: min(15rem, 45dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 5px;
+    padding: 5px;
+    scrollbar-width: thin;
+}
+.chat-command-scroll [data-suggestion-index] {
+    min-height: 44px;
+    justify-content: center;
+    gap: 0;
+    padding: 6px 9px;
+    font-size: .8125rem;
+    line-height: 1.125rem;
+    border-radius: 11px;
+    background: transparent;
+    color: var(--app-fg);
+}
+.chat-command-scroll .suggestion-description {
+    min-height: 0;
+    line-height: 1rem;
+    font-size: .75rem;
+    color: color-mix(in srgb, var(--app-fg) 72%, transparent);
+    opacity: 1;
+}
+.chat-command-scroll [data-suggestion-index]:is([aria-current], :active, :focus-visible) {
+    background: color-mix(in srgb, var(--app-fg) 8%, transparent);
+}
+@media (hover: hover) {
+    .chat-command-scroll [data-suggestion-index]:not([aria-current]):hover {
+        background: var(--glass-track);
+    }
 }

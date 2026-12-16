@@ -1,7 +1,8 @@
+import { CodexTurnMeter } from './codexTurnUsage';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
-import type { CodexContextUsage } from '@hapi/protocol/schemas';
+import type { CodexContextUsage, CodexTurnUsage } from '@hapi/protocol/schemas';
 import { belongsToRoot, codexContextUsage } from './codexContextUsage';
 import { CODEX_WEBSOCKET_MAX_PAYLOAD } from '../websocketLimits';
 
@@ -32,9 +33,11 @@ export class CodexCompactionSummaryLookup {
     private work: Promise<unknown> = Promise.resolve();
     private readonly compactions = new Map<string, CodexCompactionInfo | null>();
 
-    constructor(private readonly threadId: string) {}
+    private readonly turnMeter: CodexTurnMeter;
+    constructor(private readonly threadId: string) { this.turnMeter = new CodexTurnMeter(threadId); }
 
     private reset(): void {
+        this.turnMeter.reset();
         this.offset = 0; this.partial = []; this.model = undefined; this.context = undefined; this.verified = false; this.first = true;
         this.turn = undefined; this.pending = undefined; this.compactions.clear();
     }
@@ -63,6 +66,7 @@ export class CodexCompactionSummaryLookup {
             this.verified = false;
             return;
         }
+        this.turnMeter.observe(event, payload);
         if (event.type === 'turn_context' && belongsToRoot(event, this.threadId) && belongsToRoot(payload, this.threadId)) {
             this.model = text(payload.model);
         }
@@ -155,12 +159,18 @@ export class CodexCompactionSummaryLookup {
         } finally { await handle.close(); }
     }
 
-    latestContext(thread: unknown): Promise<CodexContextReading | undefined> {
+    async latestContext(thread: unknown, observeTurn?: (usage?: CodexTurnUsage) => void): Promise<CodexContextReading | undefined> {
+        const result = await this.readings(thread);
+        if (result) observeTurn?.(result.turn);
+        return result?.context;
+    }
+
+    readings(thread: unknown) {
         const result = this.work.catch(() => {}).then(async () => {
             const source = record(thread); const path = text(source.path);
             if (source.id !== this.threadId || !path || !isAbsolute(path) || source.parentThreadId || source.attachedToThreadId) return;
             try {
-                if (await this.scan(path)) return this.context;
+                if (await this.scan(path) && this.verified) return { context: this.context, turn: this.turnMeter.value };
             } catch { this.reset(); }
             return undefined;
         });

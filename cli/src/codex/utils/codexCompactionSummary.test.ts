@@ -163,3 +163,41 @@ describe('Codex rollout context readings', () => {
         });
     });
 });
+
+describe('native per-turn usage', () => {
+    const call = (response: string, input: number, output: number, total: number) => ({
+        type: 'token_usage_record', payload: {
+            thread_id: 'thread', turn_id: 'turn', response_id: response, usage: { total_tokens: total },
+            turn_token_usage: { input_tokens: input, cached_input_tokens: 40, output_tokens: output,
+                reasoning_output_tokens: 3, total_tokens: input + output }
+        }
+    });
+    it('reads native cumulative totals once across partial lines, repeated responses and compaction', async () => {
+        const first = call('a', 100, 10, 110), last = call('b', 260, 30, 180);
+        const f = await fixture(lines(meta, start(), first, first, checkpoint(), completed()) + JSON.stringify(last));
+        expect((await f.lookup.readings(f.thread))?.turn).toMatchObject({ input: 100, output: 10, calls: 1, finished: false });
+        await appendFile(f.path, '\n' + lines({ type: 'event_msg', payload: {
+            type: 'task_complete', turn_id: 'turn', duration_ms: 65222
+        } }));
+        const end = (await f.lookup.readings(f.thread))?.turn;
+        expect(end).toMatchObject({ turnId: 'turn', input: 260, cached: 40, output: 30, reasoning: 3,
+            calls: 2, finished: true, durationMs: 65222 });
+        expect(JSON.stringify(end)).not.toContain('response_id');
+        await appendFile(f.path, lines(start('next'), last));
+        expect((await f.lookup.readings(f.thread))?.turn).toBeUndefined();
+    });
+    it('ignores other roots and invalid records, and never guesses missing call counts', async () => {
+        const wrong = call('bad', 200, 30, 230);
+        wrong.payload.thread_id = 'elsewhere';
+        const invalid = call('bad', 10, 30, 40);
+        const f = await fixture(lines(meta, start(), wrong, invalid, {
+            type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { total_tokens: 42 } } }
+        }));
+        expect((await f.lookup.readings(f.thread))?.turn).toBeUndefined();
+        await appendFile(f.path, lines(call('last', 200, 30, 90)));
+        expect((await f.lookup.readings(f.thread))?.turn?.calls).toBeUndefined();
+        expect((await f.lookup.readings({ ...f.thread, attachedToThreadId: 'parent' }))).toBeUndefined();
+        await appendFile(f.path, lines({ type: 'session_meta', payload: { id: 'other' } }));
+        expect((await f.lookup.readings(f.thread))).toBeUndefined();
+    });
+});

@@ -20,7 +20,7 @@ async function openQuestion(
     batch: boolean | 'mixed' = false,
     queued: string[] = [],
     historyCount = 0,
-    settings: { mode?: 'queue' | 'desktop'; serviceTier?: string; permissionMode?: string; effort?: string } = {}
+    settings: { mode?: 'queue' | 'desktop'; serviceTier?: string; permissionMode?: string; effort?: string; persistent?: boolean } = {}
 ) {
     const now = Date.now()
     const history = Array.from({ length: historyCount }, (_, i) => {
@@ -51,7 +51,9 @@ async function openQuestion(
             codexSessionId: 'thread', codexDesktop: { mode: settings.mode ?? 'queue', home: 'a'.repeat(64), createdAt: now, updatedAt: now } },
         model: 'gpt-test-session', modelReasoningEffort: settings.effort ?? null,
         serviceTier: settings.serviceTier, permissionMode: settings.permissionMode,
-        metadataVersion: 1, agentState: { requests }, agentStateVersion: 1,
+        metadataVersion: 1, agentState: { requests, ...(settings.persistent ? { codexTurnUsage: {
+            turnId: 'turn', input: 12000, cached: 8000, output: 800, reasoning: 600, calls: 3, finished: true, durationMs: 206000
+        } } : {}) }, agentStateVersion: 1,
         pendingRequests: Object.entries(requests).map(([id, entry]) =>
             ({ id, kind: id === 'approval' ? 'permission' : 'input', tool: entry.tool, since: entry.createdAt })),
         pendingRequestsCount: Object.keys(requests).length,
@@ -91,13 +93,20 @@ async function openQuestion(
         if (settings.mode === 'desktop' && path.endsWith('/codex-models')) {
             return route.fulfill({ json: { success: true, models: [{
                 id: session.model, displayName: 'Test model', isDefault: true,
-                serviceTiers: ['fast'], supportedReasoningEfforts: ['low', 'high'],
+                serviceTiers: ['fast'], defaultReasoningEffort: 'high', supportedReasoningEfforts: settings.persistent
+                    ? ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] : ['low', 'high'],
             }, {
                 id: 'alternative', displayName: 'Alternative', isDefault: false,
                 serviceTiers: ['fast'], supportedReasoningEfforts: ['low', 'high'],
             }] } })
         }
         if (path.endsWith('/messages')) return route.fulfill({ json: { messages, page: { direction: 'latest', epoch: 0, limit: 50, hasMore: false } } })
+        if (settings.persistent && settings.mode === 'desktop' && path.endsWith('/model-reasoning-effort')) {
+            const body = route.request().postDataJSON()
+            calls.push({ path, body })
+            session.modelReasoningEffort = body.modelReasoningEffort ?? 'high'
+            return route.fulfill({ json: { ok: true } })
+        }
         if (settings.mode === 'desktop' && path.endsWith('/service-tier')) {
             const body = route.request().postDataJSON()
             calls.push({ path, body })
@@ -173,13 +182,13 @@ test('PWA keeps Mac control icon-only and both composer status pills glass at 45
     await control.tap()
     await expect(details).toBeHidden()
 
-    const effort = page.getByRole('button', { name: '自动', exact: true })
+    const meter = page.getByTestId('codex-turn-usage')
     const panel = page.getByRole('region', { name: '待回复' })
     for (const expanded of [true, false]) {
         await status.tap()
         await expect(status).toHaveAttribute('aria-expanded', String(expanded))
         await expect(panel).toBeVisible({ visible: expanded })
-        for (const pill of [status, effort]) {
+        for (const pill of [status, meter]) {
             await expect(pill).toBeVisible()
             await expect.poll(() => pill.evaluate(node => {
                 const lens = node.closest('[data-composer-pill]')?.querySelector(':scope > [data-glass-host]')
@@ -199,9 +208,9 @@ for (const width of [320, 390, 459]) {
         const toggle = page.getByTestId('queue-toggle')
         const queue = page.getByTestId('queue-panel')
         const panel = page.getByRole('region', { name: '待回复' })
-        const effort = page.getByTestId('host-model-trigger')
+        const meter = page.getByTestId('codex-turn-usage')
         const toolbar = page.getByTestId('composer-toolbar-items')
-        const controls = [status, toggle, effort]
+        const controls = [status, toggle, meter]
         await expect(toggle).toHaveAccessibleName(/排队中.*3/)
         await expect(toggle).toHaveAttribute('aria-expanded', 'false')
         await expect(queue).toBeHidden()
@@ -439,6 +448,13 @@ for (const { width, expanded } of [
         await expectTray(attachments, schedule)
         await expect(attachments).toHaveRole('dialog')
         await expect(attachments).toHaveAccessibleName('添加附件')
+        const card = (await page.getByTestId('composer-card').boundingBox())!
+        const panel = (await attachments.boundingBox())!
+        expect(panel.x).toBeCloseTo(card.x, 0)
+        expect(panel.width).toBeCloseTo(card.width, 0)
+        const widths = await attachments.getByRole('button').evaluateAll(buttons => buttons.map(b => b.getBoundingClientRect().width))
+        expect(widths).toHaveLength(3)
+        expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1)
         for (const name of ['相册', '拍照', '文件']) {
             await expect(attachments.getByRole('button', { name })).toBeInViewport({ ratio: 0.95 })
         }
@@ -723,21 +739,179 @@ async function expectSteadyOpening(page: Page, trigger: Locator, selector: strin
     await expect(panel).toBeHidden()
 }
 
+test('PWA model glass separates turn usage, drag commit, Persistent, reset and both original pickers', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const { calls, errors } = await openQuestion(page, true, 'ready', false, [], 0, {
+        mode: 'desktop', effort: 'max', persistent: true, permissionMode: 'autoReview'
+    })
+    const meter = page.getByTestId('codex-turn-usage')
+    await expect(meter).toHaveText('12.8K')
+    await expect(page.locator('.chat-composer-status')).not.toContainText('Auto')
+    await expect(page.getByRole('button', { name: '权限模式 · Auto' })).toBeVisible()
+    await expect(meter.locator('svg')).toHaveCount(0)
+    await expect(page.locator('.composer-collaboration svg')).toHaveCount(1)
+    await meter.tap()
+    const usage = page.getByRole('dialog', { name: '本轮 Token 用量' })
+    await expect(usage).toHaveAttribute('data-chat-glass')
+    await expect(usage).toContainText('12,800')
+    await expect(usage).toContainText('03:26')
+    await meter.tap()
+    const model = page.locator('.codex-model-name')
+    await expect(model).toHaveText('Test model')
+    await model.tap()
+    const glass = page.locator('[data-composer-picker="modelQuick"]')
+    await expect(glass).toHaveAttribute('data-chat-glass')
+    const slider = glass.getByRole('slider')
+    await expect(slider).toHaveValue('4')
+    await expect(glass.locator('.codex-model-center strong')).toHaveCSS('font-weight', '500')
+    await expect(glass.locator('.codex-model-link')).toHaveCSS('font-weight', '400')
+    await expect(glass.locator('.codex-effort-track i')).toHaveCount(6)
+    await expect(glass.locator('[data-effect]')).toHaveCount(0)
+    const context = page.locator('.composer-context')
+    const contextBox = await context.boundingBox()
+    const pickerBox = await glass.boundingBox()
+    const rect = (await slider.boundingBox())!
+    const move = (i: number) => page.mouse.move(rect.x + 14 + (rect.width - 28) * i / 5, rect.y + rect.height / 2)
+    await move(4)
+    await page.mouse.down()
+    await move(3)
+    await move(1)
+    await expect(slider).toHaveAttribute('aria-valuetext', 'Medium')
+    expect(calls).toEqual([])
+    await page.mouse.up()
+    const effort = page.locator('.composer-model-effort')
+    await expect(effort).toHaveText('Medium')
+    expect(await context.boundingBox()).toEqual(contextBox)
+    const persistent = glass.getByRole('switch', { name: '持续模式' })
+    await persistent.tap()
+    await expect(persistent).toBeChecked()
+    await expect(glass.locator('canvas[data-effect="persistent"]')).toBeVisible()
+    await expect(glass).toContainText('使用额度消耗更快')
+    await expect(glass.locator('.codex-effort-thumb')).toHaveCount(0)
+    await expect(effort).toHaveText('∞')
+    expect(await glass.boundingBox()).toEqual(pickerBox)
+    expect(await context.boundingBox()).toEqual(contextBox)
+    await persistent.tap()
+    await expect(effort).toHaveText('Medium')
+    await glass.getByRole('button', { name: '恢复默认推理强度' }).tap()
+    await expect(effort).toHaveText('High')
+    expect(calls.map(call => call.body)).toEqual(['medium','persistent','medium',null].map(modelReasoningEffort => ({ modelReasoningEffort })))
+    await glass.locator('.codex-model-link').tap()
+    await expect(page.getByRole('button', { name: 'Alternative' })).toBeVisible()
+    await effort.tap()
+    await expect(page.locator('[data-composer-picker="effort"]')).toBeVisible()
+    expect(errors).toEqual([])
+})
+
+test('PWA lets a captured drag cross the Persistent switch in either direction exactly once', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const { calls, errors } = await openQuestion(page, true, 'ready', false, [], 0, {
+        mode: 'desktop', effort: 'ultra', persistent: true
+    })
+    const model = page.locator('.codex-model-name')
+    await expect(model).toHaveText('Test model')
+    await model.tap()
+    const quick = page.locator('[data-composer-picker="modelQuick"]')
+    const slider = quick.getByRole('slider')
+    const toggle = quick.getByRole('switch', { name: '持续模式' })
+    const effort = page.locator('.composer-model-effort')
+    const moveTo = async (index: number) => {
+        const box = (await (index === 6 ? toggle : slider).boundingBox())!
+        const x = index === 6 ? box.width / 2 : 13 + (box.width - 26) * index / 5
+        await page.mouse.move(box.x + x, box.y + box.height / 2, { steps: 4 })
+    }
+    await moveTo(5)
+    await page.mouse.down()
+    await moveTo(6)
+    await expect(quick.locator('[data-effect="persistent"]')).toBeVisible()
+    await expect(effort).toHaveText('Ultra')
+    await moveTo(5)
+    await page.mouse.up()
+    await expect(quick.locator('[data-effect="ultra"]')).toBeVisible()
+    expect(calls).toEqual([])
+
+    await page.mouse.down()
+    await moveTo(6)
+    expect(calls).toEqual([])
+    await page.mouse.up()
+    await expect(toggle).toBeChecked()
+    await expect(effort).toHaveText('∞')
+    await moveTo(6)
+    await page.mouse.down()
+    await moveTo(4)
+    await expect(quick.locator('strong')).toHaveText('Max')
+    await expect(effort).toHaveText('∞')
+    expect(calls).toHaveLength(1)
+    await page.mouse.up()
+    await expect(effort).toHaveText('Max')
+    await expect(toggle).not.toBeChecked()
+
+    await toggle.tap()
+    await expect(effort).toHaveText('∞')
+    await toggle.tap()
+    await expect(effort).toHaveText('Max')
+    expect(calls.map(call => call.body)).toEqual(['persistent', 'max', 'persistent', 'max'].map(modelReasoningEffort => ({ modelReasoningEffort })))
+    await quick.locator('.codex-model-link').tap()
+    const fast = page.locator('.composer-fast-switch')
+    await expect(fast).toHaveCSS('width', '44px')
+    await expect(fast).toHaveCSS('height', '44px')
+    await expect(fast.locator('svg')).toHaveCSS('width', '17px')
+    await expect(fast.locator('svg')).toHaveCSS('height', '17px')
+    expect(errors).toEqual([])
+})
+
+test('PWA compact model list scrolls within the glass and selects the reported default by id', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await openQuestion(page, true, 'ready', false, [], 0, { mode: 'desktop' })
+    const choices = [
+        { id: 'gpt-test-session', displayName: 'GPT-6.3-Astra', isDefault: false },
+        ...Array.from({ length: 12 }, (_, i) => ({ id: 'catalog-' + i, displayName: 'Model ' + i, isDefault: i === 9 }))
+    ]
+    await page.route('**/codex-models*', route => route.fulfill({ json: { success: true, models: choices.map(model => ({
+        ...model, supportedReasoningEfforts: ['low', 'max'], serviceTiers: ['fast']
+    })) } }))
+    const writes: unknown[] = []
+    await page.route('**/api/sessions/desktop/model', async route => {
+        writes.push(route.request().postDataJSON())
+        await route.fulfill({ json: { ok: true } })
+    })
+    await page.reload()
+    const trigger = page.locator('.codex-model-name')
+    await expect(trigger).toHaveText('GPT-6.3-Astra')
+    await trigger.tap()
+    await page.locator('.codex-model-link').tap()
+    const list = page.getByRole('group', { name: '选择模型' })
+    await expect(list).toHaveAttribute('data-chat-glass')
+    await expect(list.getByRole('button', { pressed: true })).toHaveText('GPT-6.3 Astra')
+    await expect(list.getByRole('button', { name: 'Model 11' })).not.toBeInViewport()
+    await expect(list).toHaveCSS('width', '255px')
+    await expect(list).toHaveCSS('max-height', '320px')
+    const first = list.getByRole('button', { name: /默认.*推荐模型集/ })
+    const flash = list.getByRole('switch', { name: '快速模式' })
+    const fastBox = (await flash.boundingBox())!
+    expect(fastBox.y + fastBox.height).toBeLessThanOrEqual((await first.boundingBox())!.y + .5)
+    expect(writes).toEqual([])
+    await first.tap()
+    await expect.poll(() => writes).toEqual([{ model: 'catalog-9' }])
+    await expect(list).toBeHidden()
+})
+
 test('PWA configuration feedback stays out of the composer and the transcript flow', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('hapi-composer-toolbar-layout', JSON.stringify({
         mode: 'left', left: ['model', 'permission', 'context'], right: [], hidden: [],
     })))
-    await openQuestion(page, true, 'ready', false, [], 18, { mode: 'desktop', permissionMode: 'default' })
+    await openQuestion(page, true, 'ready', false, [], 18, { mode: 'desktop', permissionMode: 'default', effort: 'ultra', persistent: true })
     const viewport = page.locator('.chat-scroll-y')
     await page.evaluate(() => document.fonts.ready.then(() => undefined))
     await expect.poll(() => viewport.evaluate(el => el.scrollTop > 400)).toBe(true)
     const toolbar = page.getByTestId('composer-toolbar-items')
-    const model = toolbar.locator('[data-composer-item="model"] button')
+    const model = toolbar.locator('.codex-model-name')
     const stable = await watchTranscript(viewport)
     for (const [action, label, trigger, option] of [
         ['model', '正在切换模型…', model, page.getByRole('button', { name: 'Alternative' })],
         ['service-tier', '正在切换快速模式…', model, page.getByRole('switch', { name: '快速模式' })],
-        ['model-reasoning-effort', '正在调整推理强度…', page.locator('.chat-effort-trigger'), page.getByRole('button', { name: 'High', exact: true })],
+        ['model-reasoning-effort', '正在调整推理强度…', model, page.locator('.codex-persistent')],
+        ['model-reasoning-effort', '正在调整推理强度…', toolbar.locator('.composer-model-effort'), page.locator('[data-composer-picker="effort"]').getByRole('button', { name: 'High', exact: true })],
         ['permission-mode', '正在更新权限…', toolbar.locator('[data-composer-item="permission"] button'), page.getByRole('button', { name: 'Read Only', exact: true })],
     ] as const) {
         let finish!: () => void
@@ -749,13 +923,18 @@ test('PWA configuration feedback stays out of the composer and the transcript fl
         const notice = page.locator('.chat-control-notice')
         await trigger.tap()
         try {
+            if (action === 'model') await page.locator('.codex-model-link').tap()
             await option.tap()
             await expect(notice).toHaveText(label)
             await expect(notice).toHaveAttribute('data-chat-glass')
             await expect(model).toBeDisabled()
-            if (action === 'service-tier') {
+            await expect(toolbar.locator('[data-composer-item="permission"] button')).toHaveCSS('opacity', '1')
+            if (trigger === model && action !== 'model') {
                 await expect(page.locator('.composer-picker .chat-control-notice')).toBeVisible()
                 await expect(option).toBeDisabled()
+                for (const control of ['.codex-glass-action[role="switch"]', '.codex-persistent', '.codex-effort-range']) {
+                    await expect(page.locator(control)).toHaveCSS('opacity', '1')
+                }
             }
             await expect(notice).toBeInViewport({ ratio: 1 })
             expect(await notice.evaluate(el => {
@@ -767,7 +946,7 @@ test('PWA configuration feedback stays out of the composer and the transcript fl
         }
         await expect(notice).toHaveCount(0)
         await expect(model).toBeEnabled()
-        if (action === 'service-tier') await model.tap()
+        if (trigger === model && action !== 'model') await model.tap()
     }
     await stable()
 })
@@ -779,16 +958,18 @@ for (const mode of ['queue', 'desktop'] as const) {
         })))
         const { calls } = await openQuestion(page, true, 'ready', false, [], 0, { mode, serviceTier: 'fast', effort: 'ultra' })
         const toolbar = page.getByTestId('composer-toolbar-items')
-        const model = toolbar.locator('[data-composer-item="model"] button')
+        const model = toolbar.locator('.codex-model-name')
         const bolt = model.locator('svg')
         await expect(toolbar.locator('[data-composer-item="fast"]')).toHaveCount(0)
         await expect(page.locator('[data-fast-status]')).toHaveCount(0)
         await expect(bolt).toBeVisible()
         await expect(model).toHaveCSS('height', '44px')
-        await expect(model.locator('.composer-model-effort')).toHaveText('Ultra')
+        await expect(toolbar.locator('.composer-model-effort')).toHaveText('Ultra')
         const color = await model.evaluate(el => getComputedStyle(el).color)
-        await expect(model.locator('.composer-model-effort')).not.toHaveCSS('color', color)
+        await expect(toolbar.locator('.composer-model-effort')).not.toHaveCSS('color', color)
         const width = (await model.boundingBox())!.width
+        const contextBox = await toolbar.locator('.composer-context').boundingBox()
+        const captionBox = await model.locator('span').boundingBox()
         await model.tap()
         await expect(model).toHaveAttribute('aria-expanded', 'true')
         await expect(model).toHaveCSS('color', color)
@@ -802,8 +983,10 @@ for (const mode of ['queue', 'desktop'] as const) {
             await expect(toggle).toHaveAttribute('aria-checked', 'false')
             await expect(toggle.locator('svg')).toHaveAttribute('fill', 'none')
             await expect(bolt).toHaveCount(0)
-            expect((await model.boundingBox())!.width).toBeLessThan(width - 12)
-            await expect(model.locator('.composer-model-effort')).toHaveText('Ultra')
+            expect((await model.boundingBox())!.width).toBeCloseTo(width, 1)
+            expect(await toolbar.locator('.composer-context').boundingBox()).toEqual(contextBox)
+            expect(await model.locator('span').boundingBox()).toEqual(captionBox)
+            await expect(toolbar.locator('.composer-model-effort')).toHaveText('Ultra')
             await toggle.tap()
             await expect(toggle).toHaveAttribute('aria-checked', 'true')
             await expect(bolt).toBeVisible()
@@ -811,8 +994,9 @@ for (const mode of ['queue', 'desktop'] as const) {
                 path: '/api/sessions/desktop/service-tier', body: { serviceTier }
             })))
         } else {
-            await expect(toggle).toHaveCount(0)
-            await expect(page.locator('.chat-host-model')).toContainText('快速模式')
+            await expect(toggle).toBeDisabled()
+            await expect(toggle).toHaveAttribute('aria-checked', 'true')
+            await expect(page.getByRole('slider')).toBeDisabled()
             expect(calls).toEqual([])
         }
         await model.tap()
@@ -825,14 +1009,14 @@ for (const mode of ['queue', 'desktop'] as const) {
         const toolbar = page.getByTestId('composer-toolbar-items')
         if (mode === 'desktop') {
             await expect(toolbar.locator('[data-composer-item="model"] button svg')).toBeVisible()
-            await expect(toolbar.locator('[data-composer-item="model"] button')).toHaveText('Test model')
+            await expect(toolbar.locator('.codex-model-name')).toHaveText('Test model')
             await expect(toolbar.locator('[data-composer-item="permission"] button')).toBeEnabled()
             await expect(toolbar.locator('[data-host-item]')).toHaveCount(0)
         }
         const transcript = page.locator('.chat-scroll-y')
         await expect.poll(() => transcript.evaluate(el => el.scrollTop > 400)).toBe(true)
         const stable = await watchTranscript(transcript)
-        await expectSteadyOpening(page, page.locator('.chat-effort-trigger'), mode === 'queue' ? '.chat-host-model' : '.composer-picker')
+        await expectSteadyOpening(page, toolbar.locator('.composer-model-effort'), mode === 'queue' ? '.chat-host-model' : '.composer-picker')
         await expectSteadyOpening(page, toolbar.locator('.composer-context'), '.composer-context-details')
         await expectSteadyOpening(page, page.locator('.chat-header-action[aria-haspopup="menu"]'), '.session-action-surface')
         await stable()
@@ -860,19 +1044,19 @@ for (const mode of ['queue', 'desktop'] as const) {
         }
         await applyLayout([])
         const permission = toolbar.locator('[data-composer-item="permission"] button')
-        const model = toolbar.locator('[data-composer-item="model"] button')
+        const model = toolbar.locator('.codex-model-name')
         await expect(model.locator('svg')).toBeVisible()
-        await expect(model.locator('.composer-model-effort')).toHaveCount(0)
+        await expect(toolbar.locator('.composer-model-effort')).toHaveCount(0)
         const bounds = (await toolbar.boundingBox())!
         expect((await model.boundingBox())!.x).toBeCloseTo(bounds.x, 0)
         const last = (await permission.boundingBox())!
         expect(last.x + last.width).toBeCloseTo(bounds.x + bounds.width, 0)
         if (mode === 'queue') {
             await model.tap()
-            await expect(page.locator('.chat-host-model')).toBeVisible()
+            await expect(page.locator('.codex-model-controls')).toBeVisible()
         }
         await applyLayout(['model'])
-        await expect(page.locator('.chat-host-model')).toBeHidden()
+        await expect(page.locator('.codex-model-controls')).toBeHidden()
         await applyLayout(['permission'])
         await applyLayout(['permission', 'fast', 'model'])
         await applyLayout([])
@@ -894,9 +1078,10 @@ test('PWA respects hidden Mac indicators and leaves the remaining ones usable', 
     const model = toolbar.locator('[data-host-item="model"]')
     await expect(model.locator('svg')).toHaveCount(0)
     await model.tap()
-    await expect(page.locator('.chat-host-model')).toContainText('Mac 暂未上报')
+    await expect(page.getByRole('switch', { name: '快速模式' })).toBeDisabled()
+    await expect(page.getByRole('slider')).toBeDisabled()
     await toolbar.locator('.composer-context').tap()
-    await expect(page.locator('.chat-host-model')).toBeHidden()
+    await expect(page.locator('.codex-model-controls')).toBeHidden()
     await expect(page.locator('.composer-context-details')).toBeVisible()
 })
 
@@ -913,7 +1098,7 @@ test('Mac model details preserve a note without sending settings or answers', as
     const effort = page.getByTestId('host-model-trigger')
     const toolbar = page.getByTestId('composer-toolbar-items')
     const shield = toolbar.locator('[data-composer-item="permission"] button')
-    const model = toolbar.locator('[data-composer-item="model"] button')
+    const model = toolbar.locator('.codex-model-name')
     await expect(model.locator('svg')).toBeVisible()
     await expect(shield).toHaveAttribute('data-tone', 'warning')
     await expect(model).toHaveText('gpt-test-session')
@@ -921,8 +1106,14 @@ test('Mac model details preserve a note without sending settings or answers', as
         [shield, '权限模式', '只读'], [model, '模型', 'gpt-test-session'],
     ] as const) {
         await button.tap()
-        const info = page.getByRole('region', { name: title, exact: true })
-        await expect(info.locator('dd').first()).toHaveText(value)
+        if (button === model) {
+            await expect(page.locator('.codex-model-link')).toHaveText(value)
+            await expect(page.locator('.codex-model-link')).toBeDisabled()
+            await expect(page.getByRole('slider')).toBeDisabled()
+        } else {
+            const info = page.getByRole('region', { name: title, exact: true })
+            await expect(info.locator('dd').first()).toHaveText(value)
+        }
         await expect(button).toHaveAttribute('aria-expanded', 'true')
         await expect(toolbar.locator('[data-host-item][aria-expanded="true"]')).toHaveCount(1)
         await expect(effort).toHaveAttribute('aria-expanded', 'false')
@@ -930,6 +1121,7 @@ test('Mac model details preserve a note without sending settings or answers', as
     await model.focus()
     await page.keyboard.press('Escape')
     await expect(model).toBeFocused()
+    await expect(page.locator('.codex-model-controls')).toBeHidden()
     await expect(page.locator('.chat-host-model')).toBeHidden()
     await shield.tap()
     await shield.tap()

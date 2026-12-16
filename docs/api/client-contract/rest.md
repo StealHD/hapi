@@ -76,6 +76,17 @@ a recent Runner observation of an in-progress native Codex turn. A row can have
 the existing rules for opening a session and using controls. False or absent
 means no current observation and cannot establish success, failure or cancellation.
 
+A Codex session can carry `agentState.codexTurnUsage` for its latest native
+root turn. It is a snapshot keyed by `turnId`. Replace the previous snapshot
+on a newer agent state. Sum `input` and `output` for the turn total. Optional
+`cached` and `reasoning` are already included in input and output respectively.
+`calls` is available only when distinct response records reconcile to the total.
+`startedAt` is Unix time in milliseconds. A `finished` turn can include the
+native `durationMs`. Missing counters are unknown. While another
+`codexActiveTurnId` is active, suppress the previous turn's numbers.
+Older Runners can omit this field. The separate `codexContextUsage` snapshot
+describes context occupancy and must never substitute for a turn total.
+
 ### Sessions — lifecycle
 
 Source: `hub/src/web/routes/sessions.ts`; request schemas in `shared/src/apiTypes.ts`.

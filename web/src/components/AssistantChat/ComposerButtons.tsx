@@ -245,11 +245,20 @@ function PermissionIcon() {
     )
 }
 
+export function PersistentIcon({ compact = false }: { compact?: boolean }) {
+    return (
+        <svg width={compact ? 17 : 20} height={compact ? 14 : 18} viewBox="0 0 24 20" fill="none"
+            stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 10C9.9 7.5 8.6 5.4 6 5.4a4.6 4.6 0 1 0 0 9.2c4.5 0 7.5-9.2 12-9.2a4.6 4.6 0 1 1 0 9.2c-2.6 0-3.9-2.1-6-4.6Z" />
+        </svg>
+    )
+}
+
 export function FastModeIcon({ active = true }: { active?: boolean }) {
     return (
         <svg width="18" height="18" viewBox="0 0 24 24" fill={active ? 'currentColor' : 'none'}
-            stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" aria-hidden="true">
-            <path d="M10.3 3h7l-3.2 6.2H20L10.1 21H7.6l2.1-7.1H4L10.3 3Z" />
+            stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M14.5 2.4a.85.85 0 0 1 1.45.8l-1.6 6h5.1a1 1 0 0 1 .74 1.68L9.5 21.6a.85.85 0 0 1-1.45-.8l1.6-6h-5.1a1 1 0 0 1-.74-1.68Z" />
         </svg>
     )
 }
@@ -862,6 +871,8 @@ export function ComposerButtons(props: {
     permissionValueOpen?: boolean
     onPermissionValueToggle?: () => void
     modelValueLabel?: string
+    phoneModel?: string
+    phoneEffort?: string
     codexReasoningEffort?: string | null
     modelValueButtonRef?: Ref<HTMLButtonElement>
     modelValueDisabled?: boolean
@@ -906,6 +917,9 @@ export function ComposerButtons(props: {
         ? formatCodexReasoningEffortLabel(level) : undefined
     // A Mac-controlled thread may have no tier report, even when the
     // catalogue advertises Fast as the account default.
+    const phoneName = props.phoneModel
+    const suffix = props.phoneEffort && phoneName?.toLowerCase().endsWith(' ' + props.phoneEffort.toLowerCase())
+        ? props.phoneEffort.length + 1 : 0
     const fastOn = standalone && (props.hostSettings?.fast ?? props.fastModeEnabled ?? false)
     const modelDescription = [fastOn && t('misc.fastMode'), modelEffort].filter(Boolean).join(' · ') || undefined
     const hasSchedule = props.pendingSchedule != null
@@ -1042,7 +1056,28 @@ export function ComposerButtons(props: {
                 </ToolbarItemSlot>
 
                 <ToolbarItemSlot item="model">
-                {props.modelValueLabel ? (
+                {props.phoneModel ? (
+                    <span className="composer-selector codex-model-split" role="group" aria-label={t('misc.model')}>
+                        <ControlButton type="button" ref={props.modelValueButtonRef} className="codex-model-name"
+                            data-host-item={props.hostSettings ? 'model' : undefined}
+                            aria-label={props.phoneModel} aria-expanded={props.modelValueOpen} aria-haspopup="dialog"
+                            disabled={!props.hostSettings && props.modelValueDisabled} onClick={props.onModelValueToggle}>
+                            {fastOn && <FastModeIcon />}
+                            <span>{suffix ? props.phoneModel.slice(0, -suffix) : props.phoneModel}</span>
+                        </ControlButton>
+                        {props.phoneEffort && (
+                            <ControlButton type="button" className="composer-model-effort" ref={props.effortValueButtonRef}
+                                data-panel-trigger={props.hostSettings ? 'model' : undefined}
+                                data-testid={props.hostSettings ? 'host-model-trigger' : undefined}
+                                aria-label={props.phoneEffort === '∞' ? t('composer.persistent') : props.phoneEffort}
+                                aria-expanded={props.hostSettings ? panels?.modelOpen && panels.modelSection === 'effort' : props.effortValueOpen}
+                                title={t('misc.effort')} disabled={!props.hostSettings && props.effortValueDisabled}
+                                onClick={props.hostSettings ? () => panels?.toggleModel('effort') : props.onEffortValueToggle}>
+                                {props.phoneEffort === '∞' ? <><PersistentIcon compact /><span className="sr-only">∞</span></> : props.phoneEffort}
+                            </ControlButton>
+                        )}
+                    </span>
+                ) : props.modelValueLabel ? (
                     <ControlButton
                         ref={props.modelValueButtonRef}
                         type="button"
