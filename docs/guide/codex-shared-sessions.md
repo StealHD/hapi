@@ -66,10 +66,10 @@ the connection after app updates. The older daemon setup below is separate.
 ### Answering a desktop follow-up from your phone
 
 In the installed PWA, tap **Awaiting your answer** to open a pending question.
-Tap it again to collapse it without losing your draft. A single choice sends
-immediately on supported desktop questions. To include a note, tap **Add note**
-before choosing. Free text, multiple selections and regular browser sessions
-retain **Submit**.
+Tap it again to collapse it without losing your draft. For supported desktop
+questions, choose an option, add a note if needed, and confirm before sending.
+Questions from one turn can be reviewed together. You can still collapse a
+single optional question when the Mac is unable to accept phone replies.
 
 For a connected desktop session, the Runner sends the answer to the original
 thread. When the Mac app holds that thread independently, the Runner appends
@@ -80,7 +80,7 @@ The Runner records a digest before sending and can retry the wake up to twice
 within the first minute, without adding another copy of the answer.
 
 The background wake uses the private URL handler of ChatGPT for macOS
-26.1209.41427 (40556) with the default Codex home. The Runner verifies the
+26.1209.41427 (40556) or 26.1212.21740 (41015) with the default Codex home. The Runner verifies the
 running app, its process ancestry and the thread's writer file before invoking
 it. Other builds and unverified owners retain the existing controls. Only
 root-thread asynchronous questions are eligible. Blocking input and tool

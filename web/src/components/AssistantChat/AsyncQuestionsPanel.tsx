@@ -165,7 +165,7 @@ export function AsyncQuestionsPanel(props: {
                         // Replies must use the request key, not the correlated toolCallId.
                         permission: { id, status: 'pending' }
                     }
-                    if (request.desktopAnswer) {
+                    if (request.desktopAnswer || (hasStatusToggle && requests.length === 1)) {
                         return (
                             <div
                                 key={`${props.sessionId}:${key}`}
@@ -184,14 +184,14 @@ export function AsyncQuestionsPanel(props: {
                                     tool={tool}
                                     disabled={props.disabled}
                                     onDone={props.onRefresh}
-                                    desktopGroup={{
+                                    desktopGroup={request.desktopAnswer ? {
                                         requestIds: ids,
                                         glass: Boolean(glass),
                                         turnId: request.desktopQuestionTurnId,
                                         // Toggling the whole group must preserve the current step.
                                         targetRequestId: props.toggleTarget ? undefined : props.targetRequestId,
                                         targetVersion: props.targetVersion
-                                    }}
+                                    } : undefined}
                                 />
                             </div>
                         )

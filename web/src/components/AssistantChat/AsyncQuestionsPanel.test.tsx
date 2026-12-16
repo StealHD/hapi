@@ -220,6 +220,45 @@ describe('desktop question batches', () => {
         expect(screen.getByRole('button', { name: /chat.asyncQuestions.title/ })).toBeVisible()
     })
 
+    it('lets the PWA status toggle open and close a Mac-owned question without granting answer privileges', () => {
+        const answerDesktopQuestion = vi.fn()
+        const approvePermission = vi.fn()
+        const props = {
+            api: { answerDesktopQuestion, approvePermission } as unknown as ApiClient,
+            sessionId: 'session', onRefresh: vi.fn()
+        }
+        const pending = { z: { tool: first.tool, arguments: first.arguments, createdAt: first.createdAt } }
+        function Toggle() {
+            return <button {...useDesktopQuestionToggle()}>status</button>
+        }
+        const tree = (entries: AgentState['requests']) => (
+            <PermissionControlProvider {...props} active mode="queue" compactQuestions agentState={{ requests: entries }}>
+                <AsyncQuestionsPanel {...props} requests={entries} disabled={false} />
+                <Toggle />
+            </PermissionControlProvider>
+        )
+        const { rerender } = render(tree(pending))
+        const toggle = screen.getByRole('button', { name: 'status' })
+        expect(toggle).toHaveAttribute('aria-expanded', 'false')
+        fireEvent.click(toggle)
+        expect(toggle).toHaveAttribute('aria-expanded', 'true')
+        expect(screen.getByText('tool.permissionControl.locked')).toBeVisible()
+        expect(screen.getByRole('radio', { name: 'Alpha' })).toBeDisabled()
+        fireEvent.click(toggle)
+        expect(toggle).toHaveAttribute('aria-expanded', 'false')
+        expect(screen.queryByRole('region')).toBeNull()
+        expect(answerDesktopQuestion).not.toHaveBeenCalled()
+        expect(approvePermission).not.toHaveBeenCalled()
+        rerender(tree({ z: first }))
+        fireEvent.click(toggle)
+        expect(screen.getByRole('radio', { name: 'Alpha' })).toBeEnabled()
+        fireEvent.click(toggle)
+        rerender(tree({ z: { ...first, arguments: { ...first.arguments, isBlocking: true } } }))
+        expect(toggle).not.toHaveAttribute('aria-expanded')
+        rerender(tree({ z: { tool: 'Bash', arguments: {} } }))
+        expect(toggle).not.toHaveAttribute('aria-expanded')
+    })
+
     it('shows one question and preserves selection, note, step and Other until one explicit batch confirmation', async () => {
         const { answer, deny, update } = batch()
         expect(screen.getByText('First?')).toBeVisible()

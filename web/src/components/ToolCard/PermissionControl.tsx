@@ -207,8 +207,10 @@ export function PermissionControlProvider({ api, sessionId, mode, active, enable
 
     const pending = Object.values(agentState?.requests ?? {})
     const single = pending.length === 1 ? pending[0] : undefined
+    // An async question can still be opened and closed while the desktop
+    // cannot accept replies. The action itself stays gated by desktopPhase.
     const compact = Boolean(compactQuestions && active && enabled && mode && (
-        single ? single.desktopAnswer && isAsyncRequestUserInput(single.tool, single.arguments) : isDesktopQuestionGroup(pending)
+        single ? isAsyncRequestUserInput(single.tool, single.arguments) : isDesktopQuestionGroup(pending)
     ))
     return <PermissionControlContext.Provider value={enabled ? control : null}>
         <ComposerPanelsProvider compact={compact} hostControlsModel={hostControlsModel}>

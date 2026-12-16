@@ -4,6 +4,9 @@ import { userInfo } from 'node:os'
 import { posix } from 'node:path'
 import { z } from 'zod'
 
+// Only builds whose wakeQueuedThread route and process ancestry were checked.
+// Match the pair, never mix an older version with a newer build number.
+const wakeBuilds = new Set(['26.1209.41427:40556', '26.1212.21740:41015'])
 const app = '/Applications/ChatGPT.app'
 const plist = `${app}/Contents/Info.plist`
 const chat = `${app}/Contents/MacOS/ChatGPT`
@@ -42,7 +45,7 @@ export function createDesktopWake(threadId: string, home: string) {
                 run('/usr/bin/plutil', ['-extract', 'CFBundleShortVersionString', 'raw', plist]),
                 run('/usr/bin/plutil', ['-extract', 'CFBundleVersion', 'raw', plist])
             ])
-            if (version !== '26.1209.41427' || build !== '40556') return false
+            if (!wakeBuilds.has(`${version}:${build}`)) return false
 
             // macOS may report a blank lock flag. Require exactly one opener and
             // trace it back to ChatGPT, since HAPI can use the same bundled CLI.

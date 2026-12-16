@@ -69,6 +69,22 @@ describe('desktop thread wake', () => {
         expect(opens).toEqual([])
     })
 
+    it('recognizes ChatGPT 41015 with its signed-bundle helper but never mixes version/build pairs', async () => {
+        const { check, wake, rows, metadata, opens } = fixture()
+        rows[41] = `501 40 ${helper}`
+        rows[40] = `501 1 ${chat}`
+        metadata.CFBundleVersion = '41015'
+        expect(await check()).toBe(false)
+        metadata.CFBundleShortVersionString = '26.1212.21740'
+        expect(await check()).toBe(true)
+        expect(opens).toHaveLength(0)
+        await wake()
+        expect(opens).toEqual([['-g', '-a', app, `codex://threads/wake/${thread}`]])
+        metadata.CFBundleVersion = '40556'
+        await expect(wake()).rejects.toThrow('unavailable')
+        expect(opens).toHaveLength(1)
+    })
+
     it('rejects non-default homes, malformed thread IDs and non-macOS without probing', async () => {
         const { check } = fixture()
         expect(await createDesktopWake(thread, '/tmp/.codex').check()).toBe(false)
