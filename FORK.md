@@ -14,7 +14,11 @@
 
 按[安装说明](.github/stealhd/client/README.txt)执行，也可以把 [PROMPT.txt](.github/stealhd/client/PROMPT.txt) 发给本机 Codex。仅在自己的交互终端输入个人 Key。旧的 `ae5b6482` 手工包需要在结束会话并停止旧 Runner 后，用相同地址执行一次 `install`，保留原有配置和机器身份。
 
-macOS 和 Linux 用 `~/.local/bin/hapi-senmora update --check` 检查，去掉 `--check` 安装。Windows 使用以下 PowerShell 命令。
+macOS 和 Linux 用 `~/.local/bin/hapi-senmora update --check` 检查。Linux 去掉 `--check` 安装。Mac 先查看 `hapi-senmora --help`，只有列出 `--activate` 的客户端才支持分步更新，旧版执行 `update` 会立即切换，请在电脑旁完成首次升级。
+
+支持分步更新的 Mac 在执行 `~/.local/bin/hapi-senmora update` 时只下载并核对 ZIP。下次登录仍启动原版本。在电脑旁按输出执行 `~/.local/bin/hapi-senmora update --activate client-vX.Y.Z`，用实际标签替换示例。激活前再次检查 GitHub 当前标签和文件摘要。升级整包仍可能需要在 Mac 允许访问“文稿”，请用手机实际打开一次已有会话和新建会话。
+
+Windows 使用以下 PowerShell 命令。
 
 ```powershell
 $Hapi = "$env:LOCALAPPDATA\Programs\HAPI-Senmora\hapi-senmora.cmd"
@@ -23,6 +27,21 @@ $Hapi = "$env:LOCALAPPDATA\Programs\HAPI-Senmora\hapi-senmora.cmd"
 ```
 
 更新由用户主动触发。客户端核对 GitHub Release 中的 SHA-256 和二进制版本，切换版本目录，保留 `~/.hapi-senmora`。有会话或正在启动任务时会退出，空闲后再试。已停止的 Runner 保持停止。运行中的 Runner 会使用原项目目录重连，连接失败时恢复旧版并尝试重启。若恢复失败，检查 `runner status` 后用原来的项目路径启动。程序目录保留旧版，确认无需回退后可以清理非当前版本。
+
+## 先判断设备是否需要更新
+
+网页和兼容的 Hub 可单独部署。发布前对每台待评估的 Mac 从**实际安装提交**比较到目标，不使用上一个发布标签代替设备版本。在完整检出根目录运行以下只读命令，第一条适用于带有 `commit` 和 `build.json` 的本机完整版，第二条用于已从成员版 `hapi-senmora --version` 核实安装提交的场景。
+
+```sh
+bun scripts/tooling/runner-update-plan.ts HEAD
+bun scripts/tooling/runner-update-plan.ts client-v1.4.6 41db2c8888ff6829b9a411d49ff466077f202f96
+```
+
+指定目标只检查已提交的树，开发期可将目标换为 `--worktree` 纳入本地差异。工具不切换设备。`keep` 保留当前程序、进程、链接和启动项。`stage-only` 表示客户端、协议或构建依赖有变化，可准备候选包。`review` 或来源验证失败时保留原版并核对未知路径。出现 `checkOldRunnerCompatibility` 时在隔离环境验证旧 Runner 仍可重连、浏览、收发和启动会话，新增能力按设备实际声明启用。版本报告分别列出服务器和各设备的构建。
+
+Mac 的普通安装包支持 `install <https://hub> --workspace-root <绝对路径>`。由最终路径的程序在登录前读取所选目录。未指定路径时可在终端选择或延后，未检查不代表远程可用。复检用 `runner check-access --workspace-root <目录>`，无需停止现有进程。授权后启动时仍需传入工作区参数。仅检查所选目录，首次访问其他受保护区域仍可能出现提示。
+
+有运行中的 Runner 时，明确激活的候选在旧进程停止前复查所有原工作区。已停止时给 `update --activate client-vX.Y.Z` 追加 `--workspace-root <绝对路径>`，激活成功后不自动启动。拒绝或超时保留旧版和暂存文件。替换程序可能重新请求权限，请在 Mac 旁完成切换。[隔离验收说明](cli/scripts/mac-permissions/README.md)。
 
 ## 管理员发布成员客户端
 
@@ -69,6 +88,27 @@ git diff --stat origin/custom...pr
 5. 只有全部验证成功且远端基线没有变化，才把自动合并的提交推到 `custom`，并在 [Releases](https://github.com/StealHD/hapi/releases) 生成草稿。同一提交重复执行会复用已有完整草稿。
 
 面向 `custom` 的 PR 只做验证。合入或直接推送到 `custom` 会触发测试和打包。直接推送的代码此时已经进入分支，建议个人改动走 PR 并等检查通过再合入。自动更新使用 GitHub 自带的短期令牌，不需要配置个人密钥、模型密钥或服务器凭据。
+
+## Hub 数据库怎样跟进官方
+
+`PRAGMA user_version` 由官方迁移阶梯维护。自研 DDL 追加到 [Senmora 迁移](hub/src/store/senmora/migrations.ts)，用 [校验清单](hub/src/store/senmora/schema-lock.json) 锁定 ID 和 SHA-256。新表使用 `senmora_` 前缀，尽量用关联表扩展已有数据。保留既有成员和 MFA 表名。修正已发布的迁移应新增一步，避免旧库和新库执行同名的不同脚本。
+
+| 来源 | 官方进度 | 扩展处理 |
+| --- | --- | --- |
+| 空库、官方库 | 按核对过的官方阶梯建库或升级 | 补齐未完成的扩展 |
+| 历史自研 v40 | v39 | 核对并登记账号，补齐 MFA 和推送设备关联 |
+| 历史自研 v41 | v39 | 核对既有账号、MFA 和推送关联后登记，原数据保留 |
+| 已登记库 | 同时核对版本和结构 | 仅执行后续步骤，核对扩展历史、约束和索引 |
+
+当前稳定基线仍为官方 v39。旧自研库首次登记时，保留原有 v40 或 v41 文件头，在首条扩展记录的 `legacy_header` 留下来源。读取时核对结构并从真实官方进度 v39 补迁，避免用低版本号覆盖旧库。以后接入相应官方版本时，由官方迁移在同一事务内更新文件头。新建库和新扩展不再占用自研文件头编号。仅看 `user_version` 或 `integrity_check` 无法判断兼容性。发现缺表、缺列、冲突的索引、历史摘要不匹配或密钥无法解密时，先保全原库和诊断结果，不改号、不建空授权表。
+
+### 更新前检查
+
+1. 分别核对 `custom` 和 `pr` 相对上游正式标签的共同基线与冲突。开发分支仅作预警。发布分支的数据库、账号、原生会话与 PWA 需要单独验证。
+2. 正式基线变更时，核对官方提交、版本和 DDL，更新校验清单中的 `upstream`、`version` 及对应结构检查和测试。成员发布和 Fork 候选验证都会运行 `bash .github/stealhd/check-schema.sh`，检查官方编号、迁移顺序、历史脚本和结构差异。失败时查看作业标出的路径、ID 及测试名。
+3. 历史样本固定在 [生成器](hub/scripts/generate-schema-fixtures.ts) 列出的四个提交。常规验证使用检入的 DDL。完整历史演练需要本地有这四个对象，缺少预警提交时用 `git fetch --no-tags --no-write-fetch-head --refmap= upstream 4e171e54c6828e4aac9b8e6bcfea080f2c285fc8` 获取。运行 `bun hub/scripts/generate-schema-fixtures.ts --check`，只用合成数据确认历史建库、真实上游升级及旧版恢复。
+4. 切换前在授权范围内做一致性快照，另存关联的配置和密钥。默认 MFA 密钥为数据库文件名加 `.mfa-key`，也可能由 `HAPI_MFA_KEY_FILE` 指定。先在隔离副本演练，关闭外部通知和真实设备接入。检查账号空间、登录、设备、会话、消息、待投递记录及推送绑定。
+5. 切换时暂停写入，保存最终一致快照，验证后再恢复写入。若失败，恢复配套程序、数据库、密钥和配置。恢复写入后需先保全新增数据。不要用原版 Hub 直接打开自研生产库。
 
 ## 失败时怎么处理
 

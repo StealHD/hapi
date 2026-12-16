@@ -1129,6 +1129,37 @@ describe('ApiMachineClient connect runner-state advertisement', () => {
         ioMock.mockReset()
     })
 
+    it('does not promote a client on connect or on an acknowledgement from a previous connection', async () => {
+        const handlers = new Map<string, () => void>()
+        const socket = {
+            connected: true,
+            on: (event: string, handler: () => void) => handlers.set(event, handler),
+            emit: vi.fn(), close: vi.fn()
+        }
+        ioMock.mockReturnValue(socket)
+        const client = new ApiMachineClient('cli-token', makeMachine('update-machine'))
+        const acknowledgements: Array<() => void> = []
+        vi.spyOn(client, 'updateRunnerState').mockImplementation(() =>
+            new Promise<void>(resolve => acknowledgements.push(resolve)))
+        try {
+            client.connect()
+            handlers.get('connect')!()
+            expect(socket.emit).toHaveBeenCalledWith('rpc-register', expect.any(Object))
+            expect(client.isConnected()).toBe(false)
+            handlers.get('disconnect')!()
+            handlers.get('connect')!()
+            acknowledgements[0]!()
+            await Promise.resolve()
+            expect(client.isConnected()).toBe(false)
+            acknowledgements[1]!()
+            await vi.waitFor(() => expect(client.isConnected()).toBe(true))
+            handlers.get('disconnect')!()
+            expect(client.isConnected()).toBe(false)
+        } finally {
+            client.shutdown()
+        }
+    })
+
     it('advertises piExistingSessionResume with the running state on connect', async () => {
         const machine = makeMachine('capability-machine')
         let connectHandler: () => void = () => {}

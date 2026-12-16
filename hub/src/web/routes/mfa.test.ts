@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, setSystemTime } from 'bun:test'
-import { Database } from 'bun:sqlite'
+import { createFixture } from '../../store/__fixtures__/schemaLineage'
 import { createHmac, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { mkdtempSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -333,16 +333,11 @@ describe('mobile second factor', () => {
     })
 
     it('upgrades v40 in place and never persists plaintext seeds, enrollment codes, or recovery codes', async () => {
-        const session = store.sessions.getOrCreateSession('v40', { path: '/v40' }, null, 'default')
         store.close()
-        const db = new Database(database)
-        db.exec(`ALTER TABLE push_subscriptions DROP COLUMN auth_device_id;
-            ALTER TABLE fcm_devices DROP COLUMN auth_device_id;
-            DROP TABLE mfa_accounts; DROP TABLE mfa_devices; DROP TABLE mfa_recovery;
-            DROP TABLE mfa_challenges; DROP TABLE mfa_events; DROP TABLE mfa_limits; PRAGMA user_version=40;`)
-        db.close()
+        for (const suffix of ['', '-shm', '-wal']) rmSync(database + suffix, { force: true })
+        createFixture(database, 'fork40')
         initialize()
-        expect(store.sessions.getSessionByNamespace(session.id, 'default')).toBeTruthy()
+        expect(store.sessions.getSessionByNamespace('sample', 'default')).toBeTruthy()
         const { activationCode } = issueOwnerActivation()
         const account = await enroll(key, activationCode)
         store.close()

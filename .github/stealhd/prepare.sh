@@ -4,6 +4,7 @@ set -euo pipefail
 base=$(git rev-parse HEAD)
 [[ $base == "$GITHUB_SHA" ]]
 merged=false
+upstream=
 build=true
 version() { jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' cli/package.json; }
 tag="v$(version)"
@@ -59,5 +60,6 @@ fi
 [[ v$(version) == "$tag" ]] || { echo "::error::CLI version does not match the stable release"; exit 1; }
 sha=$(git rev-parse HEAD)
 bun_version=$(jq -er '.packageManager | select(test("^bun@[0-9]+\\.[0-9]+\\.[0-9]+$")) | sub("^bun@"; "")' package.json)
+printf 'upstream=%s\n' "$upstream" >> "$GITHUB_OUTPUT"
 printf 'build=%s\nmerged=%s\nsha=%s\ntag=%s\nbun=%s\n' "$build" "$merged" "$sha" "$tag" "$bun_version" >> "$GITHUB_OUTPUT"
 printf '\nCandidate: %s · build: %s · merge: %s\n' "$sha" "$build" "$merged" >> "$GITHUB_STEP_SUMMARY"

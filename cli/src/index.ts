@@ -24,6 +24,25 @@ async function main(): Promise<void> {
     // happen before any module side effects.
     await handleDisclaimExecEntry()
     const fallbackNote = takeDisclaimFallbackNote()
+    if (process.argv[2] === '__mac-workspace-check') {
+        const { macExecutable } = await import('./runtime/macExecutable')
+        const { canDisclaimForChildren } = await import('./runtime/responsibility')
+        if (!macExecutable || fallbackNote || !canDisclaimForChildren()) {
+            console.error('Workspace access failed. Cannot verify the Mac client identity.')
+            process.exitCode = 1
+            return
+        }
+        const { checkWorkspaceRead } = await import('./runtime/macWorkspace')
+        const roots = process.argv.slice(3)
+        try {
+            checkWorkspaceRead(roots)
+            console.log('hapi-workspaces-ok ' + roots.length)
+        } catch (error) {
+            console.error(error instanceof Error ? error.message : 'Workspace access failed.')
+            process.exitCode = 1
+        }
+        return
+    }
     // Dependency-free, so `--help` and `--version` work even when HAPI_HOME cannot be created.
     const { captureLauncherPid } = await import('./runtime/launcherPid')
     captureLauncherPid()

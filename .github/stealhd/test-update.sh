@@ -59,6 +59,7 @@ export GITHUB_SHA
 GITHUB_SHA=$(git rev-parse HEAD)
 bash .github/stealhd/prepare.sh > "$root/upgrade.log" 2>&1 || { cat "$root/upgrade.log"; exit 1; }
 grep -qx 'tag=v1.1.0' "$GITHUB_OUTPUT"
+grep -qx "upstream=$(git rev-parse HEAD^2)" "$GITHUB_OUTPUT"
 grep -qx 'merged=true' "$GITHUB_OUTPUT"
 grep -qx 'build=true' "$GITHUB_OUTPUT"
 grep -qx 'bun=1.4.4' "$GITHUB_OUTPUT"
@@ -70,7 +71,7 @@ echo 'PASS merge of release preserves patch and ignores upstream release workflo
 cd "$root/privileged"
 mkdir -p "$RUNNER_TEMP/source" "$RUNNER_TEMP/packages"
 mv "$RUNNER_TEMP/candidate.bundle" "$RUNNER_TEMP/source/"
-(cd "$RUNNER_TEMP/packages"; echo mac > hapi-darwin-arm64.tar.gz; echo linux > hapi-linux-x64-baseline.tar.gz; sha256sum *.tar.gz > SHA256SUMS)
+(cd "$RUNNER_TEMP/packages"; echo mac > hapi-darwin-arm64.tar.gz; echo linux > hapi-linux-x64-baseline.tar.gz; sha256sum -- *.tar.gz > SHA256SUMS)
 echo broken >> "$RUNNER_TEMP/packages/hapi-darwin-arm64.tar.gz"
 if bash .github/stealhd/promote.sh > "$root/reject" 2>&1; then exit 11; fi
 [[ $(git ls-remote origin refs/heads/custom | cut -f1) == "$GITHUB_SHA" ]]

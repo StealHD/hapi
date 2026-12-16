@@ -1,3 +1,5 @@
+import { macExecutable } from './macExecutable'
+
 /**
  * macOS responsibility disclaim for detached HAPI processes.
  *
@@ -145,7 +147,7 @@ export async function handleDisclaimExecEntry(options: DisclaimEntryOptions = {}
             }
         }
         runDisclaimExec(
-            options.execPath ?? process.execPath,
+            options.execPath ?? macExecutable ?? process.execPath,
             reexecArgv(options.argv ?? process.argv, options.argv0 ?? process.argv0),
             loadNative,
             log

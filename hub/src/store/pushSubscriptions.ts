@@ -3,15 +3,6 @@ import type { Database } from 'bun:sqlite'
 import type { StoredPushSubscription } from './types'
 import type { MfaStore } from './mfaStore'
 
-export function migratePushAuthDevices(db: Database): void {
-    for (const table of ['push_subscriptions', 'fcm_devices']) {
-        const columns = db.prepare('PRAGMA table_info(' + table + ')').all() as Array<{ name: string }>
-        if (columns.length && !columns.some(row => row.name === 'auth_device_id')) {
-            db.exec('ALTER TABLE ' + table + ' ADD COLUMN auth_device_id TEXT')
-        }
-    }
-}
-
 /** Never treat a client-supplied push installation id as an authenticated login. */
 export function pushDeviceActive(mfa: MfaStore | undefined, namespace: string, id: string | null): boolean {
     return id ? !!mfa?.validDevice(namespace, id, 'web', false) : !mfa?.required(namespace)

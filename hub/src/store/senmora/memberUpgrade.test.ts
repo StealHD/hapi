@@ -3,29 +3,26 @@ import { Database } from 'bun:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { SCHEMA_VERSION, Store } from './index'
+import { SCHEMA_VERSION, Store } from '../index'
+import { createFixture } from '../__fixtures__/schemaLineage'
 
 it('migrates v39 without assigning old spaces, persists only digests and preserves histories and audit records', () => {
     const dir = mkdtempSync(join(tmpdir(), 'hapi-migration-v40-'))
     const path = join(dir, 'test.db')
     try {
-        const original = new Store(path)
-        const first = original.sessions.getOrCreateSession('owner', { path: '/original' }, null, 'default')
-        const old = original.sessions.getOrCreateSession('private', { path: '/legacy' }, null, 'alice')
-        original.messages.addMessage(first.id, { text: 'keep' })
-        original.close()
+        createFixture(path, 'core39')
         const before = new Database(path)
-        before.exec('DROP TABLE hub_account_events; DROP TABLE hub_accounts; PRAGMA user_version = 39')
+        before.exec("INSERT INTO sessions(id, namespace, created_at, updated_at) VALUES('private', 'alice', 1, 1)")
         before.close()
 
         const upgraded = new Store(path)
-        expect(upgraded.messages.getAllMessages(first.id)).toHaveLength(1)
-        expect(upgraded.sessions.getSessionByNamespace(old.id, 'alice')).not.toBeNull()
+        expect(upgraded.messages.getAllMessages('sample')).toHaveLength(2)
+        expect(upgraded.sessions.getSessionByNamespace('private', 'alice')).not.toBeNull()
         expect(upgraded.accounts.list()).toHaveLength(0)
         const { key, id } = upgraded.accounts.create('alice')!
         const account = upgraded.accounts.authenticate(key)!
         expect(account.namespace).not.toBe('alice')
-        expect(upgraded.sessions.getSessionByNamespace(old.id, account.namespace)).toBeNull()
+        expect(upgraded.sessions.getSessionByNamespace('private', account.namespace)).toBeNull()
         upgraded.accounts.change(id, 'disable')
         upgraded.close()
 

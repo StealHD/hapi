@@ -9,8 +9,8 @@ import { addMessage } from './messages'
 import { clearCachedStatements } from './statementCache'
 import { backfillLastUserMessageAt } from './sessionUserActivity'
 import type { StoredMessage } from './types'
-import { MFA_TABLE_SQL, MfaStore } from './mfaStore'
-import { migratePushAuthDevices } from './pushSubscriptions'
+import { MfaStore } from './mfaStore'
+import { initializeSchema } from './senmora/initialize'
 import { PushStore } from './pushStore'
 import { FcmStore } from './fcmStore'
 import { ScratchlistStore } from './scratchlistStore'
@@ -18,7 +18,7 @@ import { SessionJobsStore } from './sessionJobsStore'
 import { SessionRedirectStore } from './sessionRedirectStore'
 import { SessionStore } from './sessionStore'
 import { UserStore } from './userStore'
-import { ACCOUNT_TABLE_SQL, AccountStore } from './accountStore'
+import { AccountStore } from './accountStore'
 import { PASSKEY_CREDENTIALS_TABLE_SQL, PasskeyStore } from './passkeyStore'
 import { TurnStore } from './turnStore'
 import { SESSION_RECEIPTS_TABLE_SQL, SessionReceiptStore } from './sessionReceipts'
@@ -67,7 +67,7 @@ export {
     WorkGraphValidationError
 } from './workGraph'
 
-export const SCHEMA_VERSION: number = 41
+export const SCHEMA_VERSION: number = 39
 const REQUIRED_TABLES = [
     'sessions',
     'machines',
@@ -88,15 +88,7 @@ const REQUIRED_TABLES = [
     'session_turns',
     'session_redirects',
     'passkey_credentials',
-    'session_receipts',
-    'hub_accounts',
-    'hub_account_events',
-    'mfa_accounts',
-    'mfa_devices',
-    'mfa_challenges',
-    'mfa_recovery',
-    'mfa_limits',
-    'mfa_events'
+    'session_receipts'
 ] as const
 
 export class Store {
@@ -154,7 +146,17 @@ export class Store {
         this.db.exec('PRAGMA synchronous = NORMAL')
         this.db.exec('PRAGMA foreign_keys = ON')
         this.db.exec('PRAGMA busy_timeout = 5000')
-        this.initSchema()
+        try {
+            let upgraded: string | undefined
+            this.mfa = initializeSchema(this.db, SCHEMA_VERSION, from => {
+                upgraded = this.initSchema(from)
+            }, () => new MfaStore(this.db, dbPath))
+            // Only report completion after the extensions, MFA key and commit succeeded.
+            if (upgraded) console.log(`[Store] Database schema migration complete (${upgraded}).`)
+        } catch (error) {
+            this.db.close()
+            throw error
+        }
 
         if (dbPath !== ':memory:' && !dbPath.startsWith('file::memory:')) {
             for (const path of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
@@ -169,7 +171,6 @@ export class Store {
         this.machines = new MachineStore(this.db)
         this.messages = new MessageStore(this.db)
         this.accounts = new AccountStore(this.db)
-        this.mfa = new MfaStore(this.db, dbPath)
         this.accounts.onRevoke(namespace => this.mfa.invalidate(namespace))
         this.users = new UserStore(this.db)
         this.passkeys = new PasskeyStore(this.db)
@@ -381,9 +382,7 @@ export class Store {
         }
     }
 
-    private initSchema(): void {
-        const currentVersion = this.getUserVersion()
-
+    private initSchema(currentVersion = this.getUserVersion()): string | undefined {
         if (currentVersion === SCHEMA_VERSION) {
             this.assertRequiredTablesPresent()
             this.ensureUsageScanParserVersion()
@@ -448,11 +447,6 @@ export class Store {
             36: () => this.migrateFromV36ToV37(),
             37: () => this.migrateFromV37ToV38(),
             38: () => this.migrateFromV38ToV39(),
-            39: () => this.db.exec(ACCOUNT_TABLE_SQL),
-            40: () => this.db.transaction(() => {
-                this.db.exec(MFA_TABLE_SQL)
-                migratePushAuthDevices(this.db)
-            })(),
         }
 
         if (currentVersion !== 0 && (currentVersion > SCHEMA_VERSION || !stepMigrations[currentVersion])) {
@@ -481,7 +475,7 @@ export class Store {
             }
             this.runStepMigrations(stepMigrations, currentVersion === 26 ? 29 : currentVersion, currentVersion)
         }
-        console.log(`[Store] Database schema migration complete (${versions}).`)
+        return versions
     }
 
     /**
@@ -615,7 +609,6 @@ export class Store {
 
             CREATE TABLE IF NOT EXISTS push_subscriptions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                auth_device_id TEXT,
                 namespace TEXT NOT NULL,
                 endpoint TEXT NOT NULL,
                 p256dh TEXT NOT NULL,
@@ -627,7 +620,6 @@ export class Store {
 
             CREATE TABLE IF NOT EXISTS fcm_devices (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                auth_device_id TEXT,
                 namespace TEXT NOT NULL,
                 token TEXT NOT NULL,
                 platform TEXT NOT NULL,
@@ -686,8 +678,6 @@ export class Store {
             CREATE INDEX IF NOT EXISTS idx_session_redirects_namespace_new
                 ON session_redirects(namespace, new_id);
 
-            ${ACCOUNT_TABLE_SQL}
-            ${MFA_TABLE_SQL}
             ${PASSKEY_CREDENTIALS_TABLE_SQL}
 
 
@@ -838,17 +828,17 @@ export class Store {
         }
 
         try {
-            this.db.exec('BEGIN')
+            this.db.exec('SAVEPOINT rename_machine_state')
             this.db.exec('ALTER TABLE machines RENAME COLUMN daemon_state TO runner_state')
             this.db.exec('ALTER TABLE machines RENAME COLUMN daemon_state_version TO runner_state_version')
-            this.db.exec('COMMIT')
+            this.db.exec('RELEASE rename_machine_state')
             return
         } catch (error) {
-            this.db.exec('ROLLBACK')
+            this.db.exec('ROLLBACK TO rename_machine_state; RELEASE rename_machine_state')
         }
 
         try {
-            this.db.exec('BEGIN')
+            this.db.exec('SAVEPOINT rename_machine_state')
             this.db.exec(`
                 CREATE TABLE machines_new (
                     id TEXT PRIMARY KEY,
@@ -880,9 +870,9 @@ export class Store {
             this.db.exec('DROP TABLE machines')
             this.db.exec('ALTER TABLE machines_new RENAME TO machines')
             this.db.exec('CREATE INDEX IF NOT EXISTS idx_machines_namespace ON machines(namespace)')
-            this.db.exec('COMMIT')
+            this.db.exec('RELEASE rename_machine_state')
         } catch (error) {
-            this.db.exec('ROLLBACK')
+            this.db.exec('ROLLBACK TO rename_machine_state; RELEASE rename_machine_state')
             const message = error instanceof Error ? error.message : String(error)
             throw new Error(`SQLite schema migration v1->v2 failed: ${message}`)
         }

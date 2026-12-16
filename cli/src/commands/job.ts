@@ -1,4 +1,5 @@
 import chalk from 'chalk'
+import { macExecutable } from '@/runtime/macExecutable'
 import { spawn as spawnProcess } from 'node:child_process'
 import {
     chmodSync,
@@ -643,7 +644,7 @@ export function buildJobRunCliArgs(parsed: ParsedJobArgs): string[] {
  */
 export function getDetachSupervisorCommand(cliArgs: string[]): { command: string; args: string[] } {
     if (isBunCompiled()) {
-        return { command: process.execPath, args: cliArgs }
+        return { command: macExecutable ?? process.execPath, args: cliArgs }
     }
     return getHappyCliCommand(cliArgs)
 }

@@ -3,6 +3,7 @@
  * Used by CLI commands to interact with running runner
  */
 
+import { macExecutable } from '@/runtime/macExecutable';
 import { logger } from '@/ui/logger';
 import { clearRunnerState, readRunnerState, readSettings } from '@/persistence';
 import { Metadata } from '@/api/types';
@@ -17,7 +18,7 @@ import { hashRunnerCliApiToken, hashRunnerExtraHeaders, isRunnerStateCompatibleW
 export function getInstalledCliMtimeMs(): number | undefined {
   if (isBunCompiled()) {
     try {
-      return statSync(process.execPath).mtimeMs;
+      return statSync(macExecutable ?? process.execPath).mtimeMs;
     } catch {
       return undefined;
     }

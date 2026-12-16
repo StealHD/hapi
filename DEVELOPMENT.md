@@ -27,6 +27,11 @@
 | 原生协议样本 | 生成器或输入变动时运行 `bun run gen:fixtures`，再用 `git diff -- shared/fixtures` 检查预期变化。原生验收使用 [iOS 检查](ios/README.md)与 [Android 检查](android/README.md)。 |
 | Fork 更新与发布脚本 | `bash .github/stealhd/test-update.sh` 在临时仓库验证升级流程。适用范围见 [Fork 维护说明](FORK.md)。 |
 
+## 跨版本验收
+
+- Hub 迁移在完整 Git 检出中运行 `bash .github/stealhd/check-schema.sh`。新增扩展只追加自研脚本和摘要。候选测试、历史样本来源和隔离恢复见 [Fork 数据库维护](FORK.md#hub-数据库怎样跟进官方)。
+- 升级前按[设备实际安装的提交判断范围](FORK.md#先判断设备是否需要更新)。Mac 的普通客户端先在安装路径[验证工作区权限](cli/scripts/mac-permissions/README.md)，激活前需检查所有原工作区。所有测试都使用独立的 Hub、配置与测试项目。
+
 ## 维护开发记录
 
 [AGENTS.md](AGENTS.md) 是协作入口，[project-controls.json](project-controls.json) 指定现状、架构、接口、Runner 能力和 Fork 决策各自的维护位置。[WORKLOG.md](WORKLOG.md) 每项持久改动记录一次结果，区分本地验证、分支合入和实际部署。

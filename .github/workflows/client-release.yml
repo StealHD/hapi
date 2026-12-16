@@ -33,9 +33,12 @@ jobs:
         with:
           bun-version: ${{ steps.source.outputs.bun }}
       - run: bun install --frozen-lockfile
+      - name: Check Hub schema compatibility before packaging
+        run: bash .github/stealhd/check-schema.sh
       - name: Check client, Runner and auth
         run: |
           bash .github/stealhd/client/test-publish.sh
+          bun test ./scripts/tooling/runner-update-plan.test.ts
           bun run typecheck:cli
           cd cli
           bun run tools:unpack

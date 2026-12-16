@@ -49,7 +49,7 @@ The hub is the central service that connects everything:
 - **HTTP API** - RESTful endpoints for sessions, messages, permissions
 - **Socket.IO** - Real-time bidirectional communication with CLI
 - **SSE (Server-Sent Events)** - Live updates pushed to web and native clients
-- **SQLite Database** - Persistent storage for sessions and messages
+- **SQLite Database** - Persistent storage for sessions and messages. This fork tracks upstream schema steps and local account and MFA extensions separately. The Hub checks both before serving requests. See the [fork migration guide](https://github.com/StealHD/hapi/blob/pr/FORK.md) before changing Hub builds.
 - **Telegram Bot** - Notifications and Mini App integration
 
 ### Web App

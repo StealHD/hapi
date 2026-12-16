@@ -169,6 +169,7 @@ separate `HAPI_HOME` when the Hub stores only an owner key hash.
 
 ### Runner management
 
+- `hapi runner check-access --workspace-root <path>` - On a compiled Mac client, verify each selected folder locally without replacing the Runner. The command may prompt for folder access. Use the same explicit roots on startup.
 - `hapi runner start` - Replace any existing runner and start a detached process with the supplied flags/environment.
 - `hapi runner stop` - Stop runner gracefully; agent sessions stay alive.
 - `hapi runner start-sync` - Run in the foreground (for a process supervisor).

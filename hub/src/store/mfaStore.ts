@@ -4,33 +4,6 @@ import type { SecurityOverview, TrustedDevice } from '@hapi/protocol/apiTypes'
 import { getConfiguration } from '../configuration'
 import { base32, checkSignature, digest, recoveryCodes, SeedEncryption, ticket, validStep } from './mfaCrypto'
 
-export const MFA_TABLE_SQL = `
-    CREATE TABLE IF NOT EXISTS mfa_accounts(
-        ns TEXT PRIMARY KEY, required INTEGER NOT NULL DEFAULT 0,
-        seed TEXT, last_step INTEGER NOT NULL DEFAULT -1,
-        activation TEXT, activation_until INTEGER, generation INTEGER NOT NULL DEFAULT 0
-    );
-    CREATE TABLE IF NOT EXISTS mfa_devices(
-        id TEXT PRIMARY KEY, ns TEXT NOT NULL, uid INTEGER NOT NULL,
-        version TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL,
-        created INTEGER NOT NULL, seen INTEGER NOT NULL, expiry INTEGER,
-        spki TEXT, token_hash TEXT UNIQUE, machine TEXT
-    );
-    CREATE INDEX IF NOT EXISTS mfa_devices_ns ON mfa_devices(ns);
-    CREATE TABLE IF NOT EXISTS mfa_challenges(
-        id TEXT PRIMARY KEY, ns TEXT NOT NULL, kind TEXT NOT NULL,
-        version TEXT NOT NULL, expiry INTEGER NOT NULL, payload TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS mfa_challenges_expiry ON mfa_challenges(expiry);
-    CREATE TABLE IF NOT EXISTS mfa_recovery(ns TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY(ns, hash));
-    CREATE TABLE IF NOT EXISTS mfa_limits(scope TEXT PRIMARY KEY, attempts INTEGER NOT NULL, until_ms INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS mfa_events(
-        ns TEXT NOT NULL, at INTEGER NOT NULL, action TEXT NOT NULL,
-        ip TEXT NOT NULL, result TEXT NOT NULL, device TEXT
-    );
-    CREATE INDEX IF NOT EXISTS mfa_events_ns ON mfa_events(ns, at);
-`
-
 const MINUTE = 60_000
 const TRUST_MS = 30 * 24 * 60 * MINUTE
 export type Identity = { namespace: string; userId: number; authVersion?: number; firstName?: string }

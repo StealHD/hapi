@@ -11,83 +11,6 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
     "verification"
   ],
   "recorded_on": "2026-12-13",
-  "result": "PWA 浏览页从当前按钮展开主机和根目录菜单，空间不足时向上展开。会话发送框按底部安全区留白，键盘弹出后保留 12px。",
-  "status": "completed",
-  "task_id": "2026-12-13-pwa-workspace-picker-composer-inset",
-  "unresolved": [
-    "iPhone 主屏幕的实际触控和键盘手感待真机确认。"
-  ],
-  "validation": [
-    "Web 类型检查与生产构建通过，363 项定向单测通过。",
-    "Chrome 和 WebKit 共 36 项界面用例通过。验证 320px 大字号、旋转、菜单选择与关闭、创建表单选项，以及键盘弹出和收起时的发送框间距。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
-    "verification"
-  ],
-  "recorded_on": "2026-12-13",
-  "result": "PWA 的会话输入框悬浮在滚动消息上方，底部空白处可滑动消息。输入框随草稿、附件和安全区变化自动留出空间，已读判断和定位使用可阅读区域。",
-  "status": "completed",
-  "task_id": "2026-12-13-hapi-pwa-floating-composer",
-  "unresolved": [
-    "WebKit 上从设置页返回列表时偶发 20px 滚动偏差，在本次变更前也可复现。iPhone 真机手感待验收。"
-  ],
-  "validation": [
-    "Web 类型检查和 370 项相关单测通过。",
-    "Chrome 和 WebKit 在模拟移动设备上两轮验证发送框安全间距、消息从玻璃层后滚过、输入多行后末行可见及顶栏折射。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
-    "verification"
-  ],
-  "recorded_on": "2026-12-13",
-  "result": "Web 和 PWA 使用 Inkite 品牌。主屏幕、浏览器标签页和最近会话使用飞翼图形，登录页、桌面会话空白区和关于页显示完整字标。四种界面语言同步更新，保留 HAPI 上游项目和原生客户端标识。",
-  "status": "completed",
-  "task_id": "2026-12-13-inkite-web-brand",
-  "unresolved": [
-    "已安装的 iPhone 主屏幕图标更新效果待真机确认。"
-  ],
-  "validation": [
-    "Web 正式构建和类型检查通过。全量单测 5279 项通过，另有 1 项已有的预期失败。",
-    "Chrome 和 WebKit 的 24 项界面测试通过，已核对深浅色标志、会话标题、九个 PWA 图标声明及 Apple 触控图标。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
-    "verification"
-  ],
-  "recorded_on": "2026-12-13",
-  "result": "放大 Inkite 主屏幕图标，保留自适应图标的安全边距。为安装清单和 Apple 触控图标生成按内容命名的 PNG，补齐两个默认 Apple 地址。",
-  "status": "completed",
-  "task_id": "2026-12-13-inkite-pwa-icon-refresh",
-  "unresolved": [
-    "已安装的 iPhone 主屏幕图标更新仍需真机确认。"
-  ],
-  "validation": [
-    "Web 和 Vite 配置类型检查通过，PWA 更新及标题相关测试 17 项通过。",
-    "生产构建核对 9 个清单图标和 Apple 图标的尺寸、内容摘要、旧 URL 与离线预缓存，安装入口和范围保持不变。",
-    "自适应图标在 192 和 512 两种尺寸的翼尖均在圆形安全区以内。"
-  ]
-}
-```
-
-```json
-{
-  "control_topics": [
-    "verification"
-  ],
-  "recorded_on": "2026-12-13",
   "result": "最近会话、主机分组、项目列表、主机筛选和会话标题使用主机目录的在线状态，绿实点表示在线，灰空心点表示离线。未知主机不显示状态，读屏仍可获取说明。",
   "status": "completed",
   "task_id": "2026-12-13-inkite-session-host-presence",
@@ -388,6 +311,92 @@ Entries are maintained by `worklogctl.py`; read-only and no-op tasks are not log
   "validation": [
     "全仓类型检查和 Web 构建通过。Web 5338 项通过，另有 1 项预期失败。Hub 2584 项通过、3 项跳过。Shared 649 项、Relay 118 项通过。",
     "Chrome 和 WebKit 手机视口共 82 项通过，另验证菜单、短视口、归档列表长按和详情取消归档均符合预期。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "architecture",
+    "capabilities",
+    "decisions",
+    "interface",
+    "phase",
+    "verification"
+  ],
+  "recorded_on": "2026-12-16",
+  "result": "Hub 自研迁移独立记账，保留历史库文件头并在同一事务核验扩展与 MFA 密钥。候选更新与发布前检查官方迁移和扩展历史。Mac 预下载和明确激活分开，子进程固定版本，连接确认后才切换。独立签名宿主与手机验收工具仅用于本地实验。本分支未提交、未推送、未部署。",
+  "status": "partial",
+  "task_id": "2026-12-16-senmora-migration-runner-continuity",
+  "unresolved": [
+    "还需在用户在场时验证真实手机、Mac 文稿权限与跨登录保留。实验宿主的运行时通用模式需要单独加固，正式安装器暂不接入。",
+    "Windows 原生、正式库副本、线上升级和生产回退未验证。上游开发版 Web 和 iOS 仅完成冲突预警。"
+  ],
+  "validation": [
+    "全仓类型检查通过。CLI 6458、Hub 2639、Web 5338、Shared 649、Relay 118 项通过，共 46 项跳过，1 项预期失败。Runner 集成 16 项通过、10 项跳过。",
+    "历史样本、v42 隔离迁移、失败回滚与旧版密钥恢复通过。发布前检查 70 项、模拟更新与错误发布拦截、文档构建均通过。",
+    "WebKit 手机视口两次换版后保持原会话和收发。固定宿主两次更包及回退通过。Mac 成员版实际暂存激活、Linux x86-64 容器和 Wine 11 下 Windows x64 安装测试通过。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "decisions",
+    "verification"
+  ],
+  "recorded_on": "2026-12-16",
+  "result": "Mac 实验宿主单独锁定 AOT 编译器，在产物交付前实测通用脚本入口关闭。加固包验签、环境和命令校验，子进程逐个回传包摘要，补充临时 GUI 演练。正式构建仍用 Bun 1.4.4，未切换任何正式设备或服务。",
+  "status": "completed",
+  "task_id": "2026-12-16-mac-host-hardening",
+  "unresolved": [
+    "此前真实文稿授权结果属于旧实验宿主。本轮加固版使用临时项目，文稿授权及跨登录需在场复验。实验性 AOT 和成员版实机路径待进一步验证，尚未接入正式安装器。"
+  ],
+  "validation": [
+    "类型检查及实验脚本检查通过。定向 48 项，CLI 全量 6463 项通过、43 项跳过，集成 16 项通过、10 项跳过。",
+    "完整版和成员版各拒绝 13 个异常样本。完整版直接启动和临时 LaunchAgent 各完成两次升级及回退，8 个 Runner 进程、16 条模拟回复、五类进程包摘要及 MCP 握手、后台自检均通过。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "decisions",
+    "verification"
+  ],
+  "recorded_on": "2026-12-16",
+  "result": "已按用户选择取消固定宿主、签名功能包及 AOT 编译实验，删除相关源码和本机实验产物。普通 Mac 成员版可在首次安装时选项目检查目录权限，完整版和成员版均可本地复检。激活前使用候选程序检查全部原工作区，失败保留旧进程。未提交、推送或部署。",
+  "status": "partial",
+  "task_id": "2026-12-16-mac-install-workspace-preflight",
+  "unresolved": [
+    "还需本人在 Mac 前验证真实文稿提示的时机与次数。临时目录和文件系统拒绝测试不代替系统弹窗。Windows 原生与生产切换未执行。"
+  ],
+  "validation": [
+    "类型检查和 124 项定向测试通过。CLI 全量首次有一项上下文统计失败，重跑该文件 147 项和全量 6455 项通过，43 项跳过。集成 16 项通过、10 项跳过。",
+    "Mac 完整版临时 GUI 两次启动共 4 条模拟回复通过。普通成员版在隔离 HTTPS Hub 上验证双目录拒绝后旧进程可用、恢复后免重复下载、停止状态保持。三平台包摘要、Mac 原生和 Linux 容器测试通过。"
+  ]
+}
+```
+
+```json
+{
+  "control_topics": [
+    "decisions",
+    "verification"
+  ],
+  "recorded_on": "2026-12-16",
+  "result": "正式 Hub 已切至 1.4.6-hub-compat.1。以 pr 的 4dcae621 及本地 Hub 补丁构建，保留 1.4.6 网页与 CLI。历史自研 v41 已识别为官方 v39 加两项独立扩展，原文件头保留 41。未新增提交、标签或 GitHub 发布。",
+  "status": "completed",
+  "task_id": "2026-12-16-hub-compat-production",
+  "unresolved": [
+    "Hub 产物包含本地未发布补丁，下一次发布需包含独立迁移逻辑并核对实际运行清单。真实手机网络未另测。恢复写入后不可直接回灌旧快照。"
+  ],
+  "validation": [
+    "Hub 类型检查、2639 项 Hub 测试和 70 项迁移检查通过。生产一致性副本在私有网络中完成升级、重开、旧程序兼容读取和原快照恢复。首次推送选项写回差异已定位，去除演练环境覆盖后配置逐字节一致。",
+    "14:24 正式切换，停写 19.28 秒。原 27 张业务表无行差异，1192 条会话及 39806 条消息的内容、设备与 MFA 验证通过。原设备自动重连，已有认证继续有效，34 项公网资源符合原版本。"
   ]
 }
 ```

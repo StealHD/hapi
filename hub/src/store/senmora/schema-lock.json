@@ -1,0 +1,8 @@
+{
+    "upstream": "12f090e00f937ff0e7860ad85b97273e20645bae",
+    "version": 39,
+    "extensions": [
+        { "id": "001_accounts", "checksum": "121c0d8f82907948f6b568107e6cc19d37744f30fc903056c8a695f5f20de7be" },
+        { "id": "002_mfa_push", "checksum": "8bff43802cd3bab67d961bf00356aa27b2d2d0629d666563ad2e18ca64dfbf1d" }
+    ]
+}

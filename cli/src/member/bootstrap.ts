@@ -9,7 +9,7 @@ async function main() {
         console.log(`hapi-senmora ${HAPI_CLIENT_TAG} ${HAPI_CLIENT_SHA}`)
         return
     }
-    const { clientPaths, install, readHub, update } = await import('./install')
+    const { clientPaths, hubOrigin, install, readHub, update, updateMode } = await import('./install')
     const paths = clientPaths()
     process.env.HAPI_HOME = paths.home
     process.env.HAPI_SENMORA_CLIENT_TAG = HAPI_CLIENT_TAG
@@ -17,15 +17,42 @@ async function main() {
     delete process.env.HAPI_API_FALLBACK_URLS
     delete process.env.HAPI_EXTRA_HEADERS_JSON
     delete process.env.HAPI_CLI_EXECUTABLE
+    // A fresh installation has no binding yet. The probe never connects to the Hub.
+    if (args[0] === '__mac-workspace-check') {
+        await import('../bootstrap')
+        return
+    }
     if (args[0] === 'install') {
-        if (args.length !== 2) throw new Error('Usage: hapi install <https://hub>')
-        await install(paths, HAPI_CLIENT_TAG, args[1])
+        if (!args[1]) throw new Error('Usage: hapi install <https://hub> [--workspace-root <directory>]')
+        const { macWorkspaceArgs } = await import('@/runtime/macWorkspace')
+        const hub = hubOrigin(args[1])
+        const roots = macWorkspaceArgs(args.slice(2))
+        if (process.platform === 'darwin' && !roots.length && process.stdin.isTTY && process.stdout.isTTY) {
+            const { createInterface } = await import('node:readline/promises')
+            const prompt = createInterface({ input: process.stdin, output: process.stdout })
+            try {
+                const dir = (await prompt.question('Project folder to check now (absolute path, Enter to defer): ')).trim()
+                if (dir) roots.push(...macWorkspaceArgs(['--workspace-root', dir]))
+            } finally {
+                prompt.close()
+            }
+        }
+        await install(paths, HAPI_CLIENT_TAG, hub, process.execPath, roots)
+        if (process.platform === 'darwin' && !roots.length) {
+            console.log('Workspace access not checked. Before leaving, run hapi-senmora runner check-access --workspace-root <absolute directory>.')
+        }
         console.log('After auth login, run projects enable to sync Codex projects and read conversations from this device.')
         return
     }
     if (['help', '-h', '--help'].includes(args[0])) {
         console.log('hapi install <https://hub>    Install this client for the current user')
-        console.log('hapi-senmora update [--check] Check or install the latest stable client')
+        console.log('hapi-senmora update --check   Check the latest stable version')
+        if (process.platform === 'darwin') {
+            console.log('Mac setup: append --workspace-root <absolute directory> to install to verify access now.')
+            console.log('hapi-senmora runner check-access --workspace-root <directory>   Check without restarting')
+            console.log('hapi-senmora update           Download and verify only. Keep the current Runner.')
+            console.log('hapi-senmora update --activate client-vX.Y.Z   Install a staged release while at this Mac')
+        } else console.log('hapi-senmora update           Install the latest stable version')
         console.log('hapi-senmora projects status | enable [--home <directory>] | disable')
         console.log('hapi-senmora auth login      Authorize this Runner with your Key and phone code when required')
         console.log(process.platform === 'win32'
@@ -40,12 +67,10 @@ async function main() {
         return configureProjects(args.slice(1), paths.home)
     }
     if (args[0] === 'update') {
-        if (args.length > 2 || (args.length === 2 && args[1] !== '--check')) {
-            throw new Error('Usage: hapi-senmora update [--check]')
-        }
+        const mode = updateMode(args.slice(1))
         const { ensureLoopbackProxyBypass } = await import('@/utils/proxyEnv')
         ensureLoopbackProxyBypass()
-        return update(paths, HAPI_CLIENT_TAG, args[1] === '--check')
+        return update(paths, HAPI_CLIENT_TAG, mode)
     }
     if (['hub', 'server'].includes(args[0])) throw new Error('This client connects to an existing Hub')
     if (process.platform !== 'win32' && args[0] === 'runner' && ['start', 'start-sync'].includes(args[1]) &&

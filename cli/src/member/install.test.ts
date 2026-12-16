@@ -4,9 +4,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clientPaths, hubOrigin, install, update } from './install'
+import { clientPaths, hubOrigin, install, update, updateMode } from './install'
 import { clientTarget, latestClient, newer } from './release'
 import { pauseRunner, restartArgs, resumeRunner } from './runner'
+import { verifyMacWorkspaces } from '@/runtime/macWorkspace'
+
+vi.mock('@/runtime/macWorkspace', async (original) => ({
+    ...await original<typeof import('@/runtime/macWorkspace')>(),
+    verifyMacWorkspaces: vi.fn()
+}))
 
 vi.mock('./runner', async (original) => ({
     ...await original<typeof import('./runner')>(),
@@ -19,6 +25,21 @@ const nextTag = 'client-v1.0.10'
 const hub = 'https://example.invalid:3445'
 
 describe('member channel', () => {
+    it('stages on macOS, requires an explicit tag and leaves other update commands unchanged', () => {
+        expect(updateMode([], 'darwin')).toBe('stage')
+        expect(updateMode(['--check'], 'darwin')).toBe('check')
+        expect(updateMode(['--activate', nextTag], 'darwin')).toEqual({ activate: nextTag })
+        expect(updateMode(['--activate', nextTag, '--workspace-root', tmpdir()], 'darwin'))
+            .toEqual({ activate: nextTag, roots: [tmpdir()] })
+        for (const args of [['--activate', nextTag, '--other'], ['--activate'], ['--activate', '../x'], ['--force']]) {
+            expect(() => updateMode(args, 'darwin')).toThrow()
+        }
+        for (const platform of ['win32', 'linux'] as const) {
+            expect(updateMode([], platform)).toBe('install')
+            expect(() => updateMode(['--activate', nextTag], platform)).toThrow()
+        }
+    })
+
     it('compares stable versions numerically and refuses non-client tags', () => {
         expect(newer(nextTag, oldTag)).toBe(true)
         expect(newer(oldTag, nextTag)).toBe(false)
@@ -101,12 +122,48 @@ describe.skipIf(!['darwin-arm64', 'linux-x64'].includes(`${process.platform}-${p
         return execFileSync(paths.launcher, ['--version'], { env: { HOME: user }, encoding: 'utf8' }).split(' ')[1]
     }
 
+    it('checks the final binary before publishing and can retry a failed installation', async () => {
+        const fresh = clientPaths(join(user, 'fresh'))
+        const project = join(user, 'project')
+        const executable = join(fresh.root, nextTag, fresh.binary)
+        vi.mocked(verifyMacWorkspaces).mockImplementationOnce(async (path, roots) => {
+            expect(path).toBe(executable)
+            expect(roots).toEqual([project])
+            expect(existsSync(path)).toBe(true)
+            expect(existsSync(fresh.launcher)).toBe(false)
+            throw new Error('permission denied')
+        })
+        await expect(install(fresh, nextTag, hub, binary(nextTag), [project])).rejects.toThrow('permission denied')
+        for (const file of [fresh.origin, fresh.current, fresh.launcher, executable]) expect(existsSync(file)).toBe(false)
+        await install(fresh, nextTag, hub, binary(nextTag), [project])
+        await install(fresh, nextTag, hub, binary(nextTag), [project])
+        expect(verifyMacWorkspaces).toHaveBeenCalledTimes(3)
+        expect(existsSync(fresh.launcher)).toBe(true)
+    })
+
+    it('does not preflight on download or stop the old client on a refused activation', async () => {
+        fakeRelease()
+        await update(paths, oldTag, 'stage')
+        expect(verifyMacWorkspaces).not.toHaveBeenCalled()
+        vi.mocked(pauseRunner).mockImplementationOnce(async (_home, _tag, _hub, check) => {
+            await check!([tmpdir()])
+            throw new Error('must not stop')
+        })
+        vi.mocked(verifyMacWorkspaces).mockRejectedValueOnce(new Error('folder denied'))
+        await expect(update(paths, oldTag, { activate: nextTag, roots: [user] })).rejects.toThrow('folder denied')
+        expect(verifyMacWorkspaces).toHaveBeenCalledWith(join(paths.root, nextTag, paths.binary), [tmpdir(), user])
+        expect(resumeRunner).not.toHaveBeenCalled()
+        expect(active()).toBe(oldTag)
+        expect(existsSync(paths.pending)).toBe(true)
+        expect(existsSync(join(paths.root, nextTag))).toBe(false)
+    })
+
     it('checks without downloading and never downgrades', async () => {
         const check = fakeRelease()
-        await update(paths, oldTag, true)
+        await update(paths, oldTag, 'check')
         expect(check).toHaveBeenCalledTimes(1)
         const older = fakeRelease({ tag_name: 'client-v0.9.9' })
-        await update(paths, oldTag, false)
+        await update(paths, oldTag, 'install')
         expect(older).toHaveBeenCalledTimes(1)
         expect(active()).toBe(oldTag)
         expect(pauseRunner).not.toHaveBeenCalled()
@@ -123,7 +180,7 @@ describe.skipIf(!['darwin-arm64', 'linux-x64'].includes(`${process.platform}-${p
 
     it('rejects corrupt archives before touching the Runner or current version', async () => {
         fakeRelease({}, 'sha256:' + '0'.repeat(64))
-        await expect(update(paths, oldTag, false)).rejects.toThrow('SHA-256')
+        await expect(update(paths, oldTag, 'install')).rejects.toThrow('SHA-256')
         expect(active()).toBe(oldTag)
         expect(pauseRunner).not.toHaveBeenCalled()
         expect(readdirSync(paths.root).some(p => p.startsWith('.update-'))).toBe(false)
@@ -131,7 +188,7 @@ describe.skipIf(!['darwin-arm64', 'linux-x64'].includes(`${process.platform}-${p
 
     it('switches binaries without starting a stopped Runner or changing personal settings', async () => {
         const fetch = fakeRelease()
-        await update(paths, oldTag, false)
+        await update(paths, oldTag, 'install')
         expect(active()).toBe(nextTag)
         expect(existsSync(join(paths.root, oldTag, paths.binary))).toBe(true)
         expect(resumeRunner).not.toHaveBeenCalled()
@@ -143,9 +200,9 @@ describe.skipIf(!['darwin-arm64', 'linux-x64'].includes(`${process.platform}-${p
     it('defers a busy Runner and retries after it becomes idle', async () => {
         fakeRelease()
         vi.mocked(pauseRunner).mockRejectedValueOnce(new Error('busy')).mockResolvedValueOnce(args)
-        await expect(update(paths, oldTag, false)).rejects.toThrow('busy')
+        await expect(update(paths, oldTag, 'install')).rejects.toThrow('busy')
         expect(active()).toBe(oldTag)
-        await update(paths, oldTag, false)
+        await update(paths, oldTag, 'install')
         expect(active()).toBe(nextTag)
         expect(resumeRunner).toHaveBeenCalledExactlyOnceWith(paths.home, join(paths.root, nextTag, paths.binary), nextTag, args)
     })
@@ -154,10 +211,56 @@ describe.skipIf(!['darwin-arm64', 'linux-x64'].includes(`${process.platform}-${p
         fakeRelease()
         vi.mocked(pauseRunner).mockResolvedValueOnce(args)
         vi.mocked(resumeRunner).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined)
-        await expect(update(paths, oldTag, false)).rejects.toThrow('offline')
+        await expect(update(paths, oldTag, 'install')).rejects.toThrow('offline')
         expect(active()).toBe(oldTag)
         expect(resumeRunner).toHaveBeenLastCalledWith(paths.home, join(paths.root, oldTag, paths.binary), oldTag, args)
         expect(existsSync(join(paths.root, nextTag))).toBe(false)
+    })
+
+    it('only stages on Mac and keeps the known-good launcher through reconnect', async () => {
+        const fetch = fakeRelease()
+        const settings = readFileSync(join(paths.home, 'settings.json'))
+        await update(paths, oldTag, updateMode([], 'darwin'))
+        expect(readFileSync(paths.pending).equals(archive)).toBe(true)
+        expect(active()).toBe(oldTag)
+        expect(existsSync(join(paths.root, nextTag))).toBe(false)
+        expect(pauseRunner).not.toHaveBeenCalled()
+        expect(resumeRunner).not.toHaveBeenCalled()
+        vi.mocked(pauseRunner).mockResolvedValueOnce(args)
+        vi.mocked(resumeRunner).mockImplementationOnce(async () => {
+            expect(active()).toBe(oldTag)
+            return undefined
+        })
+        await update(paths, oldTag, { activate: nextTag })
+        expect(fetch).toHaveBeenCalledTimes(3)
+        expect(active()).toBe(nextTag)
+        expect(existsSync(paths.pending)).toBe(false)
+        expect(existsSync(join(paths.root, oldTag, paths.binary))).toBe(true)
+        expect(readFileSync(join(paths.home, 'settings.json')).equals(settings)).toBe(true)
+    })
+
+    it('refuses absent, stale or changed staged bytes before touching the Runner', async () => {
+        fakeRelease()
+        await expect(update(paths, oldTag, { activate: nextTag })).rejects.toThrow('stage')
+        await update(paths, oldTag, 'stage')
+        await expect(update(paths, oldTag, { activate: 'client-v1.0.11' })).rejects.toThrow('differs')
+        writeFileSync(paths.pending, Buffer.alloc(archive.length))
+        await expect(update(paths, oldTag, { activate: nextTag })).rejects.toThrow('SHA-256')
+        expect(pauseRunner).not.toHaveBeenCalled()
+        expect(active()).toBe(oldTag)
+    })
+
+    it('keeps the staged release available after failed activation and rolls back to the old Runner', async () => {
+        fakeRelease()
+        await update(paths, oldTag, 'stage')
+        vi.mocked(pauseRunner).mockResolvedValueOnce(args)
+        vi.mocked(resumeRunner).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined)
+        await expect(update(paths, oldTag, { activate: nextTag })).rejects.toThrow('offline')
+        expect(active()).toBe(oldTag)
+        expect(existsSync(paths.pending)).toBe(true)
+        expect(resumeRunner).toHaveBeenLastCalledWith(paths.home, join(paths.root, oldTag, paths.binary), oldTag, args)
+        await update(paths, oldTag, { activate: nextTag })
+        expect(active()).toBe(nextTag)
     })
 
     it('preserves unknown existing launchers', async () => {

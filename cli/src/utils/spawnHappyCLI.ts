@@ -25,6 +25,7 @@
  * the appropriate command and arguments.
  */
 
+import { macExecutable } from '@/runtime/macExecutable';
 import { spawn, spawnSync, SpawnOptions, type ChildProcess } from 'child_process';
 import { join, isAbsolute, resolve, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -171,6 +172,7 @@ function resolveInvokedCwd(cwd: SpawnOptions['cwd']): string {
 }
 
 export function resolveHappyCliExecutable(): string {
+  if (macExecutable) return macExecutable;
   const override = process.env[HAPI_CLI_EXECUTABLE_ENV]?.trim();
   if (override && isCrossPlatformAbsolutePath(override) && existsSync(override)) {
     return override;
@@ -247,7 +249,11 @@ export function spawnHappyCLI(args: string[], options: SpawnOptions = {}): Child
   // A detached process outlives its spawner. On macOS, when the spawner's
   // responsible process goes away with it (launchd-managed runner, or its npm
   // launcher), the child must not keep it (see runtime/disclaimExec.ts).
-  const disclaimResponsibility = shouldDisclaimResponsibility(process.platform, options.detached, canDisclaimForChildren);
+  // A checked Mac Runner must request access as the installed client, just
+  // like its preflight. Do not transfer the terminal's permissions instead.
+  const checkedRunner = macExecutable && options.detached && args[0] === 'runner'
+    && args[1] === 'start-sync' && args.includes('--workspace-root');
+  const disclaimResponsibility = checkedRunner || shouldDisclaimResponsibility(process.platform, options.detached, canDisclaimForChildren);
   logger.debug(`[SPAWN HAPI CLI] Spawning: ${fullCommand}${disclaimResponsibility ? ' (macOS responsibility disclaim requested)' : ''}`);
 
   const compiledMode = isBunCompiled();

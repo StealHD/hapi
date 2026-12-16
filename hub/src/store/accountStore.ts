@@ -2,25 +2,6 @@ import type { MemberAction } from '@hapi/protocol/apiTypes'
 import type { Database } from 'bun:sqlite'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 
-export const ACCOUNT_TABLE_SQL = `
-    CREATE TABLE IF NOT EXISTS hub_accounts (
-        id INTEGER PRIMARY KEY,
-        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-        namespace TEXT NOT NULL UNIQUE CHECK(namespace <> 'default'),
-        key_hash TEXT NOT NULL UNIQUE,
-        status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'disabled')),
-        auth_version INTEGER NOT NULL DEFAULT 1,
-        created_at INTEGER NOT NULL,
-        last_active_at INTEGER
-    );
-    CREATE TABLE IF NOT EXISTS hub_account_events (
-        id INTEGER PRIMARY KEY,
-        account_id INTEGER NOT NULL REFERENCES hub_accounts(id),
-        action TEXT NOT NULL,
-        created_at INTEGER NOT NULL
-    );
-`
-
 type Account = {
     id: number
     username: string

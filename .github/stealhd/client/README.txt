@@ -8,7 +8,21 @@ HAPI Senmora 客户端
 首次安装
 从 https://github.com/StealHD/hapi/releases/latest 下载对应 ZIP 和 SHA256SUMS。核对 ZIP 的 SHA-256，完整解压，在解压目录中打开终端。可把 PROMPT.txt 发给本机 Codex 协助操作。将下面的 https://hub.example.org 替换为管理员给出的地址（保留端口），项目路径换成自己允许使用的目录。
 
-macOS / Linux
+macOS 首次配置
+  ./hapi install https://hub.example.org --workspace-root "/absolute/path/to/project"
+  ~/.local/bin/hapi-senmora auth login
+  ~/.local/bin/hapi-senmora usage --json >/dev/null
+  ~/.local/bin/hapi-senmora runner start --workspace-root "/absolute/path/to/project"
+  ~/.local/bin/hapi-senmora runner status
+
+在 Mac 前完成以上步骤。同一次安装可重复指定 --workspace-root，启动时使用相同的项目路径。每个要使用的受保护位置都要明确选择，如“文稿”内的项目。程序从安装路径尝试列出这些目录，系统提示时核对 hapi 及所需位置，由本人允许。此检查不打开项目文件，不把目录内容发到 Hub，不需要完全磁盘访问。安装阶段不保存项目选择，不扩大远程访问范围。
+
+交互安装时未带路径会询问，回车可延后。非交互安装省略路径只安装程序。延后、目录变更或要复检时运行以下命令，不会停止 Runner。
+  ~/.local/bin/hapi-senmora runner check-access --workspace-root "/absolute/path/to/project"
+
+拒绝后可在「系统设置 → 隐私与安全 → 文件与文件夹」检查权限，确认项目存在，重试安装或复检。多目录报错按选择顺序定位。目录检查通过仅表示能读取选定目录。登录后请在网页实际验证项目浏览、打开原会话和新建会话，确认都能使用再离开。
+
+Linux
   ./hapi install https://hub.example.org
   ~/.local/bin/hapi-senmora auth login
   ~/.local/bin/hapi-senmora usage --json >/dev/null
@@ -46,6 +60,7 @@ Windows 启用同步后，手机可以浏览本机 Codex 正式项目的根目�
 Windows 1.2 已启用同步的用户直接更新客户端。新版 Runner 上线后自动使用原来选中的 Codex 数据目录和手动工作区。
 
 检查和安装更新
+Mac 请先查看 ~/.local/bin/hapi-senmora --help。没有 --activate 的旧版会直接安装更新，首次切换必须人在电脑旁。支持 --activate 的 Mac 执行 update 只下载和校验，不会更换运行中或下次登录的版本。在电脑旁按输出执行 ~/.local/bin/hapi-senmora update --activate client-vX.Y.Z，使用提示中的实际标签。激活前由新版本逐个检查当前工作区，替换程序可能再次弹窗。旧 Runner 已停止时，激活命令还需加 --workspace-root "/absolute/path/to/project"，完成后仍保持停止。检查失败保留旧版和暂存包，处理后重试。激活后再次确认远程会话可用。Linux 执行 update 直接安装。
   ~/.local/bin/hapi-senmora update --check
   ~/.local/bin/hapi-senmora update
 Windows CMD 中执行 "%HAPI_CMD%" update --check 或 "%HAPI_CMD%" update。

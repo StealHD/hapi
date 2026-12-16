@@ -3,6 +3,8 @@ import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, resolve } from 'node:path'
 import { startRunner } from '@/runner/run'
+import { macExecutable } from '@/runtime/macExecutable'
+import { checkWorkspaceRead, verifyMacWorkspaces } from '@/runtime/macWorkspace'
 import {
     checkIfRunnerRunningAndCleanupStaleState,
     listRunnerSessions,
@@ -59,7 +61,7 @@ function extractWorkspaceRootArgs(args: string[]): string[] | undefined {
             expanded = resolve(homedir(), expanded.slice(2))
         }
         const absolute = isAbsolute(expanded) ? expanded : resolve(expanded)
-        if (!existsSync(absolute) || !statSync(absolute).isDirectory()) {
+        if (!macExecutable && (!existsSync(absolute) || !statSync(absolute).isDirectory())) {
             console.error(`--workspace-root path does not exist or is not a directory: ${absolute}`)
             process.exit(1)
         }
@@ -89,6 +91,21 @@ export const runnerCommand: CommandDefinition = {
         const mutableArgs = [...commandArgs]
         const workspaceRoots = extractWorkspaceRootArgs(mutableArgs)
         const runnerSubcommand = mutableArgs[0]
+
+        if (runnerSubcommand === 'check-access') {
+            if (!macExecutable || mutableArgs.length !== 1 || !workspaceRoots?.length) {
+                console.error('Use the installed Mac client with runner check-access --workspace-root <directory>')
+                process.exitCode = 1
+                return
+            }
+            try {
+                await verifyMacWorkspaces(macExecutable, workspaceRoots)
+            } catch (error) {
+                console.error(error instanceof Error ? error.message : 'Workspace access failed.')
+                process.exitCode = 1
+            }
+            return
+        }
 
         if (runnerSubcommand === 'list') {
             try {
@@ -131,6 +148,18 @@ export const runnerCommand: CommandDefinition = {
         if (runnerSubcommand === 'start' || runnerSubcommand === 'start-sync') {
             await initializeToken()
             await preflightRunner()
+            if (macExecutable && workspaceRoots?.length) {
+                // Verify before stopping a live Runner, then recheck inside the
+                // real background process before it can register with the Hub.
+                try {
+                    if (runnerSubcommand === 'start') await verifyMacWorkspaces(macExecutable, workspaceRoots)
+                    else checkWorkspaceRead(workspaceRoots)
+                } catch (error) {
+                    console.error(error instanceof Error ? error.message : 'Workspace access failed.')
+                    process.exitCode = 1
+                    return
+                }
+            }
         }
 
         if (runnerSubcommand === 'start') {
@@ -206,7 +235,7 @@ ${chalk.bold('hapi runner')} - Runner management
 ${chalk.bold('Usage:')}
   hapi runner start              Start the runner (replaces existing runner)
   hapi runner stop               Stop the runner (sessions stay alive)
-  hapi runner status             Show runner status
+  hapi runner status             Show runner status${macExecutable ? '\n  hapi runner check-access       Verify selected --workspace-root folders without restarting' : ''}
   hapi runner list               List active sessions
 
 ${chalk.bold('Options:')}

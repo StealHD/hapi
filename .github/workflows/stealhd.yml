@@ -49,6 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
+      upstream: ${{ steps.prepare.outputs.upstream }}
       build: ${{ steps.prepare.outputs.build }}
       merged: ${{ steps.prepare.outputs.merged }}
       sha: ${{ steps.prepare.outputs.sha }}
@@ -118,6 +119,12 @@ jobs:
         with:
           bun-version: ${{ needs.plan.outputs.bun }}
       - run: bun install --frozen-lockfile
+      - name: Check core and extension migrations on the exact candidate
+        if: matrix.target == 'core'
+        env:
+          SCHEMA_UPSTREAM_SHA: ${{ needs.plan.outputs.upstream }}
+          SCHEMA_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+        run: bash .github/stealhd/check-schema.sh
       - name: Typecheck and test Hub, Shared and Relay
         if: matrix.target == 'core'
         run: |

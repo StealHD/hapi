@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
+import { DISCLAIM_RESPONSIBILITY_ENV } from '@/runtime/disclaimExec'
 import { getHapiRunnerProcessIdentity, probeProcessLiveness } from '@/utils/process'
 import { hashRunnerCliApiToken, isRunnerStateCompatibleWithIdentity } from '@/runner/runnerIdentity'
 
@@ -30,12 +31,12 @@ function stateFile(home: string): State | undefined {
     }
 }
 
-export function restartArgs(argv: string[], platform = process.platform): string[] {
+export function restartArgs(argv: string[], platform = process.platform, verifyInCandidate = false): string[] {
     const [command, mode, ...args] = argv
     const invalid = new Error('Cannot safely restore workspace roots. Stop the Runner manually before updating.')
     if (command !== 'runner' || mode !== 'start-sync' || (!args.length && platform !== 'win32') || args.length % 2) throw invalid
     for (let i = 0; i < args.length; i += 2) {
-        if (args[i] !== '--workspace-root' || !isAbsolute(args[i + 1]) || !statSync(args[i + 1]).isDirectory()) {
+        if (args[i] !== '--workspace-root' || !isAbsolute(args[i + 1]) || (!verifyInCandidate && !statSync(args[i + 1]).isDirectory())) {
             throw invalid
         }
     }
@@ -78,10 +79,14 @@ export function liveRunner(home: string) {
     return undefined
 }
 
-export async function pauseRunner(home: string, tag: string, hub: string) {
+export async function pauseRunner(home: string, tag: string, hub: string, check?: (roots: string[]) => Promise<void>) {
     const state = liveRunner(home)
-    if (!state) return
-    const argv = restartArgs(state.startedWithArgv)
+    if (!state) {
+        await check?.([])
+        if (check && liveRunner(home)) throw new Error('Runner started during the folder check. Retry when idle.')
+        return
+    }
+    const argv = restartArgs(state.startedWithArgv, process.platform, !!check)
     if (state.startedWithVersionHandoffDisabled || state.startedWithSupervisor ||
         process.env.HAPI_DISABLE_VERSION_HANDOFF === '1' || process.env.HAPI_RUNNER_SUPERVISED === '1') {
         throw new Error('Runner is supervised externally. Stop it before updating.')
@@ -99,15 +104,24 @@ export async function pauseRunner(home: string, tag: string, hub: string) {
     const { preflightRunner } = await import('@/ui/runnerLogin')
     await initializeToken()
     await preflightRunner()
+    if (check) {
+        await check(argv.slice(2).filter((_, i) => i % 2 === 1))
+        const live = liveRunner(home)
+        if (live?.pid !== state.pid || live.httpPort !== state.httpPort ||
+            JSON.stringify(live.startedWithArgv) !== JSON.stringify(argv)) {
+            throw new Error('Runner changed during the folder check. Retry when idle.')
+        }
+    }
     await stopIdle(state, tag)
     return { argv, codexBin: state.startedWithCodexBin }
 }
 
 export type Restart = { argv: string[]; codexBin?: string }
 
-export async function resumeRunner(home: string, binary: string, tag: string, restart: Restart) {
+export async function resumeRunner(home: string, binary: string, tag: string, restart: Restart): Promise<(() => Promise<void>) | undefined> {
     if (liveRunner(home)) throw new Error('Another Runner started during update')
     const env = { ...process.env }
+    if (process.platform === 'darwin') env[DISCLAIM_RESPONSIBILITY_ENV] = String(process.pid)
     if (restart.codexBin) env.HAPI_CODEX_APP_SERVER_BIN = restart.codexBin
     else delete env.HAPI_CODEX_APP_SERVER_BIN
     const child = spawn(binary, restart.argv, { detached: true, stdio: 'ignore', windowsHide: true, env })
@@ -120,7 +134,12 @@ export async function resumeRunner(home: string, binary: string, tag: string, re
         if (spawnFailed || child.exitCode !== null || child.signalCode !== null) break
         const state = stateFile(home)
         if (state && state.pid === child.pid && await control(state, tag, false).catch(() => null) === 'connected') {
-            return
+            // If persisting the boot selector fails, roll back only this idle process.
+            return async () => {
+                if (child.exitCode !== null || child.signalCode !== null) return
+                const current = liveRunner(home)
+                if (current && current.pid === child.pid) await stopIdle(current, tag)
+            }
         }
     }
     // Never stop another process or a replacement that already accepted work.

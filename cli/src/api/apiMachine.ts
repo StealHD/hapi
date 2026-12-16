@@ -176,6 +176,7 @@ export function resolveFailoverThreshold(envValue: string | undefined): number {
 
 export class ApiMachineClient {
     private socket!: Socket<ServerToClientEvents, ClientToServerEvents>
+    private registration?: { acknowledged: boolean }
     private keepAliveInterval: NodeJS.Timeout | null = null
     private keepAliveStartTimeout: ReturnType<typeof setTimeout> | null = null
     // Hub entry rotation ring: primary (HAPI_API_URL) first, fallbacks from
@@ -830,8 +831,11 @@ export class ApiMachineClient {
         })
     }
 
+    // Called by the member updater. A transport connection can be visible before
+    // the Hub has processed the machine's RPC registrations. Wait for the state
+    // acknowledgement sent after those registrations on this exact connection.
     isConnected(): boolean {
-        return this.socket?.connected === true
+        return this.socket?.connected === true && this.registration?.acknowledged === true
     }
 
     connect(): void {
@@ -852,6 +856,7 @@ export class ApiMachineClient {
      * for every entry because they all flow through this single path.
      */
     private createSocket(): void {
+        this.registration = undefined
         this.socket = io(`${this.hubEntries[this.activeEntryIndex]}/cli`, {
             transports: ['websocket'],
             auth: {
@@ -873,6 +878,8 @@ export class ApiMachineClient {
             // periodic retry of the primary entry.
             this.connectFailureStreak = 0
             this.schedulePrimaryEntryRetry()
+            const registration = { acknowledged: false }
+            this.registration = registration
             this.rpcHandlerManager.onSocketConnect(this.socket)
             this.updateRunnerState((state) => ({
                 ...(state ?? {}),
@@ -881,7 +888,9 @@ export class ApiMachineClient {
                 httpPort: this.machine.runnerState?.httpPort,
                 startedAt: Date.now(),
                 capabilities: { ...RUNNER_CAPABILITIES }
-            })).catch((error) => {
+            })).then(() => {
+                registration.acknowledged = true
+            }).catch((error) => {
                 logger.debug('[API MACHINE] Failed to update runner state on connect', error)
             })
 
@@ -892,6 +901,7 @@ export class ApiMachineClient {
         })
 
         this.socket.on('disconnect', (reason) => {
+            this.registration = undefined
             if (reason === 'io server disconnect') this.clearPrimaryEntryRetryTimer()
             logger.debug('[API MACHINE] Disconnected from bot')
             this.rpcHandlerManager.onSocketDisconnect()
@@ -1117,6 +1127,7 @@ export class ApiMachineClient {
     }
 
     shutdown(): void {
+        this.registration = undefined
         this.stopKeepAlive()
         this.clearPrimaryEntryRetryTimer()
         this.projectReader?.closeProjectReader()

@@ -1,9 +1,10 @@
-import { randomUUID } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { chmodSync, copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { withSettingsFileLock } from '@hapi/protocol/settingsFileLock'
 import { clientTag, downloadClient, extractClient, latestClient, newer, verifyClient } from './release'
+import { macWorkspaceArgs, verifyMacWorkspaces } from '@/runtime/macWorkspace'
 import { liveRunner, pauseRunner, resumeRunner, type Restart } from './runner'
 
 export function clientPaths(user = homedir(), windows = process.platform === 'win32', local = process.env.LOCALAPPDATA) {
@@ -15,6 +16,7 @@ export function clientPaths(user = homedir(), windows = process.platform === 'wi
         root, home, windows,
         launcher: windows ? join(root, 'hapi-senmora.cmd') : join(user, '.local', 'bin', 'hapi-senmora'),
         current: join(root, 'current'),
+        pending: join(root, 'pending.zip'),
         origin: join(home, 'hub-origin'),
         binary: windows ? 'hapi.exe' : 'hapi'
     }
@@ -76,13 +78,16 @@ function stageBinary(paths: Paths, stage: string, tag: string) {
     return join(destination, paths.binary)
 }
 
-export async function install(paths: Paths, tag: string, address: string, source = process.execPath) {
+export async function install(paths: Paths, tag: string, address: string, source = process.execPath, roots: string[] = []) {
     clientTag.parse(tag)
     const hub = hubOrigin(address)
     await withSettingsFileLock(paths.current, async () => {
         if (existsSync(paths.origin) && readHub(paths) !== hub) throw new Error('This profile already uses a different Hub')
         if (existsSync(paths.current)) {
-            if (currentTag(paths) === tag && readHub(paths) === hub) return
+            if (currentTag(paths) === tag && readHub(paths) === hub) {
+                if (roots.length) await verifyMacWorkspaces(join(paths.root, tag, paths.binary), roots)
+                return
+            }
             throw new Error('Already installed. Run hapi-senmora update.')
         }
         if (liveRunner(paths.home)) throw new Error('Stop the previous Runner before first installation')
@@ -100,8 +105,9 @@ export async function install(paths: Paths, tag: string, address: string, source
         const stage = mkdtempSync(join(paths.root, '.install-'))
         try {
             copyFileSync(source, join(stage, paths.binary))
-            stageBinary(paths, stage, tag)
+            const installed = stageBinary(paths, stage, tag)
             try {
+                if (roots.length) await verifyMacWorkspaces(installed, roots)
                 mkdirSync(paths.home, { recursive: true, mode: 0o700 })
                 mkdirSync(dirname(paths.launcher), { recursive: true, mode: 0o700 })
                 if (!existsSync(paths.origin)) atomicWrite(paths.origin, hub + '\n')
@@ -120,7 +126,31 @@ export async function install(paths: Paths, tag: string, address: string, source
     console.log(`Installed ${tag} at ${paths.launcher}`)
 }
 
-export async function update(paths: Paths, installed: string, check: boolean) {
+export type UpdateMode = 'check' | 'stage' | 'install' | { activate: string; roots?: string[] }
+
+export function updateMode(args: string[], platform = process.platform): UpdateMode {
+    if (args.length === 0) return platform === 'darwin' ? 'stage' : 'install'
+    if (args.length === 1 && args[0] === '--check') return 'check'
+    if (platform === 'darwin' && args.length >= 2 && args[0] === '--activate') {
+        const roots = macWorkspaceArgs(args.slice(2), platform)
+        return { activate: clientTag.parse(args[1]), ...(roots.length ? { roots } : {}) }
+    }
+    throw new Error('Usage: hapi-senmora update [--check]' + (platform === 'darwin' ? ' or update --activate client-vX.Y.Z' : ''))
+}
+
+// Copy to a fresh private directory first. Only extract the exact bytes we hashed,
+// even if the download cache is replaced while an update is being prepared.
+async function verifiedPending(paths: Paths, zip: string, asset: { size: number; digest: string }) {
+    if (!existsSync(paths.pending)) throw new Error('Run update to stage the current release first')
+    const st = lstatSync(paths.pending)
+    if (!st.isFile() || st.size !== asset.size) throw new Error('Staged archive size or file type mismatch')
+    copyFileSync(paths.pending, zip)
+    const hash = createHash('sha256')
+    for await (const bytes of createReadStream(zip)) hash.update(bytes)
+    if ('sha256:' + hash.digest('hex') !== asset.digest) throw new Error('Staged archive SHA-256 mismatch')
+}
+
+export async function update(paths: Paths, installed: string, mode: UpdateMode) {
     const hub = readHub(paths)
     const release = await latestClient()
     if (!newer(release.tag, installed)) {
@@ -128,26 +158,44 @@ export async function update(paths: Paths, installed: string, check: boolean) {
         return
     }
     console.log(`${installed} -> ${release.tag}`)
-    if (check) return
+    if (mode === 'check') return
+    if (typeof mode === 'object' && mode.activate !== release.tag) {
+        throw new Error('Requested version differs from latest. Run update again and review the new tag.')
+    }
 
     await withSettingsFileLock(paths.current, async () => {
         if (currentTag(paths) !== installed) throw new Error('Run update from the current hapi-senmora launcher')
         const stage = mkdtempSync(join(paths.root, '.update-'))
         const zip = join(stage, release.asset.name)
         try {
-            await downloadClient(release, zip)
+            if (typeof mode === 'object') await verifiedPending(paths, zip, release.asset)
+            else await downloadClient(release, zip)
+            if (mode === 'stage') {
+                renameSync(zip, paths.pending)
+                console.log('Verified download only. Runner and next login unchanged.')
+                console.log('When at this Mac, run hapi-senmora update --activate ' + release.tag)
+                console.log('If the Runner is stopped, also supply --workspace-root <absolute directory>.')
+                return
+            }
             extractClient(zip, join(stage, paths.binary))
             rmSync(zip)
             const candidate = stageBinary(paths, stage, release.tag)
             let restart: Restart | undefined
+            let undoStart: (() => Promise<void>) | undefined
             try {
-                restart = await pauseRunner(paths.home, installed, hub)
+                // Test the candidate itself while the known-good Runner is still available.
+                const check = typeof mode === 'object'
+                    ? (running: string[]) => verifyMacWorkspaces(candidate, [...running, ...(mode.roots ?? [])])
+                    : undefined
+                restart = await pauseRunner(paths.home, installed, hub, check)
+                // Keep the boot selector on the known-good version throughout startup.
+                if (restart) undoStart = await resumeRunner(paths.home, candidate, release.tag, restart)
                 atomicWrite(paths.current, release.tag + '\n')
-                if (restart) await resumeRunner(paths.home, candidate, release.tag, restart)
             } catch (error) {
                 if (currentTag(paths) !== installed) atomicWrite(paths.current, installed + '\n')
                 if (restart) {
                     try {
+                        await undoStart?.()
                         await resumeRunner(paths.home, join(paths.root, installed, paths.binary), installed, restart)
                     } catch {
                         throw new Error(`Restored ${installed} launcher. Runner recovery failed. Check runner status.`)
@@ -155,6 +203,10 @@ export async function update(paths: Paths, installed: string, check: boolean) {
                 }
                 rmSync(dirname(candidate), { recursive: true, force: true })
                 throw error
+            }
+            if (typeof mode === 'object') {
+                try { rmSync(paths.pending, { force: true }) }
+                catch { console.warn('Update succeeded but the staged archive could not be removed.') }
             }
             console.log(`Updated to ${release.tag}. ${restart ? 'Runner reconnected.' : 'Runner remains stopped.'}`)
         } finally {
