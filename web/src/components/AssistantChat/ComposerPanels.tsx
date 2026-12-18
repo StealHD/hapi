@@ -3,7 +3,7 @@ import {
     type Dispatch, type ReactNode, type SetStateAction
 } from 'react'
 
-type Picker = 'attachment' | 'schedule'
+type Picker = 'attachment' | 'schedule' | 'send'
 export type HostSection = 'permission' | 'model' | 'effort'
 type Panel = 'questions' | 'queue' | 'model' | Picker
 type Panels = {
@@ -111,7 +111,7 @@ export function ComposerPanelsProvider({ compact, hostControlsModel, children }:
     const [visible, setVisible] = useState<Panel | null>(null)
     const [queueSlot, registerQueueSlot] = useState<HTMLSpanElement | null>(null)
     const [tray, registerTray] = useState<HTMLDivElement | null>(null)
-    const picker = active === 'attachment' || active === 'schedule' ? active : null
+    const picker = active === 'attachment' || active === 'schedule' || active === 'send' ? active : null
     const setPicker = useCallback((kind: Picker, open: boolean) => {
         setActive(current => open ? kind : current === kind ? null : current)
     }, [])

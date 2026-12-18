@@ -122,15 +122,19 @@ describe('turn totals', () => {
     it('does not double count cached input or reasoning and hides stale turns', () => {
         const codexTurnUsage = { turnId: 't', input: 12000, cached: 6000, output: 800, reasoning: 400, finished: true, durationMs: 206000 }
         const view = (id?: string) => <I18nProvider>
-            <CodexTurnUsageButton state={{ codexTurnUsage, codexActiveTurnId: id }} />
+            <CodexTurnUsageButton state={{ codexSessionTokens: 58950, codexTurnUsage, codexActiveTurnId: id }} />
         </I18nProvider>
         const { rerender } = render(view())
         expect(screen.getByTestId('codex-turn-usage')).toHaveTextContent('12.8K')
         fireEvent.click(screen.getByTestId('codex-turn-usage'))
         expect(screen.getByText('03:26')).toBeVisible()
+        expect(screen.getByText('58,950')).toBeVisible()
+        expect(screen.getByText('12,800')).toBeVisible()
         rerender(view('next'))
         expect(screen.getByTestId('codex-turn-usage')).toHaveTextContent('Token')
         expect(screen.queryByText('03:26')).toBeNull()
+        expect(screen.queryByText('12,800')).toBeNull()
+        expect(screen.getByText('58,950')).toBeVisible()
     })
     it('shows an exact short count and readable rounded totals and durations', () => {
         expect(formatTurnTokens(982)).toBe('982')

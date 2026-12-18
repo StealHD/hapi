@@ -930,7 +930,7 @@ describe('updates sent without an acknowledgement', () => {
     })
 })
 
-it('persists root context via the versioned session patch without creating messages or bumping activity', () => {
+it('persists root context and both token totals via the versioned session patch without creating messages or bumping activity', () => {
     const store = new Store(':memory:')
     const session = store.sessions.getOrCreateSession('context', { flavor: 'codex' }, null, 'default')
     const socket = new FakeSocket()
@@ -940,14 +940,16 @@ it('persists root context via the versioned session patch without creating messa
         onWebappEvent: event => events.push(event)
     })
     const codexContextUsage = { contextSize: 80000, cacheRead: 62000, contextWindow: 200000, source: 'live', updatedAt: 100 }
-    const update = { sid: session.id, expectedVersion: session.agentStateVersion, agentState: { codexContextUsage } }
+    const usage = { codexContextUsage, codexSessionTokens: 30120,
+        codexTurnUsage: { turnId: 'turn', input: 12000, output: 800, finished: true } }
+    const update = { sid: session.id, expectedVersion: session.agentStateVersion, agentState: usage }
     socket.trigger('update-state', update)
     socket.trigger('update-state', { ...update, agentState: { codexContextUsage: null } })
     expect(events).toHaveLength(1)
     expect(events[0]).toMatchObject({
         type: 'session-updated', sessionId: session.id,
-        data: { agentState: { version: session.agentStateVersion + 1, value: { codexContextUsage } } }
+        data: { agentState: { version: session.agentStateVersion + 1, value: usage } }
     })
-    expect(store.sessions.getSession(session.id)).toMatchObject({ agentState: { codexContextUsage }, updatedAt: session.updatedAt })
+    expect(store.sessions.getSession(session.id)).toMatchObject({ agentState: usage, updatedAt: session.updatedAt })
     expect(store.messages.getMessages(session.id, 10)).toHaveLength(0)
 })

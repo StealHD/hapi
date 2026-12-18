@@ -31,7 +31,7 @@ const AnswerLedgerSchema = z.record(z.string(), z.object({
     // Multi-question messages have one native queue id and one durable intent.
     requestIds: z.array(z.string().min(1)).min(2).optional(),
     hash: z.string(), queued: z.boolean(), nativeId: z.string().optional(), retired: z.boolean().optional(),
-    started: z.number(), wakes: z.number(), nextWake: z.number()
+    started: z.number(), wakes: z.number(), nextWake: z.number(), waitingForWindowsWriter: z.boolean().optional()
 }));
 export type AnswerLedger = z.infer<typeof AnswerLedgerSchema>;
 const LedgerV2Schema = z.object({
@@ -92,7 +92,7 @@ export class SharedCodexQueue {
         private readonly uncertain: (ids: string[]) => void,
         private readonly mirror?: (id: string, input: QueueInput | null) => void,
         private readonly requeued?: (ids: string[]) => Promise<unknown>,
-        private readonly desktop = false) {}
+        private readonly desktop: boolean | 'windows' = false) {}
 
     async load(): Promise<void> {
         let raw: unknown;
@@ -150,7 +150,20 @@ export class SharedCodexQueue {
     get hasUnsettled(): boolean {
         return Object.values(this.entries).some(entry => entry.state === 'queued' || entry.state === 'unknown');
     }
-    submittedHere(id: string): boolean { return this.entries[id]?.mobile === true && this.entries[id]?.state === 'queued'; }
+    get hasQueuedMobile(): boolean {
+        return Object.values(this.entries).some(entry => entry.mobile && entry.state === 'queued' && entry.nativeId);
+    }
+    canResumePending(items: Submission[]): boolean {
+        if (this.desktop !== 'windows') return items.some(({ clientUserMessageId: id }) =>
+            this.entries[id]?.mobile === true && this.entries[id]?.state === 'queued');
+        // Resuming wakes the native head, even if the mobile entry sits farther back.
+        const head = items[0];
+        if (!head?.id || !head.clientUserMessageId) return false;
+        const entry = this.entries[head.clientUserMessageId];
+        return entry?.mobile === true && entry.state === 'queued' && entry.nativeId === head.id
+            && normalizeContent(entry.input) === normalizeContent(head.input)
+            && !items.slice(1).some(item => item.clientUserMessageId === head.clientUserMessageId || item.id === head.id);
+    }
     owns(id: string): boolean { return id in this.entries; }
     state(id: string): Entry['state'] | undefined { return this.entries[id]?.state; }
 
@@ -303,6 +316,11 @@ export class SharedCodexQueue {
             const entry = this.entries[id] ??= { input: item.input, state: 'queued' };
             if (entry.state !== 'consumed' && entry.state !== 'canceled') {
                 const changed = entry.nativeId !== item.id || JSON.stringify(entry.input) !== JSON.stringify(item.input);
+                // Keep mirroring native edits, but never inherit a phone's automatic
+                // resume permission for a replacement, edit or unacknowledged add.
+                if (this.desktop === 'windows' && entry.mobile && (entry.nativeId !== item.id
+                    || normalizeContent(entry.input) !== normalizeContent(item.input)
+                    || entry.state === 'released' || entry.state === 'rejected')) delete entry.mobile;
                 entry.nativeId = item.id; entry.input = item.input; entry.state = 'queued';
                 if (changed) this.mirror?.(id, item.input);
             }

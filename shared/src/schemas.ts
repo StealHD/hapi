@@ -620,6 +620,8 @@ export const CodexTurnUsageSchema = z.object({
 export type CodexTurnUsage = z.infer<typeof CodexTurnUsageSchema>
 
 export const AgentStateSchema = z.object({
+    // Native root thread total, independent of the active turn and context window.
+    codexSessionTokens: turnCounter.nullish(),
     codexTurnUsage: CodexTurnUsageSchema.nullish(),
     codexContextUsage: CodexContextUsageSchema.nullish(),
     controlledByUser: z.boolean().nullish(),

@@ -41,6 +41,17 @@ function view(session: ModelState, catalogue = models, host = true) {
 const details = () => screen.getByRole('region', { name: '模型与推理强度' })
 const trigger = () => screen.getByTestId('host-model-trigger')
 
+it('keeps history and catalog defaults separate from the current Windows host selection', () => {
+    const t = ((key: string) => key) as ReturnType<typeof useTranslation>['t']
+    const unreported = resolveHostSettings({ model: null, modelReasoningEffort: null, serviceTier: null, agentState: history }, models, t, true)
+    expect(unreported.id).toBeUndefined()
+    expect(unreported.effort).toBe('composer.unsynced')
+    const selected = resolveHostSettings({
+        model: 'selected', modelReasoningEffort: 'max', serviceTier: 'fast', agentState: history
+    }, [{ ...models[2]!, serviceTiers: ['priority'] }], t, true)
+    expect(selected).toMatchObject({ name: 'Selected model', effort: 'Max', fast: true, tier: 'misc.fastModeFast' })
+})
+
 describe('read-only Mac model details', () => {
     beforeEach(() => {
         localStorage.clear()

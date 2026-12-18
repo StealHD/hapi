@@ -30,6 +30,11 @@ type Options = {
     assertActive(): void;
     direct(text: string, clientId: string): Promise<void>;
     wake?: DesktopWake;
+    windowsWriter?: {
+        check(): Promise<boolean>;
+        acquire(): Promise<'busy' | 'acquired'>;
+        received(): void;
+    };
 };
 
 /** Mobile answers are user inputs for the original question, never approvals. */
@@ -45,7 +50,7 @@ export class DesktopAnswers {
     }
 
     private async available(): Promise<boolean> {
-        return this.options.ownsThread() || !!await this.options.wake?.check();
+        return this.options.ownsThread() || !!await (this.options.windowsWriter ?? this.options.wake)?.check();
     }
 
     async submit(raw: unknown): Promise<DesktopAnswerResult> {
@@ -173,7 +178,7 @@ export class DesktopAnswers {
     }
 
     private async reconcile(clientId: string, entry: AnswerLedger[string], ledger: AnswerLedger, save: () => Promise<void>): Promise<Reconciliation> {
-        const { queue, questions, client, ownsThread, wake, assertActive, read } = this.options;
+        const { queue, questions, client, ownsThread, wake, windowsWriter, assertActive, read } = this.options;
         const ids = members(clientId, entry);
         const hasReceipt = () => ids.some(id => questions.isResolved(id));
         const allCurrent = () => ids.every(id => questions.current(id));
@@ -197,7 +202,13 @@ export class DesktopAnswers {
             return item;
         };
         const item = findCopy(items);
-        const verified = item && (hasReceipt() || (Date.now() >= entry.nextWake && entry.wakes < wakeDelays.length))
+        // Windows checks ownership over stdio. A confirmed busy writer may
+        // outlive the short GUI wake schedule. An unknown outcome must not
+        // authorize another resume after a disconnect or process restart.
+        const canCheckWriter = windowsWriter
+            ? !!entry.nativeId && item === items[0] && !ownsThread() && (entry.wakes === 0 || entry.waitingForWindowsWriter)
+            : entry.wakes < wakeDelays.length;
+        const verified = item && (hasReceipt() || (Date.now() >= entry.nextWake && canCheckWriter))
             ? await read() : undefined;
         if (hasReceipt()) {
             if (verified && item && entry.nativeId === item.id) {
@@ -214,7 +225,10 @@ export class DesktopAnswers {
                 return 'unconfirmed';
             }
             delete ledger[clientId]; await save();
-            if (ids.every(id => questions.isResolved(id))) return 'resolved';
+            if (ids.every(id => questions.isResolved(id))) {
+                if (entry.queued && windowsWriter && !ownsThread()) windowsWriter.received();
+                return 'resolved';
+            }
             // A positive delete ACK releases only still-live siblings. Do not
             // replay them automatically or resurrect questions from past turns.
             const remaining = ids.filter(id => questions.current(id, verified));
@@ -224,6 +238,27 @@ export class DesktopAnswers {
         const now = Date.now();
         if (!entry.queued) return now - entry.started < 8_000 ? 'sending' : 'unconfirmed';
         if (!item || !allCurrent()) return 'unconfirmed';
+        if (windowsWriter) {
+            if (!entry.nativeId) return 'unconfirmed';
+            // The receipt can arrive late. Keep the same queue entry and
+            // writer checks alive, but do not report indefinite progress.
+            const waiting = now - entry.started >= 60_000 ? 'unconfirmed' : 'queued';
+            if (ownsThread()) return waiting;
+            if (entry.wakes && !entry.waitingForWindowsWriter) return 'unconfirmed';
+            if (items[0] !== item || now < entry.nextWake || !verified) return waiting;
+            entry.nextWake = now + (wakeDelays[entry.wakes] ?? 15_000);
+            entry.wakes++;
+            delete entry.waitingForWindowsWriter;
+            await save();
+            const current = await queue.list();
+            assertActive();
+            if (!allCurrent() || !current.length || findCopy(current) !== current[0]) return 'unconfirmed';
+            if (await windowsWriter.acquire() === 'busy') {
+                entry.waitingForWindowsWriter = true;
+                await save();
+            }
+            return waiting;
+        }
         if (now < entry.nextWake) return 'queued';
         if (entry.wakes >= wakeDelays.length || now - entry.started > 60_000) return items[0] === item ? 'unconfirmed' : 'queued';
         entry.nativeId = item.id;

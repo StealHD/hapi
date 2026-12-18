@@ -37,6 +37,7 @@ export type HappyChatContextValue = {
     hasMoreMessages: boolean
     isSyncingTail: boolean
     isLoadingMoreMessages: boolean
+    onToolGroupReflow?: () => void
     onNestedScrollFollowChange?: (followLatest: boolean) => void
     loadOlderMessagesPreservingScroll: () => Promise<OlderHistoryLoadResult>
 }

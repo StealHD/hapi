@@ -204,6 +204,7 @@ export function QueuedMessagesBar({
     onEdit,
     canSteer,
     deliveryActive = canSteer,
+    windowsTurnId,
     compactionPendingMessageIds,
 }: {
     sessionId: string
@@ -224,6 +225,7 @@ export function QueuedMessagesBar({
      * message into a supported active remote turn.
      */
     canSteer?: boolean
+    windowsTurnId?: string
     /** An existing dispatch may still be confirming after new Steer admission closes. */
     deliveryActive?: boolean
 }) {
@@ -452,6 +454,7 @@ export function QueuedMessagesBar({
                             const token = beginQueuedOperation(sessionId)
                             if (!token) return
                             void steerMutation.mutateAsync({
+                                ...(windowsTurnId ? { expectedTurnId: windowsTurnId } : {}),
                                 sessionId,
                                 messageId: msg.id,
                             }).catch(() => {

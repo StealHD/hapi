@@ -228,7 +228,7 @@ function isDistinctNativeIdentity(
 export class SessionCache {
     private readonly sessions: Map<string, Session> = new Map()
     private readonly desktopActivity = new Map<string, {
-        namespace: string; home: string; running: Set<string>; receivedAt: number
+        namespace: string; home: string; running: Set<string>; receivedAt: number; windows: boolean
     }>()
     private readonly lastBroadcastAtBySessionId: Map<string, number> = new Map()
     private readonly todoBackfillAttemptedSessionIds: Set<string> = new Set()
@@ -903,26 +903,26 @@ export class SessionCache {
 
     private desktopRunning(namespace: string, metadata: Session['metadata']): boolean {
         const desktop = metadata?.codexDesktop
-        if (!desktop || desktop.projectIndex || desktop.missing || metadata.flavor !== 'codex'
+        if (!desktop || desktop.missing || metadata.flavor !== 'codex'
             || !metadata.codexSessionId || !metadata.machineId || metadata.lifecycleState === 'archived'
             || metadata.codexRuntime?.kind === 'attached') return false
         const activity = this.desktopActivity.get(metadata.machineId)
-        return activity?.namespace === namespace && activity.home === desktop.home
+        return activity?.namespace === namespace && (!desktop.projectIndex || activity.windows === true) && activity.home === desktop.home
             && activity.running.has(metadata.codexSessionId)
     }
 
     // A desktop observation must never enable RPCs, wake a worker, change
     // unread/sort times or persist as a live session after a Hub restart.
-    noteDesktopActivity(machineId: string, namespace: string, snapshot: CodexDesktopActivity): void {
+    noteDesktopActivity(machineId: string, namespace: string, snapshot: CodexDesktopActivity, windows = false): void {
         const { home, running } = snapshot
         const previous = this.desktopActivity.get(machineId)
-        if (previous?.namespace === namespace && previous.home === home
+        if (previous?.namespace === namespace && previous.home === home && previous.windows === windows
             && previous.running.size === running.length && running.every(id => previous.running.has(id))) {
             previous.receivedAt = Date.now()
             return
         }
         if (running.length) {
-            this.desktopActivity.set(machineId, { namespace, home, running: new Set(running), receivedAt: Date.now() })
+            this.desktopActivity.set(machineId, { namespace, home, running: new Set(running), receivedAt: Date.now(), windows })
         } else {
             this.desktopActivity.delete(machineId)
         }

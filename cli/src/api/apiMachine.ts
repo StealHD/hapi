@@ -28,7 +28,8 @@ import {
     type PrepareCursorImportRpcResponse
 } from '@hapi/protocol/apiTypes'
 import { RPC_METHODS } from '@hapi/protocol/rpcMethods'
-import { RUNNER_CAPABILITIES } from '@hapi/protocol'
+import { MACHINE_CAPABILITIES, RUNNER_CAPABILITIES } from '@hapi/protocol'
+import { windowsDesktopPilot } from '@/member/windowsDesktop'
 import type { RunnerState, Machine, MachineMetadata } from './types'
 import { RunnerStateSchema, MachineMetadataSchema } from './types'
 import { getInstalledCliMtimeMs } from '@/runner/controlClient'
@@ -573,15 +574,44 @@ export class ApiMachineClient {
         }
         if (memberClient()) {
             this.rpcHandlerManager.registerHandler(RPC_METHODS.CodexProjectIndex, async (raw: unknown) => {
+                const socket = this.socket
+                const registration = this.registration
                 const reader = this.projectReader ??= await import('@/member/projectReader')
                 try {
-                    return await reader.projectRequest(raw, this.accountToken)
+                    const result = await reader.projectRequest(raw, this.accountToken)
+                    if (windowsDesktopPilot() && 'threads' in result) {
+                        const source = reader.windowsDesktopSource(this.accountToken)
+                        if (source && socket?.connected && socket === this.socket && registration && registration === this.registration
+                            && result.home === projectHomeKey(source.home)) {
+                            if (this.desktopActivityHome !== result.home) {
+                                this.desktopActivity?.stop()
+                                this.desktopActivityHome = result.home
+                                this.desktopActivity = new DesktopActivity(source.home, desktopActivity => {
+                                    if (socket.connected && this.registration === registration) {
+                                        socket.emit('machine-alive', { machineId: this.machine.id, time: Date.now(), desktopActivity })
+                                    }
+                                })
+                            }
+                            this.desktopActivity?.observe(result)
+                        }
+                    }
+                    return result
                 } finally {
                     if (this.pathPolicy.workspaceRootsRestricted) this.syncWorkspaceMetadata()
                 }
             })
         }
-        if (desktopEnabled()) {
+        if (windowsDesktopPilot()) {
+            this.rpcHandlerManager.registerHandler(RPC_METHODS.CodexDesktop, async (raw: unknown) => {
+                const reader = this.projectReader
+                if (!reader) throw new Error('Windows project source unavailable')
+                await reader.refreshProjectWorkspaceRoots(this.accountToken)
+                const source = reader.windowsDesktopSource(this.accountToken)
+                if (!source) throw new Error('Windows desktop control unavailable')
+                const { desktopRequest } = await import('@/codex/shared/desktopCooperation')
+                return desktopRequest(raw, cwd => this.isLocalSessionWithinWorkspaceRoots({ cwd }), source)
+            })
+        } else if (desktopEnabled()) {
             this.rpcHandlerManager.registerHandler(RPC_METHODS.CodexDesktop, async (raw: unknown) => {
                 const socket = this.socket
                 const registration = this.registration
@@ -987,10 +1017,22 @@ export class ApiMachineClient {
         })
     }
 
-    private workspaceMetadata() {
+    private desktopActivityHome?: string
+
+    private workspaceMetadata(metadata = this.machine.metadata) {
         const dir = memberClient() ? selectedProjectHome(this.accountToken) : undefined
         const roots = this.pathPolicy.rootsForMetadata()
+        const desktop = windowsDesktopPilot() && this.projectReader?.windowsDesktopSource(this.accountToken)
+        if (this.desktopActivityHome && (!desktop || projectHomeKey(desktop.home) !== this.desktopActivityHome)) {
+            this.desktopActivity?.stop()
+            this.desktopActivity = undefined
+            this.desktopActivityHome = undefined
+        }
+        const advertised = metadata?.capabilities ?? []
+        const key = MACHINE_CAPABILITIES.WindowsCodexDesktop
+        const capabilities = desktop ? [...advertised.filter(c => c !== key), key] : advertised.filter(c => c !== key)
         return {
+            ...(windowsDesktopPilot() ? { capabilities } : {}),
             workspaceRoots: roots ? [...roots] : undefined,
             workspaceRootsRestricted: this.pathPolicy.workspaceRootsRestricted,
             ...(dir !== undefined ? { projectIndexHome: dir ? projectHomeKey(dir) : null } : {}),
@@ -1009,13 +1051,15 @@ export class ApiMachineClient {
             this.workspaceMetadataDirty = true
             return
         }
-        if (!homeChanged && desired.workspaceRootsRestricted === metadata.workspaceRootsRestricted
+        if (!homeChanged && (!desired.capabilities || desired.capabilities.includes(MACHINE_CAPABILITIES.WindowsCodexDesktop)
+            === metadata.capabilities?.includes(MACHINE_CAPABILITIES.WindowsCodexDesktop))
+            && desired.workspaceRootsRestricted === metadata.workspaceRootsRestricted
             && workspaceRootsEqual(desired.workspaceRoots, metadata.workspaceRoots)) return
 
         // Recompute after a version conflict or a local preference change.
         this.workspaceMetadataUpdate = this.updateMachineMetadata(current => ({
             ...(current ?? metadata),
-            ...this.workspaceMetadata(),
+            ...this.workspaceMetadata(current ?? metadata),
         })).catch(error => {
             logger.debug('[API MACHINE] Workspace metadata sync failed', error)
         }).finally(() => {
@@ -1077,6 +1121,7 @@ export class ApiMachineClient {
     private stopKeepAlive(): void {
         this.desktopActivity?.stop()
         this.desktopActivity = undefined
+        this.desktopActivityHome = undefined
         if (this.keepAliveStartTimeout) {
             clearTimeout(this.keepAliveStartTimeout)
             this.keepAliveStartTimeout = null

@@ -35,6 +35,7 @@ const runtime = vi.hoisted(() => ({
     pendingSendIntentRef: { current: 'default' },
     sentIntents: [] as ComposerSendIntent[],
     narrowViewport: false,
+    standalone: false,
     toolbarLayout: null as ComposerToolbarLayout | null,
     cancelRun: vi.fn(),
 }))
@@ -109,13 +110,15 @@ vi.mock('@/hooks/useComposerDraft', () => ({
 }))
 vi.mock('@/hooks/useComposerEnterBehavior', () => ({ useComposerEnterBehavior: () => ({ composerEnterBehavior: 'send' }) }))
 vi.mock('@/hooks/usePlatform', () => ({ usePlatform: () => ({ haptic: { impact: () => {}, notification: () => {} }, isTouch: false }) }))
-vi.mock('@/hooks/usePWAInstall', () => ({ usePWAInstall: () => ({ isStandalone: false, isIOS: false }) }))
+vi.mock('@/hooks/usePWAInstall', () => ({ usePWAInstall: () => ({ isStandalone: runtime.standalone, isIOS: false }) }))
+vi.mock('@/hooks/useStandaloneDisplayMode', () => ({ useStandaloneDisplayMode: () => runtime.standalone }))
 vi.mock('@/hooks/useActiveWord', () => ({ useActiveWord: () => null }))
 vi.mock('@/hooks/useActiveSuggestions', () => ({ useActiveSuggestions: () => [[], -1, () => {}, () => {}, () => {}] }))
 vi.mock('@/components/ChatInput/FloatingOverlay', () => ({ FloatingOverlay: ({ children }: { children: ReactNode }) => <>{children}</> }))
 vi.mock('@/components/ChatInput/Autocomplete', () => ({ Autocomplete: () => null }))
 vi.mock('@/components/AssistantChat/StatusBar', () => ({
-    StatusBar: ({ effortControl }: { effortControl?: ReactNode }) => effortControl ?? null,
+    StatusBar: ({ effortControl, collaborationControl }: { effortControl?: ReactNode; collaborationControl?: ReactNode }) =>
+        <>{effortControl}{collaborationControl}</>,
 }))
 
 function renderComposer(agentFlavor: string, overrides: Partial<Parameters<typeof HappyComposer>[0]> = {}) {
@@ -146,10 +149,44 @@ function picker(section: 'model' | 'effort' | 'permission' | 'settings') {
 }
 
 describe('HappyComposer configuration controls', () => {
+    it('retains draft focus across a reader rebind without submitting on Enter', () => {
+        runtime.setSnapshot = update => { runtime.snapshot = update(runtime.snapshot) }
+        const composer = (draftOnly: boolean) => (
+            <I18nProvider>
+                <HappyComposer sessionId="windows-project" agentFlavor="codex" active={!draftOnly}
+                    disabled={draftOnly} localDraftOnly={draftOnly} />
+            </I18nProvider>
+        )
+        const view = render(composer(false))
+        const input = screen.getByRole('textbox')
+        input.focus()
+        view.rerender(composer(true))
+        expect(screen.getByRole('textbox')).toBe(input)
+        expect(input).not.toBeDisabled()
+        expect(input.getAttribute('contenteditable')).not.toBe('false')
+        expect(input).toHaveFocus()
+        if (input instanceof HTMLTextAreaElement) {
+            fireEvent.change(input, { target: { value: 'draft' } })
+        } else {
+            input.textContent = 'draft'
+            fireEvent.input(input)
+        }
+        view.rerender(composer(true))
+        expect(runtime.snapshot.composer.text).toBe('draft')
+        fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
+        expect(runtime.sentIntents).toHaveLength(0)
+        view.rerender(composer(false))
+        expect(screen.getByRole('textbox')).toBe(input)
+        expect(input).toHaveFocus()
+        expect(runtime.snapshot.composer.text).toBe('draft')
+    })
+
     afterEach(() => {
         cleanup()
         runtime.setSnapshot = null
+        runtime.snapshot.composer = { text: '', attachments: [] }
         runtime.narrowViewport = false
+        runtime.standalone = false
         runtime.toolbarLayout = null
         runtime.snapshot.thread.isRunning = false
         runtime.cancelRun.mockClear()
@@ -240,6 +277,57 @@ describe('HappyComposer configuration controls', () => {
         cleanup()
         renderComposer('codex', { effort: undefined, modelReasoningEffort: null, onModelReasoningEffortChange: vi.fn() })
         expect(screen.getByRole('button', { name: 'Default effort' })).toBeTruthy()
+    })
+
+    it.each([[null, 'Unknown'], ['max', 'Max']] as const)('shows the Mac report %s instead of a Low catalogue default', (level, expected) => {
+        runtime.standalone = true
+        renderComposer('codex', {
+            active: true, phoneLayout: true, floating: true, desktopObserver: true, model: 'astra',
+            availableModelOptions: [{ value: 'astra', label: 'Astra' }],
+            modelReasoningEffort: level, defaultModelReasoningEffort: 'low',
+            availableModelReasoningEffortOptions: [{ value: 'low' }, { value: 'max' }],
+            onModelReasoningEffortChange: vi.fn(),
+        })
+        const model = screen.getByRole('button', { name: 'Astra' })
+        expect(model).toHaveTextContent(expected)
+        fireEvent.click(model)
+        expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', expected)
+        expect(document.querySelector('.codex-effort-thumb') !== null).toBe(level === 'max')
+    })
+
+    it('leaves an unreported Windows tier unselected and allows an explicit Fast request', () => {
+        runtime.standalone = true
+        const onServiceTierChange = vi.fn()
+        renderComposer('codex', {
+            active: true, phoneLayout: true, floating: true, windowsProject: true, model: 'astra',
+            availableModelOptions: [{ value: 'astra', label: 'Astra' }],
+            modelReasoningEffort: null, defaultModelReasoningEffort: 'low',
+            availableModelReasoningEffortOptions: [{ value: 'low' }, { value: 'max' }],
+            serviceTier: null, onServiceTierChange, onModelReasoningEffortChange: vi.fn(),
+        })
+        const button = screen.getByRole('button', { name: 'Astra' })
+        expect(button).toHaveTextContent('Unknown')
+        fireEvent.click(button)
+        const fast = screen.getByRole('button', { name: 'Fast Mode · Unknown' })
+        expect(fast).not.toHaveAttribute('aria-checked')
+        fireEvent.click(fast)
+        expect(onServiceTierChange).toHaveBeenCalledExactlyOnceWith('fast')
+    })
+
+    it('leaves an unknown mode unselected and lets a phone explicitly retry Plan while model controls stay locked', () => {
+        runtime.standalone = true
+        const onCollaborationModeChange = vi.fn()
+        renderComposer('codex', {
+            active: true, phoneLayout: true, floating: true, desktopObserver: true,
+            hostSettings: { id: 'astra', name: 'Astra', modelLabel: 'Model', effort: 'Max', tier: '', fast: false, permission: '', tone: undefined },
+            settingsNotice: { message: 'Locked' }, onCollaborationModeChange,
+        })
+        fireEvent.click(screen.getByRole('button', { name: /Collaboration mode/i }))
+        expect(screen.getByText(/released this session/)).toBeVisible()
+        expect(screen.getByRole('button', { name: 'Normal' })).toHaveAttribute('aria-pressed', 'false')
+        fireEvent.click(screen.getByRole('button', { name: 'Plan' }))
+        expect(onCollaborationModeChange).toHaveBeenCalledExactlyOnceWith('plan')
+        expect(runtime.sentIntents).toHaveLength(0)
     })
 
     it('anchors one effort picker above the PWA toolbar and respects hidden effort', () => {

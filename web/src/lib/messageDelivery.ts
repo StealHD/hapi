@@ -3,10 +3,9 @@ import type { MessageDeliveryMode } from '@hapi/protocol'
 /**
  * The one-shot UI intent associated with a composer submission.  It is not
  * the wire delivery mode: `default` is resolved against the current session
- * state at the SessionChat boundary, while `queue` is an explicit operator
- * request not to steer an in-flight Pi turn.
+ * state at the SessionChat boundary. The PWA also offers explicit queue and steer.
  */
-export type ComposerSendIntent = 'default' | 'queue'
+export type ComposerSendIntent = 'default' | 'queue' | 'steer'
 
 /** Structural shape shared by React's mutable ref and the runtime adapter. */
 export type ComposerSendIntentRef = { current: ComposerSendIntent }
@@ -58,5 +57,7 @@ export function resolveMessageDeliveryMode(input: {
     scheduledAt?: number | null
     routesToScratchlist?: boolean
 }): MessageDeliveryMode | undefined {
-    return input.intent === 'queue' || input.scheduledAt != null || input.routesToScratchlist ? 'queue' : undefined
+    if (input.scheduledAt != null || input.routesToScratchlist || input.intent === 'queue') return 'queue'
+    if (input.intent === 'steer') return input.isSessionThinking ? 'steer' : 'queue'
+    return undefined
 }

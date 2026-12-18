@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { MessagesQuerySchema, QueuedStateRequestSchema, SendMessageRequestSchema, SessionOutlineQuerySchema } from '@hapi/protocol'
+import { MessagesQuerySchema, QueuedStateRequestSchema, SendMessageRequestSchema, SteerQueuedMessageRequestSchema, SessionOutlineQuerySchema } from '@hapi/protocol'
 import { SessionControlError } from '@hapi/protocol/rpcMethods'
 import type { SyncEngine } from '../../sync/syncEngine'
 import { RpcTargetMissingError } from '../../sync/rpcGateway'
@@ -102,6 +102,13 @@ export function createMessagesRoutes(getSyncEngine: () => SyncEngine | null): Ho
         const sessionId = sessionResult.sessionId
         const messageId = c.req.param('messageId')
 
+        if (sessionResult.session.metadata?.codexDesktop?.projectIndex) {
+            const target = SteerQueuedMessageRequestSchema.safeParse(await c.req.json().catch(() => null))
+            if (!target.success || !target.data.expectedTurnId) {
+                return c.json({ status: 'failed', localId: null, error: 'Turn not confirmed. The message remains queued.' })
+            }
+            return c.json(await engine.steerQueuedMessage(sessionId, messageId, target.data))
+        }
         const result = await engine.steerQueuedMessage(sessionId, messageId)
         return c.json(result)
     })
@@ -177,6 +184,7 @@ export function createMessagesRoutes(getSyncEngine: () => SyncEngine | null): Ho
                 attachments: parsed.data.attachments,
                 sentFrom: 'webapp',
                 scheduledAt: parsed.data.scheduledAt,
+                ...(parsed.data.expectedTurnId ? { expectedTurnId: parsed.data.expectedTurnId } : {}),
                 deliveryMode: parsed.data.deliveryMode
             })
             return c.json({ ok: true })

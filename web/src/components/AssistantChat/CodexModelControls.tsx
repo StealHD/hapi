@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
 import { ControlButton } from '@/components/ui/glass-controls'
 import { useTranslation } from '@/lib/use-translation'
 import { FastModeIcon, PersistentIcon } from './ComposerButtons'
@@ -27,9 +27,11 @@ type Props = {
     name: string
     current?: string | null
     defaultLevel?: string | null
+    missingEffort?: string
     options: readonly { value: string }[]
     previousLevel: RefObject<string | null>
     fast: boolean
+    missingTier?: boolean
     disabled: boolean
     readOnly: boolean
     pending?: string
@@ -41,11 +43,26 @@ type Props = {
 export function CodexModelControls(props: Props) {
     const { t } = useTranslation()
     const levels = modelSliderLevels(props.options)
+    const tierLabel = props.missingTier ? t('misc.fastMode') + ' · ' + t('composer.unsynced') : t('misc.fastMode')
     const hasPersistent = props.options.some(option => option.value.toLowerCase() === 'persistent')
     const explicit = props.current && !/^(auto|default)$/i.test(props.current) ? props.current.toLowerCase() : null
     const current = explicit ?? props.defaultLevel?.toLowerCase()
     const persistent = current === 'persistent'
     const [drag, setDrag] = useState<{ level: string; offset: number } | null>(null)
+    const [lockedHint, setLockedHint] = useState(false)
+    const hintTimer = useRef<number | undefined>(undefined)
+    useEffect(() => {
+        if (!props.readOnly) setLockedHint(false)
+        return () => window.clearTimeout(hintTimer.current)
+    }, [props.readOnly])
+    const explainLock = (event: PointerEvent) => {
+        if (!event.isPrimary || event.button !== 0) return
+        // A disabled native range does not reliably dispatch pointer events on iOS.
+        // Its parent handles a tap or the start of a drag without changing the value.
+        setLockedHint(true)
+        window.clearTimeout(hintTimer.current)
+        hintTimer.current = window.setTimeout(() => setLockedHint(false), 4000)
+    }
     const range = useRef<HTMLInputElement>(null)
     const toggle = useRef<HTMLButtonElement>(null)
     const pointer = useRef<{ id: number; start: number; fromSwitch: boolean; moved: boolean } | null>(null)
@@ -58,7 +75,7 @@ export function CodexModelControls(props: Props) {
     const effect = orbit ? 'persistent' : value === 'ultra' ? 'ultra' : undefined
     const modelName = codexPickerName(props.name)
     const label = orbit ? t('composer.persistentTitle')
-        : value ? formatCodexReasoningEffortLabel(value) : t('composer.effortAuto')
+        : value ? formatCodexReasoningEffortLabel(value) : props.missingEffort ?? t('composer.effortAuto')
     const selected = levels.indexOf(value === 'persistent' ? restore ?? '' : value ?? '')
     const steps = Math.max(1, levels.length - 1)
     const position = Math.max(0, selected) / steps
@@ -120,13 +137,18 @@ export function CodexModelControls(props: Props) {
     }
     return (
         <ComposerPicker anchor={props.anchor} panel={props.panel} section="modelQuick" label={t('misc.model')}>
-            <div className="codex-model-controls" data-level={value} data-readonly={props.readOnly || undefined}>
+            <div className="codex-model-controls" data-level={value} data-readonly={props.readOnly || undefined}
+                onPointerDown={props.readOnly ? explainLock : undefined}>
+                {props.readOnly && lockedHint && (
+                    <div className="codex-locked-hint" role="status">{t('composer.modelLocked')}</div>
+                )}
                 <div className="codex-model-top">
                     {props.pending && <ComposerControlFeedback pending={props.pending} />}
-                    <ControlButton type="button" role="switch" aria-label={t('misc.fastMode')}
-                        aria-checked={props.fast} className="codex-glass-action" disabled={props.readOnly || props.disabled || !props.onFast}
+                    <ControlButton type="button" role={props.missingTier ? undefined : 'switch'} aria-label={tierLabel}
+                        title={props.missingTier ? tierLabel : undefined}
+                        aria-checked={props.missingTier ? undefined : props.fast} className="codex-glass-action" disabled={props.readOnly || props.disabled || !props.onFast}
                         onMouseDown={e => e.preventDefault()} onClick={props.onFast}>
-                        <FastModeIcon active={props.fast} />
+                        <FastModeIcon active={props.fast} unknown={props.missingTier} />
                     </ControlButton>
                     <div className="codex-model-center">
                         <strong aria-live="polite">{label}</strong>
@@ -135,8 +157,8 @@ export function CodexModelControls(props: Props) {
                             onMouseDown={e => e.preventDefault()}
                             disabled={!props.onModels || props.disabled || props.readOnly} onClick={props.onModels}>
                             <span>{orbit ? t('composer.persistentQuota') : modelName}</span>
-                            {orbit ? null : props.readOnly ? <svg viewBox="0 0 16 16" aria-label={t('composer.settingsOnMac')}><rect x="3" y="7" width="10" height="7" rx="2" /><path d="M5 7V5a3 3 0 0 1 6 0v2" /></svg>
-                                : <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>}
+                            {props.readOnly ? <svg viewBox="0 0 16 16" aria-label={t('composer.settingsOnMac')}><rect x="3" y="7" width="10" height="7" rx="2" /><path d="M5 7V5a3 3 0 0 1 6 0v2" /></svg>
+                                : orbit ? null : <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>}
                         </ControlButton>
                     </div>
                     <ControlButton type="button" aria-label={reset} title={reset} className="codex-glass-action"

@@ -1644,6 +1644,23 @@ export function HappyThread(props: {
         }
     }), [isFollowingTail])
 
+    // A disclosure grows below the tapped header without firing scroll.
+    // Reconcile before ResizeObserver treats that growth as a new tail message.
+    const handleToolGroupReflow = useCallback(() => {
+        const viewport = viewportRef.current
+        if (!viewport || searchTargetHistoryLockRef.current) return
+        clearInitialScrollTimers()
+        tailScrollInProgressRef.current = false
+        const follow = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= MANUAL_SCROLL_EPSILON_PX
+        userCancelledInitialTailRef.current = !follow
+        autoScrollEnabledRef.current = follow
+        setShowScrollToBottom(!follow)
+        if (atBottomRef.current !== follow) {
+            atBottomRef.current = follow
+            onViewModeChangeRef.current(follow ? 'tail' : 'history')
+        }
+    }, [clearInitialScrollTimers])
+
     const handleNestedScrollFollowChange = useCallback((followLatest: boolean) => {
         if (!followLatest) {
             clearInitialScrollTimers()
@@ -2771,6 +2788,7 @@ export function HappyThread(props: {
             hasMoreMessages: props.hasMoreMessages,
             isSyncingTail: props.isSyncingTail,
             isLoadingMoreMessages: props.isLoadingMoreMessages,
+            onToolGroupReflow: handleToolGroupReflow,
             onNestedScrollFollowChange: handleNestedScrollFollowChange,
             loadOlderMessagesPreservingScroll: loadOlderFromConsumer
         }}>

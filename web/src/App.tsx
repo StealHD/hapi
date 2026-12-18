@@ -45,7 +45,8 @@ import { ToastContainer } from '@/components/ToastContainer'
 import { PwaUpdateProvider } from '@/lib/pwa-update-context'
 import { ToastProvider, useAddToast } from '@/lib/toast-context'
 import { getNotificationClickHref, NOTIFICATION_CLICK_ACK_TYPE } from '@/lib/notificationClick'
-import type { SyncEvent } from '@/types/api'
+import type { Session, SyncEvent } from '@/types/api'
+import { queryKeys } from '@/lib/query-keys'
 
 type ToastEvent = Extract<SyncEvent, { type: 'toast' }>
 
@@ -445,13 +446,22 @@ function AppInner({ children }: { children: ReactNode }) {
 
     const handleToast = useCallback((event: ToastEvent) => {
         const localized = translateIncomingToast(event.data.title, event.data.body)
+        const row = queryClient.getQueryData<{ session: Session }>(queryKeys.session(event.data.sessionId))?.session
+        const project = row?.metadata?.codexDesktop?.projectIndex
+        const title = event.data.title.trim()
+        const ready = title === 'Ready for input' || title === 'Task completed'
+        const question = title.endsWith(' needs your input')
+        // The end of a turn can announce both readiness and a specific question.
+        // Preserve the question link when the generic event arrives last.
+        if (project && ready && Object.keys(row?.agentState?.requests ?? {}).length) return
         addToast({
+            ...(project && (ready || question) ? { replaceGroup: 'windows-progress' } : {}),
             title: localized.title,
             body: localized.body,
             sessionId: event.data.sessionId,
             url: event.data.url
         })
-    }, [addToast, translateIncomingToast])
+    }, [addToast, translateIncomingToast, queryClient])
 
     const globalEventSubscription = useMemo(() => getAppGlobalSseSubscription(), [])
     const sessionEventSubscription = useMemo(

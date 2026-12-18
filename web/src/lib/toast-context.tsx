@@ -7,6 +7,8 @@ export type Toast = {
     body: string
     sessionId: string
     url: string
+    /** Replace only transient notices in the same session and group. */
+    replaceGroup?: string
     /** Optional inline action, e.g. reopening a just-archived session. */
     action?: { label: string; onClick: () => void }
 }
@@ -49,7 +51,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
     const addToast = useCallback((toast: Omit<Toast, 'id'>) => {
         const id = createToastId()
-        setToasts((prev) => [...prev, { id, ...toast }])
+        setToasts((prev) => {
+            const kept = toast.replaceGroup && !toast.action
+                ? prev.filter(item => item.action || item.sessionId !== toast.sessionId || item.replaceGroup !== toast.replaceGroup)
+                : prev
+            return [...kept, { id, ...toast }]
+        })
         const timer = setTimeout(() => {
             removeToast(id)
         }, TOAST_DURATION_MS)

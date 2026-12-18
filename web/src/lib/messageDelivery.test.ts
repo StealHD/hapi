@@ -53,6 +53,17 @@ describe('resolveMessageDeliveryMode', () => {
         expect(resolveMessageDeliveryMode(input)).toBe('queue')
     })
 
+    it('only steers an explicitly selected live follow-up and never a scheduled or parked message', () => {
+        const steer = { ...base, intent: 'steer' as const }
+        expect(resolveMessageDeliveryMode(steer)).toBe('steer')
+        expect(resolveMessageDeliveryMode({ ...steer, isSessionThinking: false })).toBe('queue')
+        expect(resolveMessageDeliveryMode({ ...steer, scheduledAt: 1000 })).toBe('queue')
+        expect(resolveMessageDeliveryMode({ ...steer, routesToScratchlist: true })).toBe('queue')
+        const ref = { current: steer.intent }
+        expect(consumeComposerSendIntent(ref)).toBe('steer')
+        expect(consumeComposerSendIntent(ref)).toBe('default')
+    })
+
     it('keeps the retry-restore contract: a failed steer retry restores as queue', () => {
         const ref = { current: getRestoredComposerSendIntent('steer') }
         const retryIntent = consumeComposerSendIntent(ref)

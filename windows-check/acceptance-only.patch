@@ -1,0 +1,183 @@
+--- a/cli/src/member/projectReader.ts
++++ b/cli/src/member/projectReader.ts
+@@ -1,3 +1,4 @@
++import { scopedCatalog, testThread } from '@/member/acceptanceScope'
+ import { execFileSync } from 'node:child_process'
+ import { existsSync } from 'node:fs'
+ import { realpath, stat } from 'node:fs/promises'
+@@ -155,7 +156,7 @@
+     const client = current.client ??= connect(current)
+     // The heartbeat and the Hub index share the same in-flight catalog read.
+     current.catalog = (async () => {
+-        const projects = await readDesktopProjects(await client, includeOfficialProject)
++        const projects = await scopedCatalog(await readDesktopProjects(await client, async () => true))
+         const roots = usesWindowsProjectWorkspace() ? await resolveProjectWorkspaceRoots(projects) : []
+         if (!isCurrentReader(current) || current.client !== client) throw new Error('Project source changed')
+         current.workspaceRoots = roots
+@@ -184,6 +185,7 @@
+
+ export async function projectRequest(raw: unknown, token: string) {
+     const request = CodexProjectRequestSchema.parse(raw)
++    if (request.action !== 'index' && request.threadId !== process.env.INKITE_TEST_THREAD) throw new Error('Not the acceptance thread')
+     const current = selectReader(token)
+     if (!current) throw new Error('Project sync needs confirmation on this device.')
+     const { home } = current
+@@ -193,7 +195,7 @@
+             const projects = await readCatalog(current)
+             const page = await readProjectPage(await connection, home, request.cursor, includeOfficialProject, projects)
+             if (!isCurrentReader(current)) throw new Error('Project source changed')
+-            return page
++            return { ...page, threads: page.threads.filter(testThread) }
+         }
+         if (request.home !== projectHomeKey(home)) throw new Error('Project source changed')
+         const session = await (await ApiClient.create()).getSession(request.sessionId)
+@@ -206,7 +208,7 @@
+         const header = record(record(await client.request('thread/read', { ...params, includeTurns: false })).thread)
+         const thread = desktopThread(header)
+         const projects = await readCatalog(current)
+-        if (!thread || thread.id !== request.threadId || !indexCodexProjects(projects)(thread.cwd, thread.projectId)
++        if (!thread || !testThread(thread) || thread.id !== request.threadId || !indexCodexProjects(projects)(thread.cwd, thread.projectId)
+             || (header.threadSource == null && (await nonUserDesktopIds(home, [thread.id])).has(thread.id))) throw new Error('Conversation is outside the official projects')
+         let turns: unknown[]
+         let preceding: unknown[] = []
+--- a/cli/src/codex/shared/desktopCooperation.ts
++++ b/cli/src/codex/shared/desktopCooperation.ts
+@@ -1,3 +1,4 @@
++import { scopedCatalog, testThread } from '@/member/acceptanceScope'
+ import { createHash, randomUUID } from 'node:crypto'
+ import { join, isAbsolute } from 'node:path'
+ import { realpath, stat } from 'node:fs/promises'
+@@ -129,6 +130,7 @@
+         if (windows) throw new Error('Use the member project index')
+         return readIndex(request.cursor, allowed)
+     }
++    if (!windows || request.threadId !== process.env.INKITE_TEST_THREAD) throw new Error('Not the acceptance thread')
+     if (windows) validateWindowsSource(windows, (await readSettings()).cliApiToken, request.home)
+     else if (request.home !== homeKey()) throw new Error('Wrong Codex home')
+     return workers.run(request, async () => {
+@@ -145,6 +147,7 @@
+ }
+
+ async function checkBinding(request: DesktopOpen, confirmedVersion?: number, windows?: WindowsDesktopSource): Promise<string> {
++    if (request.threadId !== process.env.INKITE_TEST_THREAD) throw new Error('Test session mismatch')
+     const row = await (await ApiClient.create()).getSession(request.sessionId)
+     const m = row.metadata
+     const verifying = request.action === 'verify-history'
+@@ -159,7 +162,7 @@
+
+ async function checkNative(thread: unknown, threadId: string, cwd: string) {
+     const native = desktopThread(thread)
+-    if (!native || native.id !== threadId || native.cwd !== cwd) throw new Error('Native identity or project changed')
++    if (!native || !testThread(native) || native.id !== threadId || native.cwd !== cwd) throw new Error('Native identity or project changed')
+     if (record(thread).threadSource == null && (await nonUserDesktopIds(codexHome(), [threadId])).has(threadId)) {
+         throw new Error('Cannot resume an automated Codex thread')
+     }
+@@ -173,7 +176,7 @@
+         await initializeSharedClient(client)
+         const root = await readNativeHistory(client, request.threadId)
+         await checkNative(root, request.threadId, cwd)
+-        if (windows) await assertWindowsProject(cwd, string(root.projectId), await readDesktopProjects(client, async () => true))
++        if (windows) await assertWindowsProject(cwd, string(root.projectId), await scopedCatalog(await readDesktopProjects(client, async () => true)))
+         return await verifyDesktopTree(client, historyDirectory(), request.sessionId, request.threadId, root)
+     } finally { await client.disconnect({ gracefulTimeoutMs: 2000 }) }
+ }
+@@ -309,7 +312,7 @@
+         const head = record(record(await root.client.request('thread/read', { threadId, includeTurns: false })).thread)
+         await checkNative(head, threadId, cwd)
+         if (meta.codexDesktop.projectId && head.projectId !== meta.codexDesktop.projectId) throw new Error('Native project changed')
+-        await assertWindowsProject(cwd, string(head.projectId), await readDesktopProjects(root.client, async () => true))
++        await assertWindowsProject(cwd, string(head.projectId), await scopedCatalog(await readDesktopProjects(root.client, async () => true)))
+         if (stopping || bootstrap.session.hubArchived || await realpath(cwd) !== launchDirectory) throw new Error('Desktop binding mismatch')
+         validateWindowsSource(windows, settings.cliApiToken, request.home)
+     }
+@@ -322,7 +325,7 @@
+         validateDesktopAnswer: async thread => {
+             const meta = bootstrap.session.getMetadata()
+             const native = desktopThread(thread)
+-            if (!native || native.id !== threadId || native.cwd !== cwd || meta?.codexSessionId !== threadId
++            if (!native || !testThread(native) || native.id !== threadId || native.cwd !== cwd || meta?.codexSessionId !== threadId
+                 || meta.machineId !== (await readSettings()).machineId || meta.path !== cwd
+                 || meta.codexDesktop?.home !== request.home || request.home !== homeKey()
+                 || meta.codexDesktop.missing || meta.conversationHistoryDiverged || meta.lifecycleState === 'archived'
+--- /dev/null
++++ b/cli/src/member/acceptanceScope.ts
+@@ -0,0 +1,79 @@
++import { createHash } from 'node:crypto'
++import { realpathSync, statSync } from 'node:fs'
++import { projectPathKey, projectInWorkspace, isCodexWorktreePath } from '@hapi/protocol'
++
++type Directory = { real: string, identity: string }
++type Catalog = { id: string, name?: string, roots: string[] }[]
++export type Resolve = (path: string) => Directory
++export const localPath = (path: unknown): path is string => typeof path === 'string'
++    && /^[a-z]:[\\/][^\\/]/i.test(path) && !/[\x00-\x1f:*?"<>|]/.test(path.slice(2))
++    && !path.slice(3).split(/[\\/]/).some(part => /[. ]$/.test(part))
++    && !isCodexWorktreePath(path.toLowerCase())
++
++function directory(path: string): Directory {
++    const real = realpathSync(path)
++    const stat = statSync(path, { bigint: true })
++    if (!stat.isDirectory()) throw Error('not_directory')
++    return {real, identity: stat.ino > 0n ? String(stat.dev) + '/' + String(stat.ino) : ''}
++}
++
++// Apply exactly the same check at discovery, in the project reader and at native dispatch.
++// Project IDs are authoritative when present. A path-only thread must have an exact local root.
++export function selectScope(projects: Catalog, cwd: string, nativeId: string | undefined,
++    resolve: Resolve = directory) {
++    const key = projectPathKey(cwd)
++    const rows = projects.flatMap(p => p.roots.filter(root => typeof root === 'string' &&
++        (nativeId ? p.id === nativeId && projectInWorkspace(cwd, [root]) : projectPathKey(root) === key))
++        .map(root => ({root, id:p.id})))
++    const projectsCount = new Set(rows.map(row => row.id)).size
++    const counts = ' roots=' + rows.length + ' projectIds=' + projectsCount
++    function reject(reason: string) { return {ok:false as const, reason, counts} }
++    if (!localPath(cwd) || rows.some(r => !localPath(r.root))) return reject('invalid_directory')
++    if (!rows.length) return reject(nativeId ? 'id_or_root_mismatch' : 'no_exact_root')
++    const ordered = rows.sort((a,b) => b.root.length - a.root.length || (a.root < b.root ? -1 : a.root > b.root ? 1 : 0))
++    const root = ordered[0]!.root
++    let actual: Directory, base: Directory
++    try {
++        actual = resolve(cwd)
++        if (projectPathKey(actual.real) !== key) return reject('directory_redirect')
++        base = root === cwd ? actual : resolve(root)
++        if (projectPathKey(base.real) !== projectPathKey(root) || !projectInWorkspace(actual.real,[base.real]))
++            return reject('directory_redirect')
++        // A repeated registration with byte-identical spelling uses the same OS lookup.
++        // Different spellings must also prove the same device and file ID, even on a
++        // case-sensitive Windows directory. Never trust lowercased text alone.
++        if (!nativeId) {
++            for (const path of new Set(rows.map(r => r.root))) {
++                if (path === cwd) continue
++                const entry = path === root ? base : resolve(path)
++                if (projectPathKey(entry.real) !== key) return reject('directory_redirect')
++                if (!actual.identity || entry.identity !== actual.identity) return reject('ambiguous_root')
++            }
++        }
++    } catch { return reject('unavailable_directory') }
++    const members = [...new Set(rows.map(row => JSON.stringify([row.id,row.root])))].sort()
++    const pin = createHash('sha256').update(JSON.stringify([cwd, nativeId ?? null, members, actual, base])).digest('hex')
++    // No representative ID is picked when different projects registered the same root.
++    // The temporary catalog is never written into the native thread or the real project list.
++    const isolated = !nativeId && projectsCount > 1
++    const id = isolated ? 'acceptance-' + pin.slice(0,32) : ordered[0]!.id
++    const catalogRoot = isolated ? cwd : root
++    return {ok:true as const, pin, counts, isolated, root:catalogRoot, projectId:id,
++        project:{id,name:isolated?'Windows 验收':projects.find(p=>p.id===id)?.name ?? 'Windows 验收',roots:[catalogRoot]}}
++}
++
++export function testThread(t: { id: string, cwd: string, projectId?: string }) {
++    return t.id === process.env.INKITE_TEST_THREAD && t.cwd === process.env.INKITE_TEST_CWD
++        && (process.env.INKITE_TEST_BY_ROOT === '1'
++            ? !t.projectId && projectPathKey(t.cwd) === projectPathKey(process.env.INKITE_TEST_ROOT!)
++            : t.projectId === process.env.INKITE_TEST_PROJECT)
++}
++
++export async function scopedCatalog(projects: Catalog, resolve?: Resolve) {
++    const cwd = process.env.INKITE_TEST_CWD!
++    const id = process.env.INKITE_TEST_PROJECT
++    const selected = selectScope(projects,cwd,process.env.INKITE_TEST_BY_ROOT === '1' ? undefined : id,resolve)
++    if (!selected.ok || selected.pin !== process.env.INKITE_TEST_PIN || selected.projectId !== id ||
++        selected.root !== process.env.INKITE_TEST_ROOT) throw Error('Test project changed')
++    return [selected.project]
++}

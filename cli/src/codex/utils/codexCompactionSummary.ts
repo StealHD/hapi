@@ -11,6 +11,12 @@ function record(value: unknown): Record<string, unknown> {
 }
 function text(value: unknown): string | undefined { return typeof value === 'string' && value.length ? value : undefined; }
 
+export function windowsServiceTier(value: unknown): 'fast' | 'standard' | null {
+    if (value === 'priority' || value === 'fast') return 'fast';
+    if (value === 'default' || value === 'standard') return 'standard';
+    return null;
+}
+
 export type CodexContextReading = { value: CodexContextUsage | null; updatedAt: number };
 export type CodexCompactionInfo = { summary?: string; estimatedTokensAfter?: number };
 
@@ -34,10 +40,23 @@ export class CodexCompactionSummaryLookup {
     private readonly compactions = new Map<string, CodexCompactionInfo | null>();
 
     private readonly turnMeter: CodexTurnMeter;
-    constructor(private readonly threadId: string) { this.turnMeter = new CodexTurnMeter(threadId); }
+    private applied?: { model: string; provider?: string; tier: 'fast' | 'standard' | null };
+    constructor(private readonly threadId: string, private readonly windows = false) {
+        this.turnMeter = new CodexTurnMeter(threadId);
+    }
+
+    // Windows thread/read reports model and effort, but not the tier. Only a
+    // verified settings snapshot for that same model can fill in the gap.
+    windowsTier(thread: Record<string, unknown>): 'fast' | 'standard' | null {
+        if (!this.windows || thread.id !== this.threadId || !this.verified || this.path !== thread.path
+            || thread.parentThreadId || thread.attachedToThreadId || !this.applied
+            || this.applied.model !== thread.model
+            || (this.applied.provider && this.applied.provider !== thread.modelProvider)) return null;
+        return this.applied.tier;
+    }
 
     private reset(): void {
-        this.turnMeter.reset();
+        this.turnMeter.reset(); this.applied = undefined;
         this.offset = 0; this.partial = []; this.model = undefined; this.context = undefined; this.verified = false; this.first = true;
         this.turn = undefined; this.pending = undefined; this.compactions.clear();
     }
@@ -67,8 +86,17 @@ export class CodexCompactionSummaryLookup {
             return;
         }
         this.turnMeter.observe(event, payload);
+        if (this.windows && event.type === 'event_msg' && payload.type === 'thread_settings_applied'
+            && payload.thread_id === this.threadId && belongsToRoot(event, this.threadId) && belongsToRoot(payload, this.threadId)) {
+            const settings = record(payload.thread_settings);
+            const model = text(settings.model);
+            this.applied = model && belongsToRoot(settings, this.threadId) ? {
+                model, provider: text(settings.model_provider_id), tier: windowsServiceTier(settings.service_tier)
+            } : undefined;
+        }
         if (event.type === 'turn_context' && belongsToRoot(event, this.threadId) && belongsToRoot(payload, this.threadId)) {
             this.model = text(payload.model);
+            if (this.windows && this.model && this.model !== this.applied?.model) this.applied = undefined;
         }
         if (event.type === 'event_msg' && payload.type === 'token_count'
             && belongsToRoot(event, this.threadId) && belongsToRoot(payload, this.threadId)) {
@@ -159,9 +187,9 @@ export class CodexCompactionSummaryLookup {
         } finally { await handle.close(); }
     }
 
-    async latestContext(thread: unknown, observeTurn?: (usage?: CodexTurnUsage) => void): Promise<CodexContextReading | undefined> {
+    async latestContext(thread: unknown, observeTurn?: (usage?: CodexTurnUsage, sessionTotal?: number) => void): Promise<CodexContextReading | undefined> {
         const result = await this.readings(thread);
-        if (result) observeTurn?.(result.turn);
+        if (result) observeTurn?.(result.turn, result.sessionTotal);
         return result?.context;
     }
 
@@ -170,7 +198,9 @@ export class CodexCompactionSummaryLookup {
             const source = record(thread); const path = text(source.path);
             if (source.id !== this.threadId || !path || !isAbsolute(path) || source.parentThreadId || source.attachedToThreadId) return;
             try {
-                if (await this.scan(path) && this.verified) return { context: this.context, turn: this.turnMeter.value };
+                if (await this.scan(path) && this.verified) return {
+                    context: this.context, turn: this.turnMeter.value, sessionTotal: this.turnMeter.sessionTotal
+                };
             } catch { this.reset(); }
             return undefined;
         });

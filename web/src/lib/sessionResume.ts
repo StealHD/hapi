@@ -55,9 +55,10 @@ export function inactiveSessionCanResume(
     session: Session,
     userMessageCount: number,
     cursorChatOnDisk?: boolean,
+    windowsProject = false,
 ): boolean {
     if (session.metadata?.codexDesktop && (session.metadata.conversationHistoryDiverged
-        || session.metadata.lifecycleState === 'archived' || session.metadata.codexDesktop.projectIndex)) return false
+        || session.metadata.lifecycleState === 'archived' || (session.metadata.codexDesktop.projectIndex && !windowsProject))) return false
     if (session.active) {
         return true
     }

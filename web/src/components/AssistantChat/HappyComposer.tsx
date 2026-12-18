@@ -71,6 +71,7 @@ import {
     UnifiedButton,
     isComposerPrimaryFillHeight,
 } from '@/components/AssistantChat/ComposerButtons'
+import { formatScheduledTime } from '@/lib/scheduledTime'
 import type { PendingSchedule } from '@/components/AssistantChat/ScheduleTimePicker'
 import { SortableComposerAttachments } from '@/components/AssistantChat/SortableComposerAttachments'
 import { ComposerParkingContext } from '@/components/AssistantChat/composerParkingContext'
@@ -306,9 +307,13 @@ export function HappyComposer(props: {
     /** False when SessionChat has no attachment adapter for this session. */
     attachmentsEnabled?: boolean
     disabled?: boolean
+    /** Permit text edits, but keep submit and every remote action locked. */
+    localDraftOnly?: boolean
     isAborting?: boolean
     permissionMode?: PermissionMode
     collaborationMode?: CodexCollaborationMode
+    desktopObserver?: boolean
+    windowsProject?: boolean
     goalChoice?: GoalChoice
     onGoalSelect?: (choice: GoalChoice) => void
     copilotAgentMode?: CopilotAgentMode
@@ -372,6 +377,7 @@ export function HappyComposer(props: {
     modelCatalogNotice?: { message: string; retry?: () => void }
     controlError?: string | null
     phoneLayout?: boolean
+    canSteer?: boolean
     onClearConversation?: () => Promise<string | null>
     onConversationCleared?: (sessionId: string) => void
     onSwitchToRemote?: () => void
@@ -451,12 +457,13 @@ export function HappyComposer(props: {
     const {
         sessionId,
         disabled = false,
+        localDraftOnly = false,
         permissionMode: rawPermissionMode,
         collaborationMode: rawCollaborationMode,
         copilotAgentMode: rawCopilotAgentMode,
         model: rawModel,
         modelReasoningEffort: rawModelReasoningEffort,
-        defaultModelReasoningEffort,
+        defaultModelReasoningEffort: catalogDefaultEffort,
         effort: rawEffort,
         active = true,
         allowSendWhenInactive = false,
@@ -525,9 +532,17 @@ export function HappyComposer(props: {
     const copilotAgentMode = rawCopilotAgentMode ?? 'interactive'
     const model = rawModel ?? null
     const modelReasoningEffort = rawModelReasoningEffort ?? null
+    // A desktop preview can lack an effort even when the catalogue has a
+    // default. Keep that default available for reset, never as a reading.
+    const level = modelReasoningEffort?.trim()
+    const explicitEffort = level && !/^(auto|default)$/i.test(level) ? level : null
+    const missingEffort = (props.desktopObserver || props.windowsProject) && !explicitEffort ? t('composer.unsynced') : undefined
+    const defaultModelReasoningEffort = missingEffort ? undefined : catalogDefaultEffort
     const effort = rawEffort ?? null
     const serviceTier = rawServiceTier ?? null
-    const displayedServiceTier = getDisplayedCodexServiceTier(serviceTier)
+    const missingTier = props.windowsProject && !serviceTier
+    const displayedServiceTier = missingTier ? undefined : getDisplayedCodexServiceTier(serviceTier)
+    const tierLabel = missingTier ? t('misc.fastMode') + ' · ' + t('composer.unsynced') : t('misc.fastMode')
 
     const api = useAui()
     const { composerEnterBehavior } = useComposerEnterBehavior()
@@ -625,7 +640,8 @@ export function HappyComposer(props: {
     }, [isParkingScratchlist, onScratchlistParkingChange])
 
     const configurationControlsDisabled = (!active && !allowSendWhenInactive) || isParkingScratchlist
-    const controlsDisabled = disabled || threadIsDisabled || configurationControlsDisabled
+    const controlsDisabled = disabled || threadIsDisabled || configurationControlsDisabled || localDraftOnly
+    const editorDisabled = localDraftOnly ? threadIsDisabled || isParkingScratchlist : controlsDisabled
     const settingsControlsDisabled = controlsDisabled || configurationPending === true
     const trimmed = composerText.trim()
     const hasText = trimmed.length > 0
@@ -1377,7 +1393,7 @@ export function HappyComposer(props: {
         }
         // Scheduled sends retain their existing route. The same is true for a
         // scratchlist route above; only an immediate chat submit may carry the
-        // explicit queue intent to SessionChat.
+        // explicit queue or steer intent to SessionChat.
         const effectiveIntent = pendingSchedule == null ? restoredIntent : 'default'
         try {
             if (!hasText && !hasAttachments && draftHydration.hasStoredAttachments) {
@@ -1625,7 +1641,7 @@ export function HappyComposer(props: {
         // attachment flow is disabled by ComposerButtons.hasAttachments, but the
         // paste path bypasses that — guard here so a pasted file while a
         // schedule is active cannot produce a submission the hub will reject.
-        if (pendingSchedule != null) {
+        if (pendingSchedule != null || localDraftOnly) {
             e.preventDefault()
             return
         }
@@ -1639,7 +1655,7 @@ export function HappyComposer(props: {
         } catch (error) {
             console.error('Error adding pasted file:', error)
         }
-    }, [api, pendingSchedule])
+    }, [api, pendingSchedule, localDraftOnly])
 
     const handleSettingsToggle = useCallback((section: ComposerSection = null) => {
         haptic('light')
@@ -1789,11 +1805,13 @@ export function HappyComposer(props: {
         { value: 'fast', label: t('misc.fastModeFast') }
     ], [t])
 
+    const phoneSend = isStandalone && phoneLayout && props.floating
     const compactCodex = isStandalone && phoneLayout && agentFlavor === 'codex'
     const hostReadOnly = compactCodex && !!props.hostSettings
     const showCollaborationSettings = Boolean((onCollaborationModeChange || hostReadOnly) && collaborationModeOptions.length > 0)
     const phoneMode = compactCodex ? (props.goalChoice ? 'goal' : collaborationMode === 'plan' ? 'plan' : 'normal') : undefined
-    const collaborationLabel = props.goalChoice ? 'Goal' : compactCodex
+    const unreportedMode = props.desktopObserver && !rawCollaborationMode
+    const collaborationLabel = props.goalChoice ? 'Goal' : unreportedMode ? t('composer.mode.choose') : compactCodex
         ? t(collaborationMode === 'plan' ? 'composer.mode.plan' : 'composer.mode.normal')
         : collaborationMode === 'plan' ? 'Plan' : t('newSession.model.default')
     const showCopilotAgentModeSettings = Boolean(onCopilotAgentModeChange && copilotAgentModeOptions.length > 0)
@@ -1980,7 +1998,7 @@ export function HappyComposer(props: {
     const effortValueLabel = useMemo(() => {
         if (showModelReasoningEffortSettings) {
             if (compactCodex && (!modelReasoningEffort || /^(default|auto)$/i.test(modelReasoningEffort))) {
-                return defaultModelReasoningEffort ? formatCodexReasoningEffortLabel(defaultModelReasoningEffort) : t('composer.effortAuto')
+                return defaultModelReasoningEffort ? formatCodexReasoningEffortLabel(defaultModelReasoningEffort) : missingEffort ?? t('composer.effortAuto')
             }
             if (!modelReasoningEffort) return t('composer.effortDefault')
             const option = codexReasoningEffortOptions.find((candidate) => candidate.value === modelReasoningEffort)
@@ -2006,7 +2024,7 @@ export function HappyComposer(props: {
         if (!effort) return t('composer.effortDefault')
         const option = claudeEffortOptions.find((candidate) => candidate.value === effort)
         return option?.label ?? effort
-    }, [modelEffortOptions, model, selectedModelVariant, showModelEffortSettings, showModelReasoningEffortSettings, modelReasoningEffort, defaultModelReasoningEffort, compactCodex, codexReasoningEffortOptions, t, onEffortChange, agentFlavor, selectedPiModel, effort, claudeEffortOptions, availableEffortOptions])
+    }, [modelEffortOptions, model, selectedModelVariant, showModelEffortSettings, showModelReasoningEffortSettings, modelReasoningEffort, defaultModelReasoningEffort, missingEffort, compactCodex, codexReasoningEffortOptions, t, onEffortChange, agentFlavor, selectedPiModel, effort, claudeEffortOptions, availableEffortOptions])
 
     // Wrapper for DOM onClick consumers: never leak the MouseEvent into the
     // `section` parameter (the gear must always open the full sheet).
@@ -2053,12 +2071,12 @@ export function HappyComposer(props: {
         const sheetPermissionSettings = showPermissionSettings && (allSettings || settingsSection === 'permission')
         const sheetFastModeSettings = showFastModeSettings && sheetModelAreaOn
         const fastSwitch = isStandalone && sheetFastModeSettings ? (
-            <ControlButton type="button" role="switch" className="composer-fast-switch"
-                aria-label={t('misc.fastMode')} title={t('misc.fastMode')}
-                aria-checked={displayedServiceTier === 'fast'} disabled={settingsControlsDisabled}
+            <ControlButton type="button" role={missingTier ? undefined : "switch"} className="composer-fast-switch"
+                aria-label={tierLabel} title={tierLabel}
+                aria-checked={missingTier ? undefined : displayedServiceTier === 'fast'} disabled={settingsControlsDisabled}
                 onMouseDown={event => event.preventDefault()}
                 onClick={() => handleServiceTierChange(displayedServiceTier === 'fast' ? 'standard' : 'fast')}>
-                <FastModeIcon active={displayedServiceTier === 'fast'} />
+                <FastModeIcon active={displayedServiceTier === 'fast'} unknown={missingTier} />
             </ControlButton>
         ) : null
         const sheetCollaborationSettings = showCollaborationSettings && settingsSection === 'collaboration'
@@ -2075,7 +2093,8 @@ export function HappyComposer(props: {
                         : settingsSection === 'permission' ? t('misc.permissionMode') : t('composer.settings')}>
                     {settingsNotice ? (
                         <div className="flex items-center justify-between gap-3 px-3 py-2 text-sm text-[var(--app-hint)]">
-                            <span>{settingsNotice.message}</span>
+                            <span>{sheetCollaborationSettings && onCollaborationModeChange && props.desktopObserver
+                                ? t('composer.modeRetryMac') : settingsNotice.message}</span>
                             {settingsNotice.action ? (
                                 <ControlButton type="button" onClick={settingsNotice.action.onClick} disabled={settingsNotice.action.pending}
                                     className="shrink-0 rounded border border-[var(--app-divider)] px-2 py-1 text-[var(--app-fg)]">
@@ -2193,7 +2212,7 @@ export function HappyComposer(props: {
                     {fastSwitch && !sheetModelSettings ? fastSwitch : null}
                     {sheetFastModeSettings && !isStandalone ? (
                         <section>
-                            <h3>{t('misc.fastMode')}</h3>
+                            <h3>{tierLabel}</h3>
                             {fastModeOptions.map(option => (
                                 <ComposerChoice key={option.value ?? 'default'} label={option.label}
                                     selected={displayedServiceTier === option.value} disabled={settingsControlsDisabled}
@@ -2210,7 +2229,8 @@ export function HappyComposer(props: {
                                     label={compactCodex
                                         ? t(option.mode === 'plan' ? 'composer.mode.plan' : 'composer.mode.normal')
                                         : option.mode === 'default' ? t('newSession.model.default') : option.label}
-                                    selected={!props.goalChoice && collaborationMode === option.mode} disabled={hostReadOnly || settingsControlsDisabled}
+                                    selected={!unreportedMode && !props.goalChoice && collaborationMode === option.mode}
+                                    disabled={!onCollaborationModeChange || settingsControlsDisabled}
                                     onSelect={() => handleCollaborationChange(option.mode)} />
                             ))}
                             {compactCodex && props.onGoalSelect && (
@@ -2271,7 +2291,9 @@ export function HappyComposer(props: {
         piSelectedModel,
         selectedPiModel,
         showCollaborationSettings,
-        hostReadOnly,
+        onCollaborationModeChange,
+        unreportedMode,
+        props.desktopObserver,
         compactCodex,
         availableModelOptions,
         defaultModelReasoningEffort,
@@ -2313,6 +2335,8 @@ export function HappyComposer(props: {
         modelReasoningEffort,
         effort,
         displayedServiceTier,
+        missingTier,
+        tierLabel,
         collaborationModeOptions,
         copilotAgentModeOptions,
         permissionModeOptions,
@@ -2337,16 +2361,15 @@ export function HappyComposer(props: {
     const phoneModel = compactCodex && props.floating && !layout.hidden.includes('model')
         ? props.hostSettings?.name ?? modelValueLabel ?? (hostReadOnly ? t('misc.model') : undefined)
         : undefined
-    const showTurnUsage = Boolean(phoneModel && !layout.hidden.includes('effort'))
+    const showTurnUsage = Boolean(compactCodex && props.floating && !layout.hidden.includes('effort'))
     const quickModel = Boolean(phoneModel && (hostReadOnly || showModelSettings))
     useEffect(() => {
         if (!quickModel && settingsSection === 'modelQuick') dismissSettings()
     }, [quickModel, settingsSection, dismissSettings])
     const quickOpen = quickModel && showSettings && settingsSection === 'modelQuick'
-    const effortCaption = modelReasoningEffort && !/^(auto|default)$/i.test(modelReasoningEffort)
-        ? modelReasoningEffort : defaultModelReasoningEffort
+    const effortCaption = explicitEffort ?? defaultModelReasoningEffort
     const phoneEffort = !showTurnUsage ? undefined : effortCaption === 'persistent' ? '∞'
-        : effortCaption ? formatCodexReasoningEffortLabel(effortCaption) : t('composer.effortAuto')
+        : effortCaption ? formatCodexReasoningEffortLabel(effortCaption) : missingEffort ?? t('composer.effortAuto')
     const floating = props.floating && !isExpanded
     const shellClassName = isExpanded
         ? `z-[60] flex min-h-0 flex-col bg-[var(--app-bg)] px-3 ${bottomPaddingClass} max-sm:fixed max-sm:inset-x-0 max-sm:top-0 max-sm:h-[var(--tg-viewport-stable-height,var(--app-viewport-height,100dvh))] max-sm:pt-[calc(0.5rem+env(safe-area-inset-top))] sm:absolute sm:inset-0 sm:pt-2`
@@ -2379,9 +2402,11 @@ export function HappyComposer(props: {
                 <ComposerPrimitive.Root className={rootClassName} onSubmit={handleSubmit}>
                     {quickOpen && phoneModel ? (
                         <CodexModelControls key={model ?? 'default'} anchor={modelValueButtonRef} panel={settingsOverlayRef}
-                            name={phoneModel} current={modelReasoningEffort} defaultLevel={defaultModelReasoningEffort}
+                            name={phoneModel} current={explicitEffort} defaultLevel={defaultModelReasoningEffort}
+                            missingEffort={missingEffort}
                             options={availableModelReasoningEffortOptions ?? []} previousLevel={previousLevel}
                             fast={props.hostSettings?.fast ?? (displayedServiceTier === 'fast')}
+                            missingTier={missingTier}
                             disabled={settingsControlsDisabled} readOnly={hostReadOnly} pending={pendingQuick ? pendingLabel : undefined}
                             onModels={showModelSettings ? () => handleSettingsToggle('model') : undefined}
                             onEffort={onModelReasoningEffortChange && !hostReadOnly ? value => {
@@ -2425,6 +2450,7 @@ export function HappyComposer(props: {
                         inputTranslation={inputTranslation}
                         backgroundTaskCount={backgroundTaskCount}
                         modelReasoningEffort={modelReasoningEffort}
+                        missingEffort={missingEffort}
                         defaultModelReasoningEffort={compactCodex ? defaultModelReasoningEffort ?? null : undefined}
                         effort={effort}
                         serviceTier={serviceTier}
@@ -2433,7 +2459,8 @@ export function HappyComposer(props: {
                         collaborationControl={showCollaborationSettings ? (
                             <ControlButton type="button" ref={collaborationButtonRef} className="composer-collaboration"
                                 data-plan={Boolean(props.goalChoice) || collaborationMode === 'plan' || undefined}
-                                aria-label={t('misc.collaborationMode') + ' · ' + collaborationLabel}
+                                aria-label={unreportedMode && !props.goalChoice
+                                    ? t('misc.collaborationMode') : t('misc.collaborationMode') + ' · ' + collaborationLabel}
                                 title={t('misc.collaborationMode')}
                                 aria-expanded={showSettings && settingsSection === 'collaboration'}
                                 disabled={settingsControlsDisabled && !hostReadOnly}
@@ -2520,6 +2547,14 @@ export function HappyComposer(props: {
                                 </div>
                             ) : null}
 
+                            {phoneSend && pendingSchedule && (
+                                <div className="flex items-center gap-2 px-3 pt-1 text-xs text-[var(--app-link)]">
+                                    <span role="status">{t('composer.scheduleSend')} · {pendingSchedule.type === 'preset'
+                                        ? pendingSchedule.preset : formatScheduledTime(pendingSchedule.ms)}</span>
+                                    {onUserClearSchedule && <ControlButton type="button" className="min-h-9 px-2"
+                                        onClick={onUserClearSchedule}>{t('composer.cancelSchedule')}</ControlButton>}
+                                </div>
+                            )}
                             <div data-composer-shortcut-input data-phone-pwa={isStandalone && phoneLayout || undefined} className={`flex px-3 py-3 sm:px-4 ${
                                 isExpanded ? 'min-h-0 flex-1 items-stretch' : 'items-center'
                             }`}>
@@ -2531,12 +2566,12 @@ export function HappyComposer(props: {
                                         <RichComposerInput
                                             ref={richInputRef}
                                             value={composerText}
-                                            autoFocus={!controlsDisabled && !isTouch}
+                                            autoFocus={!editorDisabled && !isTouch}
                                             placeholder={enteringGoal ? t('composer.goal.placeholder') : t(resolveComposerPlaceholderKey({
                                                 richMentionsEnabled: true,
                                                 showContinueHint,
                                             }))}
-                                            disabled={controlsDisabled}
+                                            disabled={editorDisabled}
                                             onValueChange={handleRichValueChange}
                                             onMirrorChange={handleRichMirrorChange}
                                             onKeyDown={handleKeyDown}
@@ -2552,7 +2587,7 @@ export function HappyComposer(props: {
                                         asChild
                                         ref={textareaRef}
                                         value={inputState.text}
-                                        autoFocus={!controlsDisabled && !isTouch}
+                                        autoFocus={!editorDisabled && !isTouch}
                                         submitOnEnter={false}
                                         cancelOnEscape={false}
                                         onChange={handleChange}
@@ -2565,7 +2600,7 @@ export function HappyComposer(props: {
                                                 richMentionsEnabled: false,
                                                 showContinueHint,
                                             }))}
-                                            disabled={controlsDisabled}
+                                            disabled={editorDisabled}
                                             className="h-full min-h-0 flex-1 resize-none overflow-y-auto bg-transparent text-base leading-snug text-[var(--app-fg)] placeholder-[var(--app-hint)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                                         />
                                     </ComposerPrimitive.Input>
@@ -2573,12 +2608,12 @@ export function HappyComposer(props: {
                                     <ComposerPrimitive.Input
                                         ref={textareaRef}
                                         value={inputState.text}
-                                        autoFocus={!controlsDisabled && !isTouch}
+                                        autoFocus={!editorDisabled && !isTouch}
                                         placeholder={enteringGoal ? t('composer.goal.placeholder') : t(resolveComposerPlaceholderKey({
                                             richMentionsEnabled: false,
                                             showContinueHint,
                                         }))}
-                                        disabled={controlsDisabled}
+                                        disabled={editorDisabled}
                                         maxRows={5}
                                         submitOnEnter={false}
                                         cancelOnEscape={false}
@@ -2624,7 +2659,7 @@ export function HappyComposer(props: {
                                 onVoiceMicToggle={dictationActive ? undefined : onVoiceMicToggle}
                                 onSend={handleSend}
                                 pendingSchedule={pendingSchedule}
-                                onSchedule={handleUserSchedule}
+                                onSchedule={phoneSend ? undefined : handleUserSchedule}
                                 onClearSchedule={onUserClearSchedule}
                                 hasAttachments={blocksScheduling}
                                 attachmentsEnabled={props.attachmentsEnabled}
@@ -2646,7 +2681,8 @@ export function HappyComposer(props: {
                                     if (showSettings && settingsSection === 'model') dismissSettings()
                                     else handleSettingsToggle('modelQuick')
                                 } : handleModelValueToggle}
-                                fastModeEnabled={displayedServiceTier === 'fast'}
+                                fastModeEnabled={missingTier ? undefined : displayedServiceTier === 'fast'}
+                                fastModeUnknown={missingTier}
                                 fastModeDisabled={settingsControlsDisabled}
                                 onFastModeToggle={onServiceTierChange
                                     ? () => handleServiceTierChange(displayedServiceTier === 'fast' ? 'standard' : 'fast')
@@ -2675,6 +2711,14 @@ export function HappyComposer(props: {
                             }
                         >
                             <UnifiedButton
+                                phoneSend={phoneSend ? {
+                                    canSteer: !!props.canSteer && !pendingSchedule && !blocksScheduling
+                                        && !enteringGoal && !composerText.trimStart().startsWith('/'),
+                                    canSchedule: !blocksScheduling && !enteringGoal,
+                                    pending: pendingSchedule,
+                                    onSchedule: handleUserSchedule,
+                                    onHold: () => haptic('light'),
+                                } : undefined}
                                 canSend={canSend && !configurationPending}
                                 hasDraft={phoneLayout ? hasText || hasAnyAttachments || hiddenAttachmentStatePending : undefined}
                                 phoneLayout={phoneLayout}

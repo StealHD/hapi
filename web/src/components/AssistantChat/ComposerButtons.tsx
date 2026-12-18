@@ -12,6 +12,7 @@ import { AttachmentPicker } from './AttachmentPicker'
 import { type HostSection, useComposerPanels, useComposerPicker } from './ComposerPanels'
 import type { HostSettings } from './HostModelPanel'
 import { formatCodexReasoningEffortLabel } from './codexReasoningEffortOptions'
+import { PhoneSendButton, type PhoneSendOptions } from './PhoneSendButton'
 import { ScheduleTimePicker } from './ScheduleTimePicker'
 import type { PendingSchedule } from './ScheduleTimePicker'
 import { useFue } from '@/lib/use-fue'
@@ -254,7 +255,13 @@ export function PersistentIcon({ compact = false }: { compact?: boolean }) {
     )
 }
 
-export function FastModeIcon({ active = true }: { active?: boolean }) {
+export function FastModeIcon({ active = true, unknown }: { active?: boolean; unknown?: boolean }) {
+    if (unknown) return (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M11 3 2 14h6l-1 7 7-9H9zM15 7a3.3 3.3 0 1 1 5 3c-1.5 1-2 1.5-2 3M18 17h.01" />
+        </svg>
+    )
     return (
         <svg width="18" height="18" viewBox="0 0 24 24" fill={active ? 'currentColor' : 'none'}
             stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -611,6 +618,7 @@ function LoadingIcon() {
 }
 
 export function UnifiedButton(props: {
+    phoneSend?: PhoneSendOptions
     canSend: boolean
     hasDraft?: boolean
     phoneLayout?: boolean
@@ -716,6 +724,15 @@ export function UnifiedButton(props: {
             ? !canSend
             : !canSend && !props.voiceEnabled && !isVoiceActive
     )
+
+    if (props.phoneSend && hasDraft && canSend && !isDisabled && !isVoiceActive && !routesToScratchlist) {
+        return (
+            <PhoneSendButton options={props.phoneSend} onSend={props.onSend}
+                className={`chat-composer-primary relative flex ${sizeClass} items-center justify-center transition-colors ${className}`}>
+                {icon}
+            </PhoneSendButton>
+        )
+    }
 
     return (
         <>
@@ -879,6 +896,7 @@ export function ComposerButtons(props: {
     modelValueOpen?: boolean
     onModelValueToggle?: () => void
     fastModeEnabled?: boolean
+    fastModeUnknown?: boolean
     fastModeDisabled?: boolean
     onFastModeToggle?: () => void
     contextUsage?: ContextUsage
@@ -1042,41 +1060,37 @@ export function ComposerButtons(props: {
                 {!standalone && props.onFastModeToggle ? (
                     <ControlButton
                         type="button"
-                        aria-label={t('misc.fastMode')}
+                        aria-label={props.fastModeUnknown ? t('misc.fastMode') + ' · ' + t('composer.unsynced') : t('misc.fastMode')}
                         aria-pressed={props.fastModeEnabled}
                         title={t('misc.fastMode')}
                         disabled={props.fastModeDisabled ?? props.controlsDisabled}
                         onClick={props.onFastModeToggle}
                         className="composer-selector"
                     >
-                        <FastModeIcon />
-                        <span>{t('misc.fastModeFast')}</span>
+                        <FastModeIcon unknown={props.fastModeUnknown} />
+                        <span>{props.fastModeUnknown ? t('composer.unsynced') : t('misc.fastModeFast')}</span>
                     </ControlButton>
                 ) : null}
                 </ToolbarItemSlot>
 
                 <ToolbarItemSlot item="model">
                 {props.phoneModel ? (
-                    <span className="composer-selector codex-model-split" role="group" aria-label={t('misc.model')}>
-                        <ControlButton type="button" ref={props.modelValueButtonRef} className="codex-model-name"
-                            data-host-item={props.hostSettings ? 'model' : undefined}
-                            aria-label={props.phoneModel} aria-expanded={props.modelValueOpen} aria-haspopup="dialog"
-                            disabled={!props.hostSettings && props.modelValueDisabled} onClick={props.onModelValueToggle}>
-                            {fastOn && <FastModeIcon />}
-                            <span>{suffix ? props.phoneModel.slice(0, -suffix) : props.phoneModel}</span>
-                        </ControlButton>
+                    <ControlButton type="button" ref={props.modelValueButtonRef} className="composer-selector codex-model-name"
+                        data-host-item={props.hostSettings ? 'model' : undefined}
+                        aria-label={props.phoneModel} aria-expanded={props.modelValueOpen} aria-haspopup="dialog"
+                        aria-description={props.phoneEffort === '∞' ? t('composer.persistent') : props.phoneEffort}
+                        disabled={!props.hostSettings && props.modelValueDisabled} onClick={() => {
+                            panels?.close()
+                            props.onModelValueToggle?.()
+                        }}>
+                        {fastOn && <FastModeIcon />}
+                        <span className="codex-model-label">{suffix ? props.phoneModel.slice(0, -suffix) : props.phoneModel}</span>
                         {props.phoneEffort && (
-                            <ControlButton type="button" className="composer-model-effort" ref={props.effortValueButtonRef}
-                                data-panel-trigger={props.hostSettings ? 'model' : undefined}
-                                data-testid={props.hostSettings ? 'host-model-trigger' : undefined}
-                                aria-label={props.phoneEffort === '∞' ? t('composer.persistent') : props.phoneEffort}
-                                aria-expanded={props.hostSettings ? panels?.modelOpen && panels.modelSection === 'effort' : props.effortValueOpen}
-                                title={t('misc.effort')} disabled={!props.hostSettings && props.effortValueDisabled}
-                                onClick={props.hostSettings ? () => panels?.toggleModel('effort') : props.onEffortValueToggle}>
+                            <span className="composer-model-effort">
                                 {props.phoneEffort === '∞' ? <><PersistentIcon compact /><span className="sr-only">∞</span></> : props.phoneEffort}
-                            </ControlButton>
+                            </span>
                         )}
-                    </span>
+                    </ControlButton>
                 ) : props.modelValueLabel ? (
                     <ControlButton
                         ref={props.modelValueButtonRef}

@@ -879,7 +879,12 @@ export const MessagesQuerySchema = z.object({
 export type MessagesQuery = z.infer<typeof MessagesQuerySchema>
 
 
+export const SteerQueuedMessageRequestSchema = z.object({
+    expectedTurnId: z.string().min(1).max(128).optional()
+})
+
 export const SendMessageRequestSchema = z.object({
+    expectedTurnId: SteerQueuedMessageRequestSchema.shape.expectedTurnId,
     text: z.string(),
     localId: z.string().min(1).optional(),
     attachments: z.array(AttachmentMetadataSchema).optional(),

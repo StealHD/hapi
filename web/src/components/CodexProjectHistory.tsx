@@ -3,9 +3,11 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import type { ApiClient } from '@/api/client'
 import type { Session } from '@/types/api'
 import { useTranslation } from '@/lib/use-translation'
+import type { DesktopHistoryStatus } from '@/hooks/useDesktopHistoryRecheck'
 
-export function CodexProjectHistory({ api, session, online, onBack, onNew }: {
+export function CodexProjectHistory({ api, session, online, onBack, onNew, windowsStatus, onRetry }: {
     api: ApiClient | null; session: Session; online: boolean; onBack: () => void; onNew?: () => void
+    windowsStatus?: DesktopHistoryStatus | 'history'; onRetry?: () => void
 }) {
     const { t } = useTranslation()
     const desktop = session.metadata!.codexDesktop!
@@ -24,6 +26,13 @@ export function CodexProjectHistory({ api, session, online, onBack, onNew }: {
             <h1 className="min-w-0 flex-1 truncate font-semibold">{session.metadata?.name || t('devices.history')}</h1>
             {onNew && <ControlButton type="button" onClick={onNew} className="text-sm text-[var(--app-link)]">{t('newSession.title')}</ControlButton>}
         </header>
+        {online && windowsStatus && <div role="status" className="px-4 py-2 text-sm text-[var(--app-hint)]">
+            {windowsStatus === 'history' ? t('windows.history')
+                : windowsStatus === 'runnerUnavailable' ? t('windows.sessions.desktop.connection.runnerUnavailable')
+                : t(`sessions.desktop.connection.${windowsStatus}`)}
+            {onRetry && (windowsStatus === 'failed' || windowsStatus === 'runnerUnavailable') &&
+                <ControlButton className="ml-2 text-[var(--app-link)]" onClick={onRetry}>{t('sessions.filter.retry')}</ControlButton>}
+        </div>}
         <div className="app-scroll-y min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
             {!online && <p role="status">{t('devices.historyOffline')}</p>}
             {online && query.isLoading && <p role="status">{t('misc.loading')}</p>}

@@ -213,6 +213,46 @@ trust_level = "trusted"
         await rm(home, { recursive: true, force: true, maxRetries: 3 });
     });
 
+    it('reads Max from another engine and switches modes only after the desktop releases the thread', async () => {
+        const desktop = await connect();
+        const model = 'gpt-6.3-astra';
+        const threadId = await start(desktop, model);
+        await desktop.client.request('thread/settings/update', { threadId, effort: 'max' });
+        await completed(desktop, await turn(desktop, threadId, 'DESKTOP_MAX'));
+        const socket = join(home, 'reader.sock');
+        await startEngine(socket);
+        const view = new BridgeSession(cwd, { flavor: 'codex' });
+        const heartbeat = vi.spyOn(view as unknown as ApiSessionClient, 'keepAlive');
+        const root = new SharedCodexRoot({
+            session: view as unknown as ApiSessionClient, workingDirectory: cwd, metadata: view.metadata, sessionInfo: { agentState: view.state }
+        } as SessionBootstrapResult, {
+            directory: home, generation: randomUUID(), endpoint: `unix://${socket}`, attached: true, desktop: 'view',
+            settingsFor: () => undefined,
+            create: async () => { throw new Error('Unexpected root creation'); }, end: async () => {}
+        });
+        try {
+            await root.prepare();
+            await root.bind(threadId, {}, false);
+            await root.activate();
+            expect(heartbeat.mock.lastCall?.[2]).toEqual({ model, modelReasoningEffort: 'max' });
+            const set = view.rpc.get(RPC_METHODS.SetSessionConfig)!;
+            view.user!({ content: { text: 'PHONE_INPUT' } }, randomUUID());
+            await vi.waitFor(() => expect(root.desktopMode).toBe('queue'), { timeout: 15_000 });
+            await expect(set({ collaborationMode: 'plan' })).rejects.toMatchObject({ code: 'desktop_control_unavailable' });
+            expect(root.desktopMode).toBe('queue');
+            await stopEngine(engine!);
+            await expect(set({ collaborationMode: 'plan' })).resolves.toMatchObject({
+                applied: { model, modelReasoningEffort: 'max', collaborationMode: 'plan' }
+            });
+            expect(root.desktopMode).toBe('background');
+            await expect(set({ collaborationMode: 'default' })).resolves.toMatchObject({
+                applied: { model, modelReasoningEffort: 'max', collaborationMode: 'default' }
+            });
+        } finally {
+            await root.close(false);
+        }
+    }, 60_000);
+
     it('blocks an independent writer but answers the same question through the owning engine', async () => {
         const desktop = await connect();
         const threadId = await start(desktop, 'gpt-6.1-sol');
@@ -491,7 +531,7 @@ trust_level = "trusted"
         bridge.abort.abort(); await bridge.running;
         // Simulate a durable checkpoint whose native prefix no longer exists
         // (the same admission path as a rewrite missed while detached).
-        await writeFile(checkpoint, JSON.stringify([{ id: 'previous-native-turn', hash: 'previous-content' }]));
+        await writeFile(checkpoint, JSON.stringify([{ id: 'previous-native-turn', hash: createHash('sha256').update('previous-content').digest('hex') }]));
         const { runAttachedRuntime } = await import('./attached');
         await expect(runAttachedRuntime({ endpoint, threadId })).rejects.toThrow('Native history changed');
         expect(hub.sessions.get(bridge.sessionId)!.metadata).toMatchObject({ conversationHistoryDiverged: true,

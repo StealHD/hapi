@@ -3,7 +3,7 @@ import { getPermissionModeLabel, getPermissionModeTone, isPermissionModeAllowedF
 import { useTranslation, type I18nContextValue } from '@/lib/use-translation'
 import { ComposerGlass } from '@/components/ui/ChatGlassSurface'
 import { useComposerPanels } from './ComposerPanels'
-import { isFastServiceTier } from './codexFastMode'
+import { getEffectiveCodexServiceTier, isFastServiceTier } from './codexFastMode'
 import { formatCodexReasoningEffortLabel } from './codexReasoningEffortOptions'
 
 function explicitValue(value?: string | null) {
@@ -16,11 +16,12 @@ function explicitValue(value?: string | null) {
 export function resolveHostSettings(
     session: Pick<Session, 'model' | 'modelReasoningEffort' | 'agentState' | 'permissionMode' | 'serviceTier'>,
     models: readonly CodexModelSummary[],
-    t: I18nContextValue['t']
+    t: I18nContextValue['t'],
+    windowsProject = false
 ) {
     const selected = explicitValue(session.model)
     const reported = explicitValue(session.agentState?.codexContextUsage?.model)
-    const id = selected ?? reported ?? models.find(model => model.isDefault)?.id
+    const id = selected ?? (windowsProject ? undefined : reported ?? models.find(model => model.isDefault)?.id)
     const entry = models.find(model => model.id === id)
     const name = entry?.displayName.trim() || id
     const modelLabel = selected || !id ? t('misc.model')
@@ -28,17 +29,20 @@ export function resolveHostSettings(
     const override = explicitValue(session.modelReasoningEffort)
     const preset = explicitValue(entry?.defaultReasoningEffort)
     const effort = override ? formatCodexReasoningEffortLabel(override)
-        : preset ? t('composer.hostDefaultEffort', { effort: formatCodexReasoningEffortLabel(preset) })
+        : windowsProject ? t('composer.unsynced')
+            : preset ? t('composer.hostDefaultEffort', { effort: formatCodexReasoningEffortLabel(preset) })
             : t('newSession.model.default')
     // A catalogue advertises capabilities, not the Mac's active tier or
     // permissions. Never light the bolt or infer a mode from its defaults.
-    const fast = isFastServiceTier(session.serviceTier)
+    const currentTier = windowsProject
+        ? getEffectiveCodexServiceTier(session.serviceTier, selected, models, true) : session.serviceTier
+    const fast = isFastServiceTier(currentTier)
     const missing = t('composer.hostUnreported')
     const mode = session.permissionMode && isPermissionModeAllowedForFlavor(session.permissionMode, 'codex')
         ? session.permissionMode : undefined
     return {
         id, name, modelLabel, effort, fast,
-        tier: fast ? t('misc.fastModeFast') : session.serviceTier === 'standard' ? t('misc.fastModeStandard') : missing,
+        tier: fast ? t('misc.fastModeFast') : currentTier === 'standard' ? t('misc.fastModeStandard') : missing,
         permission: !mode ? missing : mode === 'default' ? t('newSession.model.default')
             : mode === 'read-only' ? t('sessions.control.readOnly') : getPermissionModeLabel(mode),
         tone: mode && getPermissionModeTone(mode),

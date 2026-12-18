@@ -88,6 +88,7 @@ export function isIndeterminateError(error: unknown): boolean {
 type CodexAppServerClientOptions = {
     binary?: string;
     codexHome?: string;
+    authorizeMutation?: (method: string, params: unknown) => Promise<void>;
     cwd?: string;
     /** An independently owned shared server. Disconnect only detaches this client. */
     endpoint?: string;
@@ -616,6 +617,10 @@ export class CodexAppServerClient extends JsonLineParser {
         }
         if (this.options.endpoint && !this.initialized && method !== 'initialize') {
             throw new Error('Shared Codex client is not initialized');
+        }
+        if (this.options.authorizeMutation && /^(?:turn\/|thread\/)/.test(method)
+            && !/\/(?:list|read|get)$/.test(method)) {
+            await this.options.authorizeMutation(method, params);
         }
         if (options?.signal?.aborted) {
             throw createAbortError();

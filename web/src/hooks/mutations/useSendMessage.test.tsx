@@ -66,6 +66,22 @@ describe('useSendMessage', () => {
         })
     })
 
+    it('retains the Windows turn seen at click time during resolution', async () => {
+        const send = vi.fn(async (..._args: unknown[]) => {})
+        const api = createMockApi(send)
+        const resolution = deferred<{ sessionId: string; resumed: boolean }>()
+        const { result, rerender } = renderHook(
+            (turn: string) => useSendMessage(api, 'session-A', {
+                windowsTurnId: turn, resolveSessionId: () => resolution.promise
+            }), { initialProps: 'first', wrapper: createWrapper() }
+        )
+        act(() => { void result.current.sendMessage('hello', undefined, undefined, 'steer') })
+        rerender('second')
+        await act(async () => { resolution.resolve({ sessionId: 'session-A', resumed: false }) })
+        await waitFor(() => expect(send).toHaveBeenCalledOnce())
+        expect(send.mock.calls[0]?.[6]).toBe('first')
+    })
+
     it('keeps a thinking-session send in flight until the POST confirms it is queued', async () => {
         const request = deferred<void>()
         const api = createMockApi(() => request.promise)

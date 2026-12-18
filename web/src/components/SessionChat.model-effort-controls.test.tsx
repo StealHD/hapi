@@ -139,6 +139,25 @@ describe('SessionChat locally driven model and effort controls', () => {
         captured.props = null
     })
 
+    it('allows an explicit collaboration retry in queue without unlocking model, permissions or Goal', async () => {
+        const session = makeSession({ flavor: 'codex', shared: true })
+        session.metadata!.codexDesktop = { home: 'a'.repeat(64), mode: 'queue', createdAt: 1, updatedAt: 1 }
+        const setCollaborationMode = vi.fn().mockRejectedValue(new ApiError('ownership', 409, 'desktop_control_unavailable'))
+        renderChat(session, { setCollaborationMode })
+        expect(captured.props!.desktopObserver).toBe(true)
+        for (const key of ['onPermissionModeChange', 'onModelChange', 'onModelReasoningEffortChange', 'onGoalSelect']) {
+            expect(captured.props![key]).toBeUndefined()
+        }
+        await act(async () => {
+            const change = captured.props!.onCollaborationModeChange as (mode: string) => void
+            change('plan')
+            change('plan')
+        })
+        expect(setCollaborationMode).toHaveBeenCalledExactlyOnceWith(session.id, 'plan')
+        expect(captured.props!.controlError).toMatch(/Mac/)
+        expect(captured.props!.collaborationMode).not.toBe('plan')
+    })
+
     it('dismisses only the latest Mac ownership notice after four seconds', async () => {
         vi.useFakeTimers()
         const onMac = new ApiError('ownership', 409, 'desktop_control_unavailable')

@@ -1,0 +1,159 @@
+/* Send stays the pivot. Its cross remains a safe place to release a drag. */
+.phone-send {
+    touch-action: none;
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.phone-send-arrow,
+.phone-send-close {
+    position: absolute;
+    pointer-events: none;
+    transition: transform .22s ease-out, opacity .15s;
+}
+.phone-send-close {
+    width: 16px;
+    height: 16px;
+    transform: rotate(-90deg);
+    opacity: 0;
+}
+.phone-send-close::before,
+.phone-send-close::after {
+    content: '';
+    position: absolute;
+    inset: 7px 0;
+    background: currentColor;
+    border-radius: 2px;
+}
+.phone-send-close::after { transform: rotate(90deg); }
+.phone-send[aria-expanded="true"] .phone-send-arrow { opacity: 0; transform: rotate(45deg); }
+.phone-send[aria-expanded="true"] .phone-send-close { opacity: 1; transform: rotate(45deg); }
+
+.chat-footer > .phone-send-fan[data-composer-panel] {
+    pointer-events: none;
+    position: fixed;
+    z-index: 65;
+    width: 152px;
+    height: 152px;
+    transform: translate(-100%, -100%);
+    isolation: isolate;
+}
+.phone-send-veil {
+    position: absolute;
+    width: 252px;
+    height: 252px;
+    right: -39px;
+    bottom: -39px;
+    pointer-events: none;
+    background:
+        radial-gradient(ellipse at 58% 60%, color-mix(in srgb, var(--app-link) 16%, transparent), transparent 58%),
+        color-mix(in srgb, var(--app-bg) 72%, transparent);
+    backdrop-filter: blur(9px) saturate(135%);
+    -webkit-backdrop-filter: blur(9px) saturate(135%);
+    mask-image: radial-gradient(circle at calc(100% - 39px) calc(100% - 39px),
+        transparent 21px, black 25px 138px, transparent 211px);
+}
+.phone-send-ray {
+    position: absolute;
+    left: calc(100% - 32px);
+    top: calc(100% - 32px);
+    width: 64px;
+    height: 64px;
+    transform: translate(var(--dx), var(--dy));
+    pointer-events: none;
+    --glass-tint: color-mix(in srgb, var(--app-bg) 82%, var(--app-fg));
+}
+.phone-send-ray > button {
+    --glass-tint: inherit;
+    -webkit-touch-callout: none;
+    touch-action: manipulation;
+}
+.phone-send-caption {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 3px;
+    font-size: .6875rem;
+    line-height: 1.1;
+    letter-spacing: .015em;
+    font-weight: 550;
+    pointer-events: none;
+}
+.phone-send-caption svg { color: var(--app-link); }
+.phone-send-ray:has(button:disabled) .phone-send-caption svg { color: currentColor; }
+.phone-send-ray::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    inset: 0;
+    border-radius: 50%;
+    background: linear-gradient(153deg, rgb(255 255 255 / .14), transparent 40%, transparent 65%, rgb(142 200 255 / .1));
+    box-shadow: inset 0 1px 1px rgb(255 255 255 / .52), inset 0 -1px 1px rgb(173 214 255 / .22),
+        0 5px 14px rgb(0 0 0 / .19);
+}
+.phone-send-ray:has(button:disabled)::after { opacity: .25; }
+.phone-send-ray[data-armed]::after {
+    box-shadow: 0 0 0 1.5px var(--app-link), 0 0 22px color-mix(in srgb, var(--app-link) 55%, transparent),
+        inset 0 0 16px color-mix(in srgb, var(--app-link) 32%, transparent);
+    inset: -3px;
+}
+.phone-send-ray[data-armed] {
+    translate: calc(var(--dx) * -.045) calc(var(--dy) * -.045);
+    --glass-tint: color-mix(in srgb, var(--app-link) 42%, var(--app-bg));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .phone-send:not([aria-expanded="true"]):active::before {
+        content: '';
+        position: absolute;
+        inset: -3px;
+        border-radius: 50%;
+        border: 1.5px solid var(--app-link);
+        animation: send-charge .45s ease-out both;
+    }
+    .phone-send-fan[data-open] .phone-send-veil { animation: chat-panel-fade .16s ease-out; }
+    .phone-send-fan[data-open] .phone-send-ray {
+        animation: send-unfold .36s var(--lag) cubic-bezier(.2,.76,.23,1) both;
+        transition: translate .13s ease-out;
+    }
+    .phone-send-ray::after { transition: box-shadow .12s, inset .16s; }
+    /* A thin highlight stretches between the glass and its origin only during separation. */
+    .phone-send-fan[data-open] .phone-send-ray::before {
+        content: '';
+        position: absolute;
+        width: 68px;
+        height: 16px;
+        top: 24px;
+        right: 50%;
+        border-radius: 50%;
+        background: linear-gradient(transparent, color-mix(in srgb, var(--app-fg) 22%, transparent), transparent);
+        transform-origin: right center;
+        rotate: var(--angle);
+        pointer-events: none;
+        animation: send-stretch .23s var(--lag) ease-out both;
+    }
+    .phone-send-fan:not([data-open]) .phone-send-ray { animation: send-fold .145s ease-in both; }
+    .phone-send-fan:not([data-open]) .phone-send-veil { animation: chat-panel-fade .145s ease-out reverse both; }
+    @keyframes send-charge {
+        from { opacity: 0; transform: scale(.82); }
+        to { opacity: .85; transform: scale(1); }
+    }
+    @keyframes send-unfold {
+        from { transform: translate(0, 0); opacity: 0; clip-path: circle(18%); }
+        46% { opacity: 1; clip-path: circle(66%); }
+        68% { transform: translate(calc(var(--dx) * 1.055), calc(var(--dy) * 1.055)); }
+        to { transform: translate(var(--dx), var(--dy)); opacity: 1; clip-path: circle(110%); }
+    }
+    @keyframes send-stretch {
+        from { transform: scaleX(.28); opacity: 0; }
+        55% { transform: scaleX(.9); opacity: 1; }
+        to { transform: scaleX(.35); opacity: 0; }
+    }
+    @keyframes send-fold {
+        from { transform: translate(var(--dx), var(--dy)); opacity: 1; clip-path: circle(90%); }
+        to { transform: translate(0, 0); opacity: 0; clip-path: circle(18%); }
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .phone-send-arrow, .phone-send-close { transition: none; }
+}

@@ -1,5 +1,5 @@
 import { ControlButton } from '@/components/ui/glass-controls'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ToolGroupBlock } from '@/chat/toolGroups'
 import type { ToolCallBlock } from '@/chat/types'
 import { getCodexCommandActions, type CodexCommandAction } from '@/chat/codexCommandPresentation'
@@ -200,6 +200,12 @@ export function ToolGroupCard(props: {
     const [historyExhausted, setHistoryExhausted] = useState(false)
     const [now, setNow] = useState(() => Date.now())
     const hydrationRunRef = useRef(0)
+    const toggledByUser = useRef(false)
+    useLayoutEffect(() => {
+        if (!toggledByUser.current) return
+        toggledByUser.current = false
+        ctx.onToolGroupReflow?.()
+    }, [open, ctx.onToolGroupReflow])
     const groupTiming = getToolGroupTiming(props.block.tools, now)
 
     useEffect(() => {
@@ -307,7 +313,10 @@ export function ToolGroupCard(props: {
             >
                 <ControlButton
                     type="button"
-                    onClick={() => setOpen((value) => !value)}
+                    onClick={() => {
+                        toggledByUser.current = true
+                        setOpen(value => !value)
+                    }}
                     className="w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--app-link)]"
                     aria-expanded={open}
                 >

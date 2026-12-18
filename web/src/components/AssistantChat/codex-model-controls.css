@@ -13,6 +13,21 @@
     user-select: none;
     -webkit-user-select: none;
 }
+/* Route taps on disabled native controls to the read-only panel. */
+.codex-model-controls[data-readonly] { position: relative; touch-action: pan-y; }
+.codex-model-controls[data-readonly] > * { pointer-events: none; }
+.codex-locked-hint {
+    position: absolute;
+    inset: 0 8px auto;
+    height: 50px;
+    display: grid;
+    place-items: center;
+    text-align: center;
+    line-height: 1.2;
+    font-size: .8125rem;
+    font-weight: 500;
+}
+.codex-locked-hint + .codex-model-top { visibility: hidden; }
 .codex-model-top > .chat-control-feedback {
     inset: 0;
     align-items: center;
@@ -112,51 +127,36 @@
 .codex-effort-range input::-moz-range-thumb { width: 26px; height: 36px; }
 .codex-effort-range:focus-within:has(:focus-visible) .codex-effort-track { outline: 2px solid var(--app-link); outline-offset: 4px; }
 
-/* Two independent hit targets, one existing toolbar capsule. */
-.chat-composer-surface [data-pwa-toolbar] [data-composer-item="model"] .codex-model-split {
-    gap: 0;
-    padding-inline: 0;
+/* Model and effort share one hit target. Keep the bolt out of text flow. */
+.chat-composer-surface [data-pwa-toolbar] [data-composer-item="model"] .codex-model-name {
+    gap: 1px;
+    padding-inline: 19px 10px;
     font-size: var(--picker-body, .8125rem);
     font-weight: 400;
     letter-spacing: .005em;
 }
-.codex-model-split button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    height: 100%;
-    padding-inline: 10px;
-    border-radius: inherit;
-    white-space: nowrap;
+.chat-composer-surface [data-pwa-toolbar] [data-composer-item="model"] .codex-model-name:has(.composer-model-effort) {
+    padding-inline-end: 0;
 }
-/* The bolt lives in the label's inset, outside the text flow. Keep the
-   caption, its hit area and neighbouring controls still when Fast changes. */
-.codex-model-split .codex-model-name {
-    min-width: 0;
-    position: relative;
-    padding-inline-start: 19px;
-}
-.codex-model-split .codex-model-name span { overflow: hidden; text-overflow: ellipsis; }
-.codex-model-split .codex-model-name > svg {
+.codex-model-name > svg {
     position: absolute;
     inset-inline-start: 4px;
     width: 14px;
     height: 14px;
 }
-.codex-model-split .codex-model-name:not(:last-child) { padding-inline-end: 1px; }
-/* Keep the slot wide enough for Medium even while showing ∞. */
-.codex-model-split .composer-model-effort {
+.codex-model-name .composer-model-effort {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: 4.25em;
     flex: none;
     max-width: none;
     padding-inline: 1px 5px;
 }
-.chat-composer-surface [data-compact] [data-composer-item="model"]:has(.codex-model-split .composer-model-effort) {
+.chat-composer-surface [data-compact] [data-composer-item="model"]:has(.codex-model-name .composer-model-effort) {
     min-width: 7rem;
     flex-shrink: 1;
 }
-.codex-model-split:has(button[aria-expanded="true"])::before { background: color-mix(in srgb, var(--app-fg) 14%, transparent); }
 
 .codex-model-controls[data-level="ultra"] .codex-effort-track {
     background: radial-gradient(ellipse 36% 240% at 45% 2%, #caadff3d, transparent),

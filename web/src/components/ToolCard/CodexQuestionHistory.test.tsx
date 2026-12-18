@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import type { ChatToolCall } from '@/chat/types'
-import { CodexQuestionHistory, isHistoricalCodexQuestion } from './CodexQuestionHistory'
+import type { ChatBlock, ChatToolCall } from '@/chat/types'
+import { CodexQuestionHistory, hideWindowsAnswerEchoes, isHistoricalCodexQuestion } from './CodexQuestionHistory'
 
 const question = JSON.stringify(['request_user_input_async', 'item', 1])
 const id = 'codex-async-question:' + JSON.stringify(['thread', question])
@@ -13,6 +13,35 @@ const tool: ChatToolCall = {
 const expired = { status: 'canceled' as const, reason: 'expired' }
 
 describe('Codex optional question history', () => {
+    it('only hides an answer when a visible card has the exact matching ID, question and confirmed text', () => {
+        const card = { kind: 'tool-call', tool: { ...tool, result: { status: 'resolved', answers: {
+            [question]: { answers: ['Local'] }
+        } } } } as ChatBlock
+        const echo = { kind: 'user-text', id: 'm', text: 'Where?\nLocal', localId: id + ':answer', createdAt: 2 } as const
+        const normal = { ...echo, localId: 'manual' }
+        const raw = [card, echo, normal]
+        expect(hideWindowsAnswerEchoes(raw, 'thread')).toEqual([card, normal])
+        expect(raw).toHaveLength(3)
+        expect(hideWindowsAnswerEchoes(raw, 'other')).toBe(raw)
+        expect(hideWindowsAnswerEchoes([echo], 'thread')).toEqual([echo])
+        expect(hideWindowsAnswerEchoes([card, { ...echo, text: echo.text + ' plus more' }], 'thread')).toHaveLength(2)
+        expect(hideWindowsAnswerEchoes([{ kind: 'tool-call', tool } as ChatBlock, echo], 'thread')).toHaveLength(2)
+    })
+
+    it('preserves a multi-question answer if one card is missing', () => {
+        const rows = ['first', 'second'].map((name, index) => {
+            const key = JSON.stringify(['request_user_input_async', 'call', index])
+            const call = 'codex-async-question:' + JSON.stringify(['thread', key])
+            return { kind: 'tool-call', tool: { ...tool, id: call, input: { isBlocking: false,
+                questions: [{ id: key, question: name }] }, result: { status: 'resolved',
+                answers: { [key]: { answers: ['user_note: OK'] } } } } } as ChatBlock
+        })
+        const echo = { kind: 'user-text', id: 'm', text: 'first\nOK\n\nsecond\nOK',
+            localId: (rows[0] as Extract<ChatBlock, { kind: 'tool-call' }>).tool.id + ':answer', createdAt: 3 } as const
+        expect(hideWindowsAnswerEchoes([...rows, echo], 'thread')).toEqual(rows)
+        expect(hideWindowsAnswerEchoes([rows[0]!, echo], 'thread')).toHaveLength(2)
+    })
+
     it('keeps a historical question in place without any controls or outcome', () => {
         const old = { ...tool, permission: { id, ...expired } }
         expect(isHistoricalCodexQuestion(old)).toBe(true)

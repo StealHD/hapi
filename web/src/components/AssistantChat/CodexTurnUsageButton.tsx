@@ -44,13 +44,15 @@ export function CodexTurnUsageButton({ state, thinking }: { state?: AgentState |
     const usage = native && (active ? active === native.turnId : !thinking && native.finished) ? native : null
     const running = !!active && usage?.finished === false
     const label = t('composer.turnUsage')
-    const number = (value?: number) => value == null ? '—' : value.toLocaleString(locale)
+    const scope = t(usage?.finished || (!active && !thinking) ? 'composer.recentTurn' : 'composer.currentTurn')
+    const sessionTotal = state?.codexSessionTokens
+    const number = (value?: number | null) => value == null ? '—' : value.toLocaleString(locale)
     const total = usage ? usage.input + usage.output : null
     return (
         <Popover.Root>
             <Popover.Trigger asChild>
                 <ControlButton type="button" data-glass-flat data-testid="codex-turn-usage"
-                    aria-label={label} title={label} aria-description={total == null ? undefined : number(total)}
+                    aria-label={label} title={scope} aria-description={scope + ' · ' + number(total)}
                     className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
                     {total == null ? 'Token' : formatTurnTokens(total)}
                 </ControlButton>
@@ -60,7 +62,11 @@ export function CodexTurnUsageButton({ state, thinking }: { state?: AgentState |
                     data-usage-panel="tokens" className="glass-panel glass-surface z-[72] shadow-lg">
                     <div>
                         <div className="composer-info-heading flex items-center justify-between gap-2">
-                            <strong>{label}</strong><strong className="tabular-nums">{total == null ? '—' : number(total)}</strong>
+                            <strong>{t('composer.sessionTokens')}</strong>
+                            <strong className="tabular-nums">{number(sessionTotal)}</strong>
+                        </div>
+                        <div className="composer-info-heading mt-2 flex items-center justify-between gap-2">
+                            <strong>{scope}</strong><strong className="tabular-nums">{number(total)}</strong>
                         </div>
                         {usage ? <dl className="composer-info-values">
                             <dt>{t('composer.turnInput')}</dt><dd>{number(usage.input)}</dd>

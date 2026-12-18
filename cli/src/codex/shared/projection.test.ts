@@ -825,20 +825,21 @@ describe('Codex composer usage', () => {
             { type: 'session_meta', payload: { id: 'thread' } },
             { type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn', started_at: 123 } },
             { type: 'token_usage_record', payload: { thread_id: 'thread', turn_id: 'turn', response_id: 'resp',
-                usage: { total_tokens: 159 }, turn_token_usage: { input_tokens: 150, output_tokens: 9, total_tokens: 159 } } }
+                usage: { total_tokens: 159 }, thread_token_usage: { input_tokens: 900, output_tokens: 30, total_tokens: 930 },
+                turn_token_usage: { input_tokens: 150, output_tokens: 9, total_tokens: 159 } } }
         ];
         try {
             await writeFile(path, events.map(e => JSON.stringify(e)).join('\n') + '\n');
             await projection.history({ id: 'thread', path, turns: [{ id: 'turn', status: 'inProgress', items: [] }] });
-            expect(publishTurn).toHaveBeenLastCalledWith(expect.objectContaining({ input: 150, output: 9, calls: 1, startedAt: 123000 }));
+            expect(publishTurn).toHaveBeenLastCalledWith(expect.objectContaining({ input: 150, output: 9, calls: 1, startedAt: 123000 }), 930);
             await projection.notification('turn/completed', { threadId: 'thread', turn: { id: 'turn', status: 'completed' } });
             const { appendFile } = await import('node:fs/promises');
             await appendFile(path, JSON.stringify({ type: 'event_msg', payload: {
                 type: 'task_complete', turn_id: 'turn', duration_ms: 1040
             } }) + '\n');
-            await vi.waitFor(() => expect(publishTurn).toHaveBeenLastCalledWith(expect.objectContaining({ finished: true, durationMs: 1040 })), { timeout: 3000 });
+            await vi.waitFor(() => expect(publishTurn).toHaveBeenLastCalledWith(expect.objectContaining({ finished: true, durationMs: 1040 }), 930), { timeout: 3000 });
             await projection.notification('turn/started', { threadId: 'thread', turn: { id: 'next' } });
-            expect(publishTurn).toHaveBeenLastCalledWith(null);
+            expect(publishTurn).toHaveBeenLastCalledWith(null, 930);
         } finally { await rm(dir, { recursive: true, force: true }); }
     });
 });

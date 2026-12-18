@@ -1,4 +1,5 @@
 import { ChatGlassProvider } from '@/components/ui/ChatGlassSurface'
+import { hideWindowsAnswerEchoes } from '@/components/ToolCard/CodexQuestionHistory'
 import { isArchivedSession } from '@/lib/sessionUnarchive'
 import { ComposerPanelArea } from '@/components/AssistantChat/ComposerPanels'
 import { ControlButton } from '@/components/ui/glass-controls'
@@ -899,6 +900,13 @@ function SessionChatInner(props: SessionChatProps) {
     }, [forkFlow, rewindForkFallback])
     const archivedDesktop = Boolean(props.session.metadata?.codexDesktop) && isArchivedSession(props.session)
     const readOnly = Boolean(props.desktopHistory) || archivedDesktop
+    // A Windows writer releases between turns. The same authorized chat stays
+    // mounted while its replacement reader starts. Never toggle the DOM
+    // editor's editability here: Chromium blurs it and cancels composition.
+    const localDraftOnly = Boolean(props.session.metadata?.codexDesktop?.projectIndex
+        && (props.desktopHistory === 'connecting' || props.desktopHistory === 'reconnecting')
+        && !archivedDesktop && !props.session.metadata.conversationHistoryDiverged
+        && !props.session.metadata.codexDesktopHistoryBlocked && !props.isSending)
     // The panel, status bar, timeline, deep links and voice assistant must
     // all see the same set. A 409 withdraws the form even before REST or SSE
     // delivers the terminal state (which may include a real native answer).
@@ -1319,12 +1327,21 @@ function SessionChatInner(props: SessionChatProps) {
     }, [agentFlavor, sessionId, sessionModel, queryClient])
     const controlledByUser = props.session.agentState?.controlledByUser === true && !props.session.metadata?.capabilities?.concurrentClients
     const desktopMode = props.session.metadata?.codexDesktop?.mode
+    const desktopObserver = Boolean(props.session.metadata?.codexDesktop)
+        && desktopMode !== 'desktop' && desktopMode !== 'background'
     const desktopControlUnavailable = props.session.active && desktopMode === 'queue'
     const pendingRequests = Object.values(agentState?.requests ?? {})
     const compactDesktop = standalone && !isTelegram && Boolean(props.desktopHistory || props.session.metadata?.codexDesktop)
+    // A viewer can learn about a second writer only after its first settings
+    // request. Keep that rejection local while the ownership notice is visible.
     const hostControlsModel = compactDesktop && agentFlavor === 'codex' && !sessionInactive
-        && (desktopControlUnavailable || controlledByUser)
-    const canCheckDesktopTurn = props.session.active && (desktopMode === 'view' || desktopMode === 'queue')
+        && (desktopControlUnavailable || controlledByUser || (desktopMode !== 'background' && controlError?.transient === true))
+    const canSteer = props.session.active && props.session.thinking
+        && (!props.session.metadata?.codexDesktop?.projectIndex
+            || (desktopMode === 'background' && !!props.session.agentState?.codexActiveTurnId))
+        && hasActiveSteeringTurn(props.session) && !controlledByUser
+    const canCheckDesktopTurn = props.session.active && !props.session.metadata?.codexDesktop?.projectIndex
+        && (desktopMode === 'view' || desktopMode === 'queue')
     const codexTurnId = agentFlavor === 'codex' && props.session.active
         ? props.session.agentState?.codexActiveTurnId ?? undefined
         : undefined
@@ -1339,13 +1356,17 @@ function SessionChatInner(props: SessionChatProps) {
         preferSession: props.session.metadata?.capabilities?.concurrentClients === true,
         enabled: agentFlavor === 'codex' && props.session.active && !controlledByUser
     })
-    const hostSettings = hostControlsModel ? resolveHostSettings(props.session, codexModelsState.models, t) : undefined
+    const windowsProject = props.session.metadata?.codexDesktop?.projectIndex === true
     const effectiveCodexServiceTier = agentFlavor === 'codex'
         ? getEffectiveCodexServiceTier(
             props.session.serviceTier,
             props.session.model,
-            codexModelsState.models
+            codexModelsState.models,
+            windowsProject
         )
+        : undefined
+    const hostSettings = hostControlsModel
+        ? resolveHostSettings(props.session, codexModelsState.models, t, windowsProject)
         : undefined
     const codexModelOptions = useMemo(() => {
         if (agentFlavor !== 'codex') {
@@ -1983,10 +2004,11 @@ function SessionChatInner(props: SessionChatProps) {
     const conciseViewActive = conciseChatMode
         && !pendingMessageTarget
         && !(props.initialTargetMessageId && props.initialTargetMessageQuery)
-    const threadBlocks = useMemo(
-        () => conciseViewActive ? filterConciseChatBlocks(reconciled.blocks) : reconciled.blocks,
-        [conciseViewActive, reconciled.blocks]
-    )
+    const windowsThread = props.session.metadata?.codexDesktop?.projectIndex ? props.session.metadata.codexSessionId : undefined
+    const threadBlocks = useMemo(() => {
+        const blocks = conciseViewActive ? filterConciseChatBlocks(reconciled.blocks) : reconciled.blocks
+        return windowsThread ? hideWindowsAnswerEchoes(blocks, windowsThread) : blocks
+    }, [conciseViewActive, reconciled.blocks, windowsThread])
 
     const visibleBlocks = useMemo(
         () => buildVisibleChatBlocks(threadBlocks, {
@@ -2065,7 +2087,7 @@ function SessionChatInner(props: SessionChatProps) {
     // tool_result pair is one card.
     const unseenCount = useUnseenBlockCount(props.viewMode, visibleBlocks)
 
-    const reportControlError = useCallback((error: unknown, messageOverride?: string) => {
+    const reportControlError = useCallback((error: unknown, messageOverride?: string, control?: SessionControl) => {
         haptic.notification('error')
         const message = error instanceof ApiError && error.code === 'desktop_permission_changed'
             ? t('composer.permissionChanged')
@@ -2077,7 +2099,7 @@ function SessionChatInner(props: SessionChatProps) {
         const onMac = (error instanceof ApiError && error.code === 'desktop_control_unavailable')
             || message.startsWith('Another Mac client controls this thread.')
         setControlError({
-            message: messageOverride ?? (onMac ? t('composer.settingsOnMac') : message),
+            message: messageOverride ?? (onMac ? t(control === 'mode' ? 'composer.modeBusy' : 'composer.settingsOnMac') : message),
             transient: onMac
         })
     }, [haptic, t])
@@ -2092,7 +2114,7 @@ function SessionChatInner(props: SessionChatProps) {
             haptic.notification('success')
             return { result }
         } catch (error) {
-            reportControlError(error)
+            reportControlError(error, undefined, control)
             return null
         } finally {
             try {
@@ -2453,6 +2475,7 @@ function SessionChatInner(props: SessionChatProps) {
         onAbort: handleAbort,
         attachmentAdapter,
         allowSendWhenInactive: !readOnly,
+        localDraftOnly,
         pendingScheduleRef,
         pendingSendIntentRef,
     })
@@ -2478,6 +2501,7 @@ function SessionChatInner(props: SessionChatProps) {
                 onToggleTerminal={canViewAgentTerminal ? () => setTerminalVisible(v => !v) : undefined}
                 terminalActive={terminalVisible}
                 abortAction={phoneLayout && props.api && props.session.active && (isTurnRunning || canCheckDesktopTurn)
+                    && (!props.session.metadata?.codexDesktop?.projectIndex || desktopMode === 'background')
                     ? {
                         label: t(isAborting ? 'composer.abortingTurn' : isTurnRunning ? 'composer.abortTurn' : 'composer.checkAndAbortTurn'),
                         pending: isAborting,
@@ -2784,13 +2808,14 @@ function SessionChatInner(props: SessionChatProps) {
                                     updatePendingSchedule(restored)
                                 }}
                                 deliveryActive={props.session.active && props.session.thinking}
-                                canSteer={props.session.active && props.session.thinking
-                                    && hasActiveSteeringTurn(props.session)
-                                    && !controlledByUser}
+                                canSteer={canSteer}
+                                windowsTurnId={props.session.metadata?.codexDesktop?.projectIndex ? codexTurnId : undefined}
                             />
                         </ComposerPanelArea>
 
                         <HappyComposer
+                        canSteer={canSteer && pendingRequests.length === 0
+                            && (agentFlavor !== 'claude' || props.session.metadata?.capabilities?.automaticSteer === true)}
                         floating={floatingComposer}
                         hostSettings={hostSettings}
                         focusInputRef={focusComposerRef}
@@ -2805,10 +2830,13 @@ function SessionChatInner(props: SessionChatProps) {
                         attachmentOrderRef={attachmentOrderRef}
                         resolveSessionMentionTooltip={resolveSessionMentionTooltip}
                         disabled={readOnly || props.isSending}
+                        localDraftOnly={localDraftOnly}
                         pendingSchedule={pendingSchedule}
                         onSchedule={updatePendingSchedule}
                         onClearSchedule={() => updatePendingSchedule(null)}
                         permissionMode={props.session.permissionMode}
+                        desktopObserver={desktopObserver}
+                        windowsProject={windowsProject}
                         collaborationMode={codexCollaborationModeSupported ? props.session.collaborationMode : undefined}
                         goalChoice={goalChoice}
                         onGoalSelect={allowGoal ? selectGoal : undefined}
@@ -2928,7 +2956,8 @@ function SessionChatInner(props: SessionChatProps) {
                             : undefined}
                         hideOpenCodePlan={agentFlavor === 'opencode' && controlledByUser}
                         onCollaborationModeChange={
-                            codexCollaborationModeSupported && canEditLiveSettings
+                            // Only an explicit mode choice may recheck a previous Mac writer conflict.
+                            codexCollaborationModeSupported && !sessionInactive
                                 ? handleCollaborationModeChange
                                 : undefined
                         }
@@ -3051,7 +3080,7 @@ function SessionChatInner(props: SessionChatProps) {
                                 && canEditLiveSettings
                                 && !controlledByUser
                                 && !codexModelsState.error
-                                && codexModelAdvertisesFastTier(props.session.model, codexModelsState.models)
+                                && codexModelAdvertisesFastTier(props.session.model, codexModelsState.models, windowsProject)
                                 ? handleServiceTierChange
                                 : undefined
                         }

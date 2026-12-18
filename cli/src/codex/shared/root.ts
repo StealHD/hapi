@@ -16,6 +16,7 @@ import { buildHapiMcpBridge, type HapiMcpBridge } from '../utils/buildHapiMcpBri
 import { buildUserInputFromMessage } from '../utils/appServerConfig';
 import { resolveCodexPermissionModeConfig } from '../utils/permissionModeConfig';
 import { resolveCodexSlashCommand } from '../utils/slashCommands';
+import { windowsServiceTier } from '../utils/codexCompactionSummary';
 import { parseReasoningEffortValue } from '../utils/reasoningEffort';
 import { SharedCodexPermissions } from './permissions';
 import { SharedCodexAsyncQuestions } from './asyncQuestions';
@@ -35,6 +36,7 @@ export type RootHost = {
     attached?: boolean;
     desktop?: 'view' | 'desktop' | 'background';
     desktopWake?: DesktopWake;
+    windowsDesktop?: { source: { home: string; binary: string }; authorize: () => Promise<void> };
     validateDesktopAnswer?(thread: Record<string, unknown>): Promise<void>;
     beforeSubscribe?(threadId: string): Promise<void>;
     validateHistory?(threadId: string, thread: unknown): Promise<void | readonly (string | null)[]>;
@@ -82,9 +84,11 @@ export class SharedCodexRoot {
     private lastInput = 0;
     private lastViewed = Date.now();
     private holdingForInput = false;
+    private settingsHeldAt = 0;
     private lastNativeUpdate?: number;
     private verifySameSecond = false;
     private lastWriterCheck = 0;
+    private windowsAnswerReceived = false;
     private answerCheck?: ReturnType<typeof setTimeout>;
     get desktopMode() { return this.desktopState; }
     get hasDesktopInput() { return this.lastInput > 0; }
@@ -110,6 +114,9 @@ export class SharedCodexRoot {
     private readonly controls = new Set<Promise<unknown>>();
     private reconnecting = false;
     private settings: RuntimeSettings = {};
+    // An independent desktop reader sees persisted model fields, not a
+    // settings acknowledgement. Never use these values to authorize a change.
+    private desktopPreview?: Pick<RuntimeSettings, 'model' | 'modelReasoningEffort' | 'serviceTier'>;
     private settingsNative: Record<string, unknown> = {};
     private settingsNotification?: Record<string, unknown>;
     private readonly settingsListeners = new Set<() => void>();
@@ -119,7 +126,16 @@ export class SharedCodexRoot {
     constructor(readonly bootstrap: SessionBootstrapResult, private readonly host: RootHost) {
         this.session = bootstrap.session;
         this.desktopState = host.desktop;
-        this.client = new CodexAppServerClient({ endpoint: host.endpoint, token: host.token, cwd: bootstrap.workingDirectory });
+        const windows = host.windowsDesktop;
+        this.client = new CodexAppServerClient({ endpoint: host.endpoint, token: host.token, cwd: bootstrap.workingDirectory,
+            ...(windows ? {
+                binary: windows.source.binary, codexHome: windows.source.home,
+                authorizeMutation: async (_method: string, params: unknown) => {
+                    if (!this.threadId || record(params).threadId !== this.threadId) throw new Error('Unexpected desktop thread');
+                    await windows.authorize();
+                }
+            } : {})
+        });
         this.client.setNotificationHandler((method, params) => {
             if (this.host.attached && ['thread/reverted', 'thread/rolledBack'].includes(method)
                 && (record(params).threadId === this.threadId || this.children.has(String(record(params).threadId)))) {
@@ -240,6 +256,7 @@ export class SharedCodexRoot {
         const response = record(await this.client.request('thread/resume', { threadId: this.threadId, excludeTurns: true }));
         // A newer notification is a fuller snapshot than the resume response.
         if (this.settingsRevision === revision) this.acceptSettings(response);
+        this.windowsAnswerReceived = false;
         this.desktopState = 'background';
     }
 
@@ -250,16 +267,24 @@ export class SharedCodexRoot {
             // Only this explicit native rejection proves another writer owns the thread.
             // Never repeat an uncertain resume or enqueue to a different thread.
             if (!(error instanceof Error) || !error.message.includes('already has an active writer')) throw error;
-            if (!queueWhenOwned) throw new SessionControlError('desktop_control_unavailable', 'Another Mac client controls this thread. Change settings there or retry after it releases the thread.');
+            if (!queueWhenOwned) throw new SessionControlError('desktop_control_unavailable', this.host.windowsDesktop
+                ? 'Windows controls this thread. Change settings on the computer.'
+                : 'Another Mac client controls this thread. Change settings there or retry after it releases the thread.');
             this.desktopState = 'queue';
         }
         this.publishDesktopMode();
     }
 
-    private async prepareDesktopSettings(): Promise<void> {
-        if (this.desktopState === 'view') await this.acquireForInput(false);
+    private async prepareDesktopSettings(retryModeChange = false): Promise<void> {
+        // A queue owner can exit while the phone stays open. Only a fresh,
+        // explicit mode choice retries here. Never enqueue a setting.
+        if (this.desktopState === 'view' || (retryModeChange && this.desktopState === 'queue')) {
+            await this.acquireForInput(false);
+        }
         if (this.desktopState === 'queue') {
-            throw new SessionControlError('desktop_control_unavailable', 'Another Mac client controls this thread. Change settings there or reconnect after it releases the thread.');
+            throw new SessionControlError('desktop_control_unavailable', this.host.windowsDesktop
+                ? 'Windows controls this thread. Change settings on the computer.'
+                : 'Another Mac client controls this thread. Change settings there or reconnect after it releases the thread.');
         }
         if (this.stopping || this.closed || this.reconnecting) throw new Error('Codex is reconnecting or stopping');
     }
@@ -267,15 +292,37 @@ export class SharedCodexRoot {
     private holdDesktopForInput(): void {
         if (this.desktopState === 'background') {
             this.lastViewed = Date.now();
+            this.settingsHeldAt = this.lastViewed;
             this.holdingForInput = true;
         }
     }
 
+    private observeDesktopModel(thread: Record<string, unknown>, revision: number): boolean {
+        if ((this.desktopState !== 'view' && this.desktopState !== 'queue') || thread.id !== this.threadId
+            || this.stopping || this.closed || revision !== this.settingsRevision) return false;
+        const model = string(thread.model)?.trim() || null;
+        const modelReasoningEffort = string(thread.reasoningEffort)?.trim() || null;
+        const serviceTier = this.host.windowsDesktop
+            ? ('serviceTier' in thread ? windowsServiceTier(thread.serviceTier) : this.projection.windowsTier(thread))
+            : undefined;
+        if (this.desktopPreview?.model === model && this.desktopPreview.modelReasoningEffort === modelReasoningEffort
+            && this.desktopPreview.serviceTier === serviceTier) return false;
+        this.desktopPreview = { model, modelReasoningEffort, ...(serviceTier !== undefined ? { serviceTier } : {}) };
+        return true;
+    }
+
     async pollDesktop(): Promise<void> {
         if (this.stopping || this.closed) return;
+        const revision = this.settingsRevision;
         const thread = record(record(await this.client.request('thread/read', { threadId: this.threadId, includeTurns: false })).thread);
         // Skip full replay for an unchanged preview. Pending inputs need positive proof of consumption.
-        if (!this.queue.hasAnswers && !this.queue.hasUnsettled && !this.currentTurn && !this.verifySameSecond && this.lastNativeUpdate === thread.updatedAt) return;
+        if (!this.windowsAnswerReceived && !this.queue.hasAnswers && !this.queue.hasUnsettled
+            && !this.currentTurn && !this.verifySameSecond && this.lastNativeUpdate === thread.updatedAt) {
+            if (this.host.windowsDesktop) await this.projection.pollWindowsReadings(thread);
+            // Model changes need not advance the history timestamp.
+            if (this.observeDesktopModel(thread, revision)) this.alive();
+            return;
+        }
         await this.refresh();
         // An owner may exit after accepting an input but before dequeuing it.
         // Resume only an outstanding, positively identified mobile queue entry.
@@ -284,7 +331,7 @@ export class SharedCodexRoot {
             const retry = this.work.catch(() => {}).then(async () => {
                 if (this.desktopState !== 'queue' || this.stopping) return;
                 const pending = await this.queue.list();
-                if (pending.some(item => this.queue.submittedHere(item.clientUserMessageId))) await this.acquireForInput();
+                if (this.queue.canResumePending(pending)) await this.acquireForInput();
             });
             this.work = retry;
             await retry;
@@ -296,7 +343,8 @@ export class SharedCodexRoot {
         await work.catch(() => {});
         await this.notifications;
         const idle = () => !this.stopping && !this.closed && work === this.work && !this.currentTurn
-            && (!this.holdingForInput || this.desktopViewExpired)
+            && (!this.holdingForInput || (this.host.windowsDesktop ? Date.now() - this.settingsHeldAt >= 45_000 : this.desktopViewExpired))
+            && !(this.host.windowsDesktop && this.queue.hasAnswers)
             && !this.compactingTurn && !this.submittingPlan && !this.controls.size && !this.permissions.hasPending
             && !this.asyncQuestions.hasPending && !this.queue.hasUnsettled && !this.refreshing && Date.now() - this.lastInput >= 500;
         if (!idle() || (await this.queue.list()).length) return false;
@@ -372,7 +420,8 @@ export class SharedCodexRoot {
                 this.desktopState = 'queue';
                 this.publishDesktopMode();
             }
-            throw new SessionControlError('desktop_control_unavailable', 'Answer this request on the Mac that controls the conversation.');
+            throw new SessionControlError('desktop_control_unavailable', this.host.windowsDesktop
+                ? 'Answer this request on the Windows computer.' : 'Answer this request on the Mac that controls the conversation.');
         }
         if (error instanceof Error && /^thread (?:not found\b|.*\bnot loaded\b)/i.test(error.message)) {
             this.permissionThreadUnavailable(threadId);
@@ -390,7 +439,8 @@ export class SharedCodexRoot {
         if (this.desktopState === 'view' || this.desktopState === 'queue') {
             if (!allowAcquire) {
                 if (this.desktopState === 'queue') {
-                    throw new SessionControlError('desktop_control_unavailable', 'Answer this request on the Mac that controls the conversation.');
+                    throw new SessionControlError('desktop_control_unavailable', this.host.windowsDesktop
+                        ? 'Answer this request on the Windows computer.' : 'Answer this request on the Mac that controls the conversation.');
                 }
                 throw new SessionControlError('permission_control_check_required', 'Check whether HAPI can control this conversation before answering.');
             }
@@ -490,11 +540,20 @@ export class SharedCodexRoot {
                 this.publishCompaction();
             }, ids => this.session.emitSteerIndeterminate(ids),
             (id, input) => this.session.syncNativeQueuedMessage(id, input === null ? null : inputText(input)),
-            ids => this.session.setSteerDeliveryState(ids, 'queued'), Boolean(this.desktopState));
+            ids => this.session.setSteerDeliveryState(ids, 'queued'), this.host.windowsDesktop ? 'windows' : Boolean(this.desktopState));
         await this.queue.load();
         if (this.desktopState) {
             this.desktopAnswers = new DesktopAnswers({
-                queue: this.queue, questions: this.asyncQuestions, client: this.client, wake: this.host.desktopWake,
+                queue: this.queue, questions: this.asyncQuestions, client: this.client,
+                wake: this.host.windowsDesktop ? undefined : this.host.desktopWake,
+                windowsWriter: this.host.windowsDesktop ? {
+                    received: () => { this.windowsAnswerReceived = this.desktopState === 'queue'; },
+                    check: () => this.host.windowsDesktop!.authorize().then(() => true, () => false),
+                    acquire: async () => {
+                        await this.acquireForInput();
+                        return this.desktopState === 'queue' ? 'busy' : 'acquired';
+                    }
+                } : undefined,
                 ownsThread: () => this.desktopState === 'desktop' || this.desktopState === 'background',
                 assertActive: () => this.assertPermissionConnection(),
                 read: async () => {
@@ -521,9 +580,10 @@ export class SharedCodexRoot {
             (threadId, item, turnId, replay) => this.asyncQuestions.observeItem(threadId, item, turnId, replay), this.host.desktopReplayIds,
             {
                 previous: this.bootstrap.sessionInfo.agentState?.codexContextUsage,
-                publishTurn: codexTurnUsage => {
+                windowsDesktop: !!this.host.windowsDesktop,
+                publishTurn: (codexTurnUsage, codexSessionTokens) => {
                     if (!this.stopping && !this.closed && this.threadId === threadId) {
-                        this.session.updateAgentState(state => ({ ...state, codexTurnUsage }));
+                        this.session.updateAgentState(state => ({ ...state, codexTurnUsage, codexSessionTokens }));
                     }
                 },
                 publish: codexContextUsage => {
@@ -603,7 +663,7 @@ export class SharedCodexRoot {
     private alive(): void {
         this.publishSteering();
         this.publishPlan();
-        if (!this.closed) this.session.keepAlive(Boolean(this.currentTurn), undefined, this.settings);
+        if (!this.closed) this.session.keepAlive(Boolean(this.currentTurn), undefined, this.desktopPreview ?? this.settings);
     }
     private availablePlanId(): string | null {
         if (this.currentTurn || this.latestTurn?.status !== 'completed' || this.settings.collaborationMode !== 'plan'
@@ -620,6 +680,7 @@ export class SharedCodexRoot {
     }
     acceptSettings(value: Record<string, unknown>): void {
         if (typeof value.model !== 'string') return;
+        this.desktopPreview = undefined;
         this.settingsRevision++;
         if ('collaborationMode' in value && 'sandboxPolicy' in value) this.settingsNotification = value;
         this.settingsNative = { ...this.settingsNative, ...value };
@@ -631,7 +692,9 @@ export class SharedCodexRoot {
             modelReasoningEffort: string(value.effort ?? value.reasoningEffort) ?? null,
             ...(sandbox ? { permissionMode: sandbox === 'dangerFullAccess' ? 'yolo' : sandbox === 'readOnly' ? 'read-only'
                 : this.settingsNative.approvalsReviewer === 'auto_review' ? 'autoReview' : 'default' } : {}),
-            ...('serviceTier' in value ? { serviceTier: value.serviceTier === 'priority' ? 'fast' : value.serviceTier == null ? null : 'standard' } : {}),
+            ...('serviceTier' in value ? { serviceTier: this.host.windowsDesktop
+                ? windowsServiceTier(value.serviceTier)
+                : value.serviceTier === 'priority' ? 'fast' : value.serviceTier == null ? null : 'standard' } : {}),
             ...('collaborationMode' in value ? { collaborationMode: record(value.collaborationMode).mode === 'plan' ? 'plan' as const : 'default' as const } : {})
         };
         for (const listener of this.settingsListeners) listener();
@@ -739,6 +802,7 @@ export class SharedCodexRoot {
     private async refreshNow(verified?: Snapshot): Promise<void> {
         if (!this.threadId || this.closed || !this.client.isInitialized()) return;
         const revision = this.turnRevision;
+        const settingsRevision = this.settingsRevision;
         const thread = await this.initialHistory(this.threadId, verified);
         const turns = Array.isArray(thread.turns) ? thread.turns.map(record) : [];
         if (revision === this.turnRevision) {
@@ -759,11 +823,37 @@ export class SharedCodexRoot {
                     conversationHistory: { ...metadata.capabilities?.conversationHistory, forkLatestCompleted: canForkLatest } }
             }));
         }
-        await this.projectHistory(this.projection, thread, true, revision); await this.queue.reconcile(); this.alive();
+        await this.projectHistory(this.projection, thread, true, revision);
+        await this.queue.reconcile();
+        // A restarted Windows reader starts in view. Restore observation of an
+        // acknowledged mobile input without adding it again or acquiring on bind.
+        if (this.host.windowsDesktop && this.desktopState === 'view' && this.queue.hasQueuedMobile) {
+            this.desktopState = 'queue';
+            this.publishDesktopMode();
+        }
+        this.observeDesktopModel(thread, settingsRevision);
+        this.alive();
         await this.desktopAnswers?.sync();
+        if (this.windowsAnswerReceived) await this.restoreWindowsView(thread, revision);
         if (typeof thread.updatedAt === 'number') this.lastNativeUpdate = thread.updatedAt;
         // A second write may share the timestamp. Recheck once after the native second ends.
         this.verifySameSecond = this.lastNativeUpdate === Math.floor(Date.now() / 1000);
+    }
+    // An external Windows writer can consume the answer without HAPI ever
+    // owning the thread. Return the reader to view only after a native receipt
+    // and a settled turn. Do not resume, interrupt or close the owning process.
+    private async restoreWindowsView(thread: Record<string, unknown>, revision: number): Promise<void> {
+        const work = this.work;
+        const settled = () => this.desktopState === 'queue' && this.work === work && revision === this.turnRevision
+            && !this.closed && !this.stopping && !this.reconnecting && !this.currentTurn
+            && this.latestTurn?.status === 'completed' && !this.queue.hasAnswerLedger && !this.queue.hasUnsettled
+            && !this.asyncQuestions.hasPending && !this.permissions.hasPending && !this.controls.size;
+        if (!settled() || record(thread.status).type === 'active'
+            || (Array.isArray(thread.backgroundTasks) && thread.backgroundTasks.length)) return;
+        if ((await this.queue.list()).length || !settled()) return;
+        this.windowsAnswerReceived = false;
+        this.desktopState = 'view';
+        this.publishDesktopMode();
     }
     private async discoverChildren(): Promise<void> {
         let cursor: string | undefined;
@@ -794,7 +884,7 @@ export class SharedCodexRoot {
         for (const [id, projection] of this.children) {
             // Replaying a completed/unloaded child must not start its engine.
             try {
-                if (subscribe && loaded.has(id)) {
+                if (subscribe && !this.host.windowsDesktop && loaded.has(id)) {
                     await this.host.beforeSubscribe?.(id);
                     await this.client.request('thread/resume', { threadId: id, excludeTurns: true });
                 }
@@ -843,10 +933,29 @@ export class SharedCodexRoot {
             }
         } finally { this.reconnecting = false; this.publishSteering(); this.publishPlan(); }
     }
+    private async requireWindowsFast(model: unknown): Promise<void> {
+        // Some native versions acknowledge priority even on an unsupported
+        // model, then omit it from the actual request. Check the current account.
+        if (typeof model !== 'string' || !model.trim()) {
+            throw new SessionControlError('settings_unconfirmed', 'Codex has not confirmed the selected model.');
+        }
+        const cursors = new Set<string>();
+        let cursor: string | undefined;
+        do {
+            const page = await this.client.listModels({ cursor, includeHidden: true });
+            const selected = page.data?.find(item => item.model === model || item.id === model);
+            if (selected?.serviceTiers?.some(tier => tier.id === 'priority')) return;
+            if (selected || !page.nextCursor || cursors.has(page.nextCursor)) break;
+            cursor = page.nextCursor;
+            cursors.add(cursor);
+        } while (cursor);
+        throw new SessionControlError('operation_rejected', 'The Windows model does not advertise Fast mode.');
+    }
+
     async applySettings(raw: unknown): Promise<{ applied: RuntimeSettings }> {
         const config = SettingsSchema.parse(raw);
         if (Object.keys(config).length === 0) return { applied: this.settings };
-        await this.prepareDesktopSettings();
+        await this.prepareDesktopSettings(!!config.collaborationMode && Object.keys(config).length === 1);
         if (config.collaborationMode && !(config.model ?? this.settings.model)) {
             throw new SessionControlError('settings_unconfirmed', 'Codex has not reported the current model. Reconnect before changing modes.');
         }
@@ -862,6 +971,13 @@ export class SharedCodexRoot {
                 cursor = page.nextCursor ?? undefined;
             } while (cursor);
             if (config.modelReasoningEffort === null) throw new Error('Codex did not report a default reasoning effort; choose an explicit effort');
+        }
+        if (this.host.windowsDesktop && config.serviceTier === 'fast') {
+            const model = config.model ?? this.settings.model;
+            await this.requireWindowsFast(model);
+            if (!config.model && this.settings.model !== model) {
+                throw new SessionControlError('settings_unconfirmed', 'The Windows model changed during verification.');
+            }
         }
         const revision = this.settingsRevision;
         const params = { threadId: this.threadId,
@@ -998,7 +1114,8 @@ export class SharedCodexRoot {
                     this.desktopState = 'queue';
                     this.publishDesktopMode();
                 }
-                throw new SessionControlError('desktop_control_unavailable', 'Stop this turn on the Mac that controls it.');
+                throw new SessionControlError('desktop_control_unavailable', this.host.windowsDesktop
+                    ? 'Stop this turn on the Windows computer.' : 'Stop this turn on the Mac that controls it.');
             }
             if (dispatchedTurnId && this.currentTurn !== dispatchedTurnId && this.client.isInitialized()) {
                 throw new SessionControlError('turn_not_active', 'The requested Codex turn is no longer active.');
@@ -1078,7 +1195,7 @@ export class SharedCodexRoot {
                 } catch (error) {
                     this.permissionFailure(this.threadId, error);
                 }
-            }));
+            }, 'answer'));
             this.session.rpcHandlerManager.registerHandler(RPC_METHODS.WatchCodexDesktop, async () => {
                 if (this.stopping || this.closed) throw new Error('Desktop session is closing');
                 this.lastViewed = Date.now();
@@ -1105,9 +1222,15 @@ export class SharedCodexRoot {
             return work;
         });
         rpc.registerHandler(RPC_METHODS.SteerQueuedMessage, async raw => {
+            if (this.host.windowsDesktop && this.desktopState !== 'background') {
+                return { steered: false, error: 'Windows controls this turn. The message remains queued.' };
+            }
             const { localId } = z.object({ localId: z.string().min(1) }).parse(raw);
             const expectedTurnId = this.currentTurn;
             if (!expectedTurnId) return { steered: false, error: 'No active turn' };
+            if (this.host.windowsDesktop && record(raw).expectedTurnId !== expectedTurnId) {
+                return { steered: false, error: 'Turn changed. The message remains queued.' };
+            }
             return this.queue.steer(localId, expectedTurnId);
         });
         rpc.registerHandler(RPC_METHODS.ClearConversation, async () => {
@@ -1263,10 +1386,15 @@ export class SharedCodexRoot {
     }
     // Serialize external settings with input. Slash commands and plan execution
     // already run inside this.work and must never wait on themselves.
-    private serializeSettings<T>(apply: () => Promise<T>): Promise<T> {
+    private serializeSettings<T>(apply: () => Promise<T>, action: 'settings' | 'answer' = 'settings'): Promise<T> {
         const work = this.work.catch(() => {}).then(async () => {
             const result = await apply();
-            this.holdDesktopForInput();
+            // An accepted Windows answer is itself input. Keep the writer
+            // until the native receipt and turn settle, not until the tab closes.
+            if (this.host.windowsDesktop && action === 'answer') {
+                this.holdingForInput = false;
+                this.lastInput = Date.now();
+            } else this.holdDesktopForInput();
             return result;
         });
         this.work = work;

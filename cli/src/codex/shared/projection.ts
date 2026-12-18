@@ -74,6 +74,7 @@ export class SharedCodexProjection {
     private contextCompaction?: { turnId?: string; itemId?: string; previousAt: number; completedBy?: string };
     private usageTurnId?: string;
     private publishedTurn?: string;
+    private sessionTotal?: number;
     private usageTimer?: ReturnType<typeof setTimeout>;
     private publishedContext?: CodexContextUsage | null;
     constructor(private readonly session: ApiSessionClient, readonly threadId: string,
@@ -83,10 +84,11 @@ export class SharedCodexProjection {
         private readonly replayIds?: ReadonlySet<string>,
         private readonly contextState?: {
             previous?: CodexContextUsage | null;
+            windowsDesktop?: boolean;
             publish(usage: CodexContextUsage | null): void;
-            publishTurn?(usage: CodexTurnUsage | null): void;
+            publishTurn?(usage: CodexTurnUsage | null, sessionTokens: number | null): void;
         }) {
-        this.compactionSummaries = new CodexCompactionSummaryLookup(threadId);
+        this.compactionSummaries = new CodexCompactionSummaryLookup(threadId, contextState?.windowsDesktop);
         // A resumed thread can briefly have no readable rollout (or only a
         // delayed disk flush). Never seed a fork from its parent's usage.
         const previous = contextState?.previous;
@@ -108,13 +110,14 @@ export class SharedCodexProjection {
         this.contextState.publish(usage);
     }
 
-    private publishTurn(usage?: CodexTurnUsage): void {
+    private publishTurn(usage?: CodexTurnUsage, sessionTotal?: number): void {
         if (!this.contextBound || !this.contextState?.publishTurn || this.parentThreadId) return;
         const current = usage && usage.turnId === this.usageTurnId ? usage : null;
-        const key = JSON.stringify(current);
+        this.sessionTotal = sessionTotal;
+        const key = JSON.stringify([current, sessionTotal]);
         if (this.publishedTurn === key) return;
         this.publishedTurn = key;
-        this.contextState.publishTurn(current);
+        this.contextState.publishTurn(current, sessionTotal ?? null);
     }
 
     // Live token events carry thread totals, not per-turn counts. Reuse the
@@ -131,8 +134,9 @@ export class SharedCodexProjection {
             }
             const result = await this.compactionSummaries.readings(this.summaryThread);
             if (this.usageTurnId !== turnId) return;
-            if (result?.turn?.turnId === turnId) this.publishTurn(result.turn);
-            if (retry && (terminal ? !result?.turn?.finished : !result?.turn)) {
+            const turn = result?.turn?.turnId === turnId ? result.turn : undefined;
+            if (turn || (result && !result.turn && result.sessionTotal !== undefined)) this.publishTurn(turn, result?.sessionTotal);
+            if (retry && (terminal ? !turn?.finished : !turn)) {
                 this.usageTimer = setTimeout(() => void refresh(false).catch(() => {}), 1200);
                 this.usageTimer.unref();
             }
@@ -141,9 +145,21 @@ export class SharedCodexProjection {
         this.usageTimer.unref();
     }
 
+    windowsTier(thread: Record<string, unknown>) {
+        return this.compactionSummaries.windowsTier(thread);
+    }
+
+    // The same native updatedAt can cover a tier-only change or a late usage
+    // flush. Advance the bounded cursor without reading the full history again.
+    async pollWindowsReadings(thread: Record<string, unknown>): Promise<void> {
+        if (!this.contextState?.windowsDesktop || this.parentThreadId || !this.contextBound
+            || thread.id !== this.threadId || !thread.path || thread.path !== record(this.summaryThread).path) return;
+        await this.refreshContext(thread);
+    }
+
     private async refreshContext(thread: unknown, completion?: { receivedAt: number; previousAt: number }): Promise<void> {
         if (!this.contextState || this.parentThreadId) return;
-        const reading = await this.compactionSummaries.latestContext(thread, usage => this.publishTurn(usage));
+        const reading = await this.compactionSummaries.latestContext(thread, (usage, total) => this.publishTurn(usage, total));
         // A delayed disk flush must not roll back a newer app-server reading
         // or resurrect the exact report invalidated at the last checkpoint.
         if (reading && (!this.context || reading.updatedAt > this.context.updatedAt
@@ -265,12 +281,12 @@ export class SharedCodexProjection {
             const turnId = string(turn.id);
             if (method === 'turn/started') {
                 this.usageTurnId = turnId;
-                this.publishTurn();
+                this.publishTurn(undefined, this.sessionTotal);
                 this.roundDuration.start(turnId, receivedAt);
                 this.generation.startTurn(turnId, receivedAt);
             }
             if (method === 'thread/tokenUsage/updated' || method === 'turn/completed') {
-                const current = turnId ?? string(p.turnId);
+                const current = turnId ?? string(p.turnId) ?? (method === 'thread/tokenUsage/updated' ? this.usageTurnId : undefined);
                 if (current && this.usageTurnId === current) this.scheduleUsageRead(current, method === 'turn/completed');
             }
             if (method === 'turn/completed') {

@@ -20,7 +20,9 @@ vi.mock('./projectPreferences', async importOriginal => ({
     ...await importOriginal<typeof import('./projectPreferences')>(), selectedProjectHome: fake.home, usesWindowsProjectWorkspace: fake.managedWorkspace
 }))
 
-import { closeProjectReader, projectRequest, projectWorkspaceRoots, refreshProjectWorkspaceRoots } from './projectReader'
+import { closeProjectReader, projectRequest, projectWorkspaceRoots, refreshProjectWorkspaceRoots, windowsDesktopSource } from './projectReader'
+import * as windows from './windowsDesktop'
+import * as executable from '@/codex/utils/codexExecutable'
 import { projectHomeKey } from './projectPreferences'
 
 const dir = join(tmpdir(), 'hapi-synthetic-codex')
@@ -68,6 +70,35 @@ it('checks the selected source and original machine before asking Codex for a co
 })
 
 afterEach(closeProjectReader)
+
+it('pins the verified Windows executable and revokes it on a source switch', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'hapi-win-source-'))
+    const pilot = vi.spyOn(windows, 'windowsDesktopPilot').mockReturnValue(true)
+    const selected = vi.spyOn(executable, 'resolveSelectedCodexCommand').mockReturnValue({ command: 'C:\\Apps\\codex.exe', args: [] })
+    const check = vi.spyOn(windows, 'supportsWindowsControl').mockResolvedValue(true)
+    fake.managedWorkspace.mockReturnValue(true)
+    fake.native.mockImplementation(async (method: string) => {
+        if (method === 'project/list') return { data: [{ id: 'official', name: 'Test', roots: [{ path: root }] }] }
+        throw new Error('unexpected method ' + method)
+    })
+    try {
+        expect(windowsDesktopSource('account')).toBeUndefined()
+        await refreshProjectWorkspaceRoots('account')
+        expect(windowsDesktopSource('account')).toEqual({ home: dir, binary: 'C:\\Apps\\codex.exe' })
+        expect(check).toHaveBeenCalledTimes(1)
+        fake.home.mockReturnValue(join(dir, 'new'))
+        expect(windowsDesktopSource('account')).toBeUndefined()
+        check.mockResolvedValue(false)
+        await refreshProjectWorkspaceRoots('account')
+        expect(windowsDesktopSource('account')).toBeUndefined()
+        expect(projectWorkspaceRoots('account')).toHaveLength(1)
+    } finally {
+        check.mockRestore()
+        selected.mockRestore()
+        pilot.mockRestore()
+        await rm(root, { recursive: true, force: true })
+    }
+})
 
 it('shares a complete catalog and updates all existing formal roots as projects change', async () => {
     const base = await mkdtemp(join(tmpdir(), 'hapi-project-roots-'))

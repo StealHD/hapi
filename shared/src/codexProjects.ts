@@ -1,4 +1,5 @@
-import type { CodexProjectCatalog, MachineMetadata } from './schemas'
+import type { CodexProjectCatalog, MachineMetadata, Metadata } from './schemas'
+import { MACHINE_CAPABILITIES } from './runnerCapabilities'
 
 export type CodexProject = { id: string; name: string; root: string; position: number }
 
@@ -20,6 +21,34 @@ export function projectInWorkspace(path: string, roots: readonly string[]): bool
         const root = projectPathKey(value)
         return dir === root || dir.startsWith(root.endsWith('/') ? root : root + '/')
     })
+}
+
+// Keep projectIndex as the durable origin. Authorization is a live decision,
+// never a flag copied into every stored session by the indexer.
+export function supportsWindowsDesktop(
+    machine: { active: boolean; metadata?: MachineMetadata | null } | undefined,
+    home: string
+): boolean {
+    const m = machine?.metadata
+    return !!machine?.active && m?.platform === 'win32' && m.workspaceRootsRestricted === true
+        && m.projectIndexHome === home && m.codexProjects?.home === home
+        && m.projectIndexStatus?.home === home && m.projectIndexStatus.state === 'ready'
+        && !!m.capabilities?.includes(MACHINE_CAPABILITIES.CodexProjectIndex)
+        && m.capabilities.includes(MACHINE_CAPABILITIES.WindowsCodexDesktop)
+}
+
+export function canOpenWindowsProject(
+    machine: { id: string; active: boolean; metadata?: MachineMetadata | null } | undefined,
+    meta: Metadata | null | undefined
+): boolean {
+    const d = meta?.codexDesktop
+    const m = machine?.metadata
+    if (!meta || !machine || !d?.projectIndex || d.missing || !m?.codexProjects || !supportsWindowsDesktop(machine, d.home)
+        || machine.id !== meta.machineId || meta.flavor !== 'codex' || !meta.codexSessionId
+        || meta.codexRuntime || meta.codexDesktopHistoryBlocked || meta.lifecycleState === 'archived'
+        || !meta.path || !projectInWorkspace(meta.path, m.workspaceRoots ?? [])) return false
+    const project = indexCodexProjects(m.codexProjects.projects)(meta.path, d.projectId)
+    return !!project && projectInWorkspace(meta.path, m.codexProjects.projects[project.position]!.roots)
 }
 
 /** Client-side directory eligibility. The runner also verifies the real path. */
