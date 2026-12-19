@@ -26,6 +26,9 @@ describe('Windows project controls', () => {
             expect(await supportsWindowsControl({ request })).toBe(false)
         }
     })
+    it('does not confuse a successful malformed request with capability evidence', async () => {
+        expect(await supportsWindowsControl({ request: async <T>() => ({} as T) })).toBe(false)
+    })
     it('checks the selected project and rejects neighboring roots or a redirected junction', async () => {
         const projects = [{ id: 'project', name: 'Example', roots: ['D:\\中文 目录', 'e:\\work'] }]
         const identity = async (path: string) => path

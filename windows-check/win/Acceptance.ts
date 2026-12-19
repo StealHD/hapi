@@ -6,7 +6,8 @@ import {TunnelManager} from '../../hub/src/tunnel/tunnelManager'
 import {resolveRelayAuthKey} from '../../hub/src/tunnel/relayAuth'
 import {verifyRelay} from './relayCheck'
 import {authorize,grant} from './approval'
-import {launchWindowsDesktop} from '../build-src/cli/src/member/windowsDesktopLaunch'
+import {supportsWindowsControl} from '../build-src/cli/src/member/windowsDesktop'
+import {inspectWindowsPackage,launchWindowsDesktop} from '../build-src/cli/src/member/windowsDesktopLaunch'
 import {APP_VERSION} from '../../shared/src/buildInfo'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -103,8 +104,9 @@ function findCodex(): string[] {
 
 async function runLab(dir:string,summary:string) {
     const mode=process.env.INKITE_ACCEPTANCE
-    if(!win || !['fixture','phone','local'].includes(mode??''))throw Error('Unsupported mode')
+    if(!win || !['fixture','phone','local','check'].includes(mode??''))throw Error('Unsupported mode')
     const fixture=mode==='fixture'
+    const check=mode==='check'
     let bridge:any,tunnel:any, desktop:Promise<void>|undefined
     let stage='检查 Windows 和临时目录'
     let home=join(dir,'codex'),work=join(dir,'TestProject')
@@ -236,18 +238,56 @@ async function runLab(dir:string,summary:string) {
         const list=fixture ? findCodex() : [] as string[]
         if(fixture&&!list.length)throw Error('Windows Codex not found')
         if(!fixture){
+            // Test the verified Store CLI with fresh paths before displaying the
+            // close-desktop prompt. No login, thread, model, Hub or relay is needed.
+            stage='查询商店身份和安装完整性'
+            const installed=await inspectWindowsPackage().catch(error=>{
+                if(error instanceof Error && /^[\u3400-\u9fff A-Za-z，。、]+$/.test(error.message))stage=error.message
+                throw error
+            })
+            log('PREFLIGHT desktop='+installed.version+' running='+installed.running+' store=verified')
+            stage='检查临时配置下的桌面内置 CLI'
+            // A fresh installation ID belongs to this short-lived probe only.
+            writeFileSync(join(home,'installation_id'),randomUUID(),{flag:'wx',mode:0o600})
+            writeFileSync(join(home,'config.toml'),[
+                'model_provider="compatibility"','cli_auth_credentials_store="file"',
+                'check_for_update_on_startup=false','sandbox_mode="read-only"',
+                '[model_providers.compatibility]','name="Offline check"','base_url="http://127.0.0.1:1/v1"',
+                'wire_api="responses"','requires_openai_auth=false','supports_websockets=false',
+                '[analytics]','enabled=false','[feedback]','enabled=false',''
+            ].join('\n'),{flag:'wx',mode:0o600})
+            const probe=rpc(installed.binary)
+            try {
+                await probe.init()
+                stage='检查项目和会话读取能力'
+                for(const [method,params] of [['project/list',{limit:1,sortKey:'position'}],['thread/list',{limit:1}]] as const){
+                    if(!Array.isArray((await probe.request(method,params))?.data))throw Error('catalog')
+                }
+                stage='检查答题及队列能力'
+                if(!await supportsWindowsControl(probe))throw Error('protocol')
+            } finally {await probe.close()}
+            if(check){
+                log('PREFLIGHT READY desktop='+installed.version+' cli=verified')
+                return
+            }
+            log('PREFLIGHT supported desktop='+installed.version+' cli=verified')
+            stage='核实已选资料目录'
             home=liveHome()
             for(const k of ['HOME','USERPROFILE','LOCALAPPDATA','APPDATA','HOMEPATH','HOMEDRIVE','USERDOMAIN','SYSTEMDRIVE','ProgramData','HTTP_PROXY','HTTPS_PROXY','ALL_PROXY']){
                 if(process.env[k])tempEnv[k]=process.env[k]!
             }
             tempEnv.CODEX_HOME=home
-            stage='核实桌面版本及答题连接'
+            stage='核实桌面身份及答题连接'
             guide(dir,stage,'<p>等待系统确认桌面程序、当前用户和答题连接。此时不用发送消息。</p>',true)
             const active=()=>!finished&&!stopRequested&&!existsSync(join(dir,'stop-session'))
             desktop=launchWindowsDesktop(runner,home,{
                 active,
                 plan:(binary,nonce)=>{
                     if(!active()||!ownDir()||readFileSync(live,'utf8')!==marker)throw Error('stopped')
+                    if(binary!==installed.binary){
+                        stage='准备期间商店安装已变化，未启动桌面'
+                        throw Error('package changed')
+                    }
                     grant(dir,home,binary,nonce)
                     list.push(binary)
                     log('DESKTOP package=verified')
@@ -510,8 +550,8 @@ async function runLab(dir:string,summary:string) {
         if(!fixture&&(!connected||stopRequested||launchFailed||!readdirSync(runner).some(x=>/^windows-answers-[0-9a-f]{64}\.json$/.test(x))))throw Error('desktop unavailable')
         const qr=phoneLink?await QRCode.toDataURL(phoneLink,{width:560,margin:3,errorCorrectionLevel:'M'}):''
         guide(dir,qr?'用手机扫码，继续原会话':'在本机验证原会话',
-            (qr?'<article><b>打开手机 4G，使用系统相机扫码，在浏览器打开。</b><img alt="一次性配对码" src="'+qr+'">二维码仅限本人，10 分钟内有效、只用一次。不要截图分享。</article>':
-                (mode==='phone'?'<article>临时 HTTPS 入口没有连通。本机收发仍可验证，4G 项保留为未验证。</article>':''))+
+            (qr?'<article><b>手机连网后用系统相机扫码，Wi-Fi 或移动网络均可。</b><img alt="一次性配对码" src="'+qr+'">二维码仅限本人，10 分钟内有效、只用一次。不要截图分享。</article>':
+                (mode==='phone'?'<article>临时 HTTPS 入口没有连通。本机收发仍可验证，手机网络尚未验证。</article>':''))+
             '<p><a target="_blank" rel="noreferrer" href="'+localLink+'">在本机浏览器打开测试会话</a></p>'+
             '<article><b>保持桌面 Codex 打开，在测试会话发送</b><p>'+copyBox('刚才第一条消息里的 HAPI 验收码是什么？只回复完整验收码，不要调用工具。')+
             '</p><p>核对回复是 <b>'+seed+'</b>，桌面原会话只出现一次。显示排队就等，不要重复发送。若需要在电脑上操作才继续，请记录这一点。</p>'+
@@ -564,7 +604,8 @@ async function runLab(dir:string,summary:string) {
         else log('PARTIAL unconfirmed items retained. No retry was sent.')
     }catch(e:any){
         log('FAIL  '+stage+(fixture?' '+String(e?.message).replace(/[a-zA-Z0-9_-]{24,}/g,'[id]').slice(0,140):''))
-        if(!fixture)guide(dir,'没有完成连接','<p>停止在「'+stage+'」。未通过校验时不会配对或自动重发。请保留已有程序和正式 Runner。</p>')
+        if(check)log('PREFLIGHT BLOCKED '+stage)
+        if(!check&&!fixture)guide(dir,'没有完成连接','<p>停止在「'+stage+'」。未通过校验时不会配对或自动重发。请保留已有程序和正式 Runner。</p>')
         process.exitCode=1
     }finally{
         if(desktop) {

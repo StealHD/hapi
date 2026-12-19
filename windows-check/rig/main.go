@@ -181,7 +181,7 @@ func (j *job) run(exe, mode string, stop <-chan string) (bool, bool) {
 	c := exec.Command(exe)
 	c.Dir = filepath.Dir(exe)
 	c.Env = append(j.env(), "INKITE_ACCEPTANCE="+mode)
-	if mode != "fixture" && os.Getenv("CODEX_HOME") != "" {
+	if mode != "fixture" && mode != "check" && os.Getenv("CODEX_HOME") != "" {
 		c.Env = append(c.Env, "INKITE_CODEX_PATH="+os.Getenv("CODEX_HOME"))
 	}
 	c.Stdout = os.Stdout
@@ -193,6 +193,9 @@ func (j *job) run(exe, mode string, stop <-chan string) (bool, bool) {
 	exited := make(chan error, 1)
 	go func() { exited <- c.Wait() }()
 	timeout := time.After(56 * time.Minute)
+	if mode == "check" {
+		timeout = time.After(5 * time.Minute)
+	}
 	stopOnce := func() {
 		if j.bound() {
 			_ = j.root.WriteFile("stop-session", []byte(j.proof), 0600)
@@ -278,7 +281,12 @@ func mainStatus() int {
 	mode := "local"
 	fixture := len(os.Args) == 2 && os.Args[1] == "--fixture"
 	phone := len(os.Args) == 2 && os.Args[1] == "--phone"
-	if len(os.Args) > 1 && !fixture && !phone {
+	check := len(os.Args) == 2 && os.Args[1] == "--check"
+	if check {
+		mode = "check"
+		os.Args = os.Args[:1]
+	}
+	if len(os.Args) > 1 && !fixture && !phone && !check {
 		return 64
 	}
 	if phone {
@@ -296,21 +304,21 @@ func mainStatus() int {
 	}
 	in := bufio.NewReader(os.Stdin)
 	stop := make(chan string, 1)
-	if !fixture {
+	if !fixture && !check {
 		fmt.Println("Windows 原会话验收 · 仅连接本次新建的测试对话。")
 		fmt.Println("使用本机 Codex 已登录的账号和模型配置。你发送的消息会消耗真实额度。")
 		if phone {
 			fmt.Println("手机模式将经 relay.hapi.run 开启临时 HTTPS 入口。请勿分享二维码或页面。")
 		} else {
 			fmt.Println("直接回车：只用本机浏览器。")
-			fmt.Println("输入 4G 后回车：同时通过 HAPI 的 relay.hapi.run 申请临时公网 HTTPS 入口，手机扫码。")
+			fmt.Println("输入 P 后回车：同时通过 HAPI 的 relay.hapi.run 申请临时公网 HTTPS 入口，手机扫码。")
 			fmt.Println("只在自己的测试项目使用，不要把页面、命令行或二维码分享给他人。输入 Q 退出。")
 			s, err := in.ReadString('\n')
 			if err != nil {
 				return 1
 			}
 			switch strings.ToUpper(strings.TrimSpace(s)) {
-			case "4G":
+			case "P", "4G":
 				mode = "phone"
 			case "", "L":
 			default:
@@ -332,15 +340,29 @@ func mainStatus() int {
 		}()
 		go func() { <-sig; stop <- "interrupt" }()
 	}
-	before := official()
+	before := ""
+	if !check {
+		before = official()
+	}
 	j, err := newJob(os.TempDir())
 	if err != nil {
 		fmt.Println("临时目录创建失败。")
 		return 3
 	}
 	defer j.release()
-	j.say("WINDOWS ACCEPTANCE windows-preview-20261220.1 mode=%s build=%s", mode, pinned)
-	if !fixture {
+	if check {
+		// Check-only jobs leave no reports or profiles. Only remove the file we opened.
+		defer func() {
+			opened, err := j.log.Stat()
+			j.log.Close()
+			j.log = nil
+			if current, e := os.Lstat(j.report); err == nil && e == nil && !reparse(current) && os.SameFile(opened, current) {
+				_ = os.Remove(j.report)
+			}
+		}()
+	}
+	j.say("WINDOWS ACCEPTANCE windows-preview-20261220.2 mode=%s build=%s", mode, pinned)
+	if !fixture && !check {
 		defer func() {
 			j.log.Sync()
 			out := filepath.Join(filepath.Dir(exe), "Result-"+filepath.Base(j.dir)+".txt")
@@ -362,7 +384,7 @@ func mainStatus() int {
 		}()
 	}
 	closePage := func() {}
-	if !fixture {
+	if !fixture && !check {
 		closePage, err = j.guide()
 		if err != nil {
 			j.say("GUIDE failed")
@@ -370,7 +392,7 @@ func mainStatus() int {
 			return 2
 		}
 	}
-	if !fixture {
+	if !fixture && !check {
 		j.say("GUIDE listening=loopback")
 	}
 	counter, closeCounter := watchOwnChildren()
@@ -383,7 +405,7 @@ func mainStatus() int {
 		if !same {
 			ok = false
 		}
-	} else {
+	} else if !check {
 		j.say("OFFICIAL runner state unavailable")
 	}
 	if !stopped || !j.bound() {
@@ -406,6 +428,10 @@ func mainStatus() int {
 	}
 	if !ok {
 		return 1
+	}
+	if check {
+		fmt.Println("检查完成。没有启动桌面或测试服务。")
+		return 0
 	}
 	fmt.Println("本轮临时目录已清理。真实 Codex 对话保留在 Windows。")
 	return 0

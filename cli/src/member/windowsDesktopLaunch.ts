@@ -6,15 +6,13 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { windowsSystemTool } from '@/utils/windowsSystemTools'
 
-// SHA-256 FileHash entries from the official Windows x64 MSIX, build 43690.
-// The CLI in the npm package has a different signature, even for the same version.
-const fullName = 'OpenAI.Codex_26.1215.2850.0_x64__2p2nqsd0c76g0'
+// Store updates change PackageFullName and all installation digests. Bind the
+// stable identity, then verify this installation through Windows before use.
+const family = 'OpenAI.Codex_2p2nqsd0c76g0'
 const publisher = 'CN=50BDFD77-8903-4850-9FFE-6E8522F64D5B'
-const pins = {
-    'AppxManifest.xml': '5a84cd009f26bfca7a19d11412ec169eb6dd74d16db6f5aa90ad22d228d6fb7f',
-    'app\\ChatGPT.exe': 'b21d85ce8491691393e66eaf99e82cce40ef4c7c91920af28ff720f9c2f9f8a3',
-    'app\\resources\\app.asar': '636b51878dab139640cfa0ec43fec228f7db9db53ced572a3db8e188374afee0',
-    'app\\resources\\codex.exe': '3f3cf63676a1904bdaeebd3cfa55e6d112f81b3612f4eb1244ac6995a488a9bd'
+function packageVersion(name: string): string | undefined {
+    const version = /^OpenAI\.Codex_((?:0|[1-9]\d{0,4})(?:\.(?:0|[1-9]\d{0,4})){3})_x64__2p2nqsd0c76g0$/.exec(name)?.[1]
+    return version && version.split('.').every(part => Number(part) <= 65535) ? version : undefined
 }
 const inherited = new Set([
     'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'PATHEXT', 'PATH', 'TEMP', 'TMP',
@@ -28,7 +26,7 @@ const local = (path: string) => typeof path === 'string' && /^[a-z]:[\\/][^\\/]/
 const equal = (a: string, b: string) => win32.normalize(a).toLowerCase() === win32.normalize(b).toLowerCase()
 
 const packageRoot = (path: string) => local(path) &&
-    /^[a-z]:\\(?:Program Files\\)?WindowsApps$/i.test(win32.dirname(path)) && win32.basename(path) === fullName
+    /^[a-z]:\\(?:Program Files\\)?WindowsApps$/i.test(win32.dirname(path)) && !!packageVersion(win32.basename(path))
 const validNonce = (nonce: string) => typeof nonce === 'string' && /^[0-9a-f]{64}$/.test(nonce)
 const validPid = (pid: unknown): pid is number => typeof pid === 'number' && Number.isInteger(pid) && pid > 0 && pid <= 0xffffffff
 
@@ -41,39 +39,106 @@ export function isWindowsAdapterInvocation(exe: string, binary: string, profile:
 }
 
 // Never interpolate the caller's home, profile, CLI path or any account settings into PowerShell.
-const inspect = [
-    "$ErrorActionPreference = 'Stop'",
-    '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)',
-    '$items = @(Get-AppxPackage -Name OpenAI.Codex)',
-    'if ($items.Count -ne 1) { throw "No unique package" }',
-    '$p = $items[0]',
-    'if ($p.IsDevelopmentMode -or $p.Status -ne "Ok" -or $p.SignatureKind -ne "Store") { throw "Invalid package" }',
-    '$hashes = @{}',
-    ...Object.keys(pins).map(file =>
-        "$hashes['" + file + "'] = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $p.InstallLocation '" + file + "')).Hash"),
-    // Check last, after the expensive file hashing. Never close an existing desktop.
-    '$running = @(Get-Process | Where-Object { $_.ProcessName -eq "ChatGPT" }).Count',
-    '@{ name=$p.PackageFullName; publisher=$p.Publisher; root=$p.InstallLocation; hashes=$hashes; running=$running } | ConvertTo-Json -Compress'
-].join('\n')
+// No downloaded script, execution-policy override or interpolated user data.
+// VerifyContentIntegrityAsync checks the installed package against its own
+// signed content. The AppX and WinRT identity/status checks are separate.
+const inspect = String.raw`$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$stage = 'store_query'
+try {
+    $items = @(Get-AppxPackage -Name OpenAI.Codex -PackageTypeFilter Main)
+    if ($items.Count -ne 1) { throw 'not_unique' }
+    $p = $items[0]
+    $stage = 'store_identity'
+    if ($p.Name -cne 'OpenAI.Codex' -or $p.PackageFamilyName -cne 'OpenAI.Codex_2p2nqsd0c76g0' -or
+        $p.Publisher -cne 'CN=50BDFD77-8903-4850-9FFE-6E8522F64D5B' -or
+        [string]$p.Architecture -ne 'X64' -or [string]$p.SignatureKind -ne 'Store' -or
+        [string]$p.Status -ne 'Ok' -or $p.IsDevelopmentMode -isnot [bool] -or $p.IsDevelopmentMode -or $p.ResourceId) {
+        throw 'identity'
+    }
+    $stage = 'package_layout'
+    $manifest = Get-AppxPackageManifest -Package $p.PackageFullName
+    $desktop = @($manifest.Package.Applications.Application | Where-Object { $_.Id -ceq 'App' -and $_.EntryPoint -eq 'Windows.FullTrustApplication' -and ($_.Executable -replace '\\','/') -eq 'app/ChatGPT.exe' })
+    if ($desktop.Count -ne 1) { throw 'entry' }
+    foreach ($relative in 'AppxManifest.xml','app\ChatGPT.exe','app\resources\app.asar','app\resources\codex.exe') {
+        $file = Get-Item -LiteralPath (Join-Path $p.InstallLocation $relative) -Force
+        if ($file.PSIsContainer -or $file.Length -le 0) { throw 'file' }
+    }
+    $stage = 'integrity'
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    [Windows.Management.Deployment.PackageManager,Windows.Management.Deployment,ContentType=WindowsRuntime] | Out-Null
+    $manager = New-Object Windows.Management.Deployment.PackageManager
+    $pkg = $manager.FindPackageForUser('', $p.PackageFullName)
+    if (!$pkg -or $pkg.Id.FullName -cne $p.PackageFullName -or $pkg.Id.FamilyName -cne $p.PackageFamilyName -or
+        $pkg.Id.Publisher -cne $p.Publisher -or $pkg.InstalledLocation.Path -ne $p.InstallLocation -or
+        [string]$pkg.SignatureKind -ne 'Store' -or !$pkg.Status.VerifyIsOK()) { throw 'mismatch' }
+    $methods = @([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+        $_.Name -eq 'AsTask' -and $_.IsGenericMethodDefinition -and $_.GetParameters().Count -eq 1 -and
+        $_.GetParameters()[0].ParameterType.Name -eq ('IAsyncOperation' + [char]96 + '1')
+    })
+    if ($methods.Count -ne 1) { throw 'async' }
+    $op = $pkg.VerifyContentIntegrityAsync()
+    $task = $methods[0].MakeGenericMethod([bool]).Invoke($null, @($op))
+    if (!$task.Wait(90000) -or $task.Result -ne $true) { throw 'integrity' }
+    $stage = 'package_changed'
+    $after = @(Get-AppxPackage -Name OpenAI.Codex -PackageTypeFilter Main)
+    if ($after.Count -ne 1 -or $after[0].PackageFullName -cne $p.PackageFullName -or
+        $after[0].InstallLocation -ne $p.InstallLocation -or [string]$after[0].Status -ne 'Ok') { throw 'changed' }
+    $running = @(Get-Process | Where-Object { $_.ProcessName -eq 'ChatGPT' }).Count
+    @{name=$p.PackageFullName; family=$p.PackageFamilyName; version=[string]$p.Version;
+      architecture=[string]$p.Architecture; signature=[string]$p.SignatureKind; status=[string]$p.Status;
+      development=$p.IsDevelopmentMode; publisher=$p.Publisher; root=$p.InstallLocation;
+      integrity=$true; running=$running} | ConvertTo-Json -Compress
+} catch {
+    @{failure=$stage} | ConvertTo-Json -Compress
+}`
+
+const failures = {
+    store_query: '无法查询当前用户唯一的 Codex 商店安装。',
+    store_identity: '需要来源和发布者可验证的 x64 Codex 商店安装。',
+    package_layout: '未找到受支持的桌面入口或内置 CLI。',
+    integrity: 'Windows 未确认本次安装内容完整，已保留现有程序。',
+    package_changed: '检查期间商店安装已变化，请等更新结束后重新检查。'
+}
+
+export function verifiedWindowsPackage(result: string) {
+    let row
+    try { row = JSON.parse(result) } catch { throw new Error(failures.store_query) }
+    if (typeof row?.failure === 'string' && Object.hasOwn(failures, row.failure)) {
+        throw new Error(failures[row.failure as keyof typeof failures])
+    }
+    if (typeof row?.root !== 'string' || !packageRoot(row.root) ||
+        row.name !== win32.basename(row.root) || packageVersion(row.name) !== row.version ||
+        row.family !== family || row.publisher !== publisher ||
+        typeof row.architecture !== 'string' || row.architecture.toLowerCase() !== 'x64' ||
+        row.development !== false || row.signature !== 'Store' || row.status !== 'Ok' ||
+        !Number.isSafeInteger(row.running) || row.running < 0) throw new Error(failures.store_identity)
+    if (row.integrity !== true) throw new Error(failures.integrity)
+    return {
+        version: row.version as string,
+        running: row.running as number,
+        binary: win32.join(row.root, 'app', 'resources', 'codex.exe'),
+        command: win32.join(row.root, 'app', 'ChatGPT.exe')
+    }
+}
+
+export async function inspectWindowsPackage() {
+    if (process.platform !== 'win32') throw new Error('仅支持 Windows。')
+    return verifiedWindowsPackage(await query(inspect, {}, 110_000))
+}
 
 export function windowsDesktopLaunchPlan(
     result: string, executable: string, profile: string, home: string, source: NodeJS.ProcessEnv,
     nonce = randomBytes(32).toString('hex')
 ) {
-    const row = JSON.parse(result)
-    if (row?.running !== 0) throw new Error('Windows 桌面已启动或无法确认状态，已保留现有进程。')
-    if (row.name !== fullName || row.publisher !== publisher || typeof row.root !== 'string'
-        || !packageRoot(row.root)
-        || !Object.entries(pins).every(([key, hash]) => row.hashes?.[key]?.toLowerCase() === hash)) {
-        throw new Error('无法核实受支持的 Windows 桌面版本和文件，已取消启动。')
-    }
-    const binary = win32.join(row.root, 'app', 'resources', 'codex.exe')
+    const { binary, command, running } = verifiedWindowsPackage(result)
+    if (running !== 0) throw new Error('Windows 桌面已启动，已保留现有进程。')
     if (!local(home) || !isWindowsAdapterInvocation(executable, binary, profile, profile, nonce)) {
         throw new Error('Windows 桌面启动路径无效。')
     }
     const env = Object.fromEntries(Object.entries(source).filter(([k]) => inherited.has(k.toUpperCase())))
     return {
-        command: win32.join(row.root, 'app', 'ChatGPT.exe'),
+        command,
         env: {
             ...env,
             CODEX_CLI_PATH: executable,
@@ -232,7 +297,7 @@ export async function launchWindowsDesktop(profile: string, home: string): Promi
             throw new Error('请使用已确认的本地目录和独立程序。')
         }
     }
-    const plan = windowsDesktopLaunchPlan(await query(inspect), executable, profile, home, process.env)
+    const plan = windowsDesktopLaunchPlan(await query(inspect, {}, 110_000), executable, profile, home, process.env)
     const child = spawn(plan.command, [], {
         cwd: win32.dirname(plan.command), env: plan.env, detached: true, stdio: 'ignore'
     })

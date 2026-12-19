@@ -24,10 +24,12 @@ export function validateWindowsSource(source: WindowsDesktopSource, token: strin
 /** Never send a valid thread ID or input. Only positive schema/ID rejection
  * proves the handler exists. Transport and permission failures fail closed. */
 export async function supportsWindowsControl(client: Pick<CodexAppServerClient, 'request'>): Promise<boolean> {
-    for (const method of ['thread/resume', 'thread/turns/list', 'thread/queue/list', 'thread/queue/add',
+    for (const method of ['thread/resume', 'thread/read', 'thread/turns/list', 'thread/queue/list', 'thread/queue/add',
         'thread/queue/update', 'thread/queue/delete', 'thread/queue/start', 'turn/steer', 'thread/settings/update']) {
         try {
             await client.request(method, { threadId: '__hapi_invalid_thread__' })
+            // A generic success for this deliberately invalid ID proves nothing.
+            return false
         } catch (error) {
             const message = error instanceof Error ? error.message : ''
             if (/method not found|unknown (?:method|variant)|unsupported|not supported|timed out|disconnect/i.test(message)

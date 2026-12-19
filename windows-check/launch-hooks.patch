@@ -26,7 +26,7 @@
 +        waiting = true
 +        await delay(2500)
 +    }
-     const plan = windowsDesktopLaunchPlan(await query(inspect), executable, profile, home, process.env)
+     const plan = windowsDesktopLaunchPlan(await query(inspect, {}, 110_000), executable, profile, home, process.env)
 +    if (!hooks.active()) throw Error('stopped')
 +    hooks.plan(plan.env.HAPI_WIN_ANSWER_BINARY,plan.env.HAPI_WIN_ANSWER_LAUNCH)
      const child = spawn(plan.command, [], {

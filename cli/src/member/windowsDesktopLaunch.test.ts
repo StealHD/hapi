@@ -9,12 +9,8 @@ const name = 'OpenAI.Codex_26.1215.2850.0_x64__2p2nqsd0c76g0'
 const root = 'C:\\Program Files\\WindowsApps\\' + name
 const record = {
     name, root, running: 0, publisher: 'CN=50BDFD77-8903-4850-9FFE-6E8522F64D5B',
-    hashes: {
-        'AppxManifest.xml': '5a84cd009f26bfca7a19d11412ec169eb6dd74d16db6f5aa90ad22d228d6fb7f',
-        'app\\ChatGPT.exe': 'b21d85ce8491691393e66eaf99e82cce40ef4c7c91920af28ff720f9c2f9f8a3',
-        'app\\resources\\app.asar': '636b51878dab139640cfa0ec43fec228f7db9db53ced572a3db8e188374afee0',
-        'app\\resources\\codex.exe': '3f3cf63676a1904bdaeebd3cfa55e6d112f81b3612f4eb1244ac6995a488a9bd'
-    }
+    version: '26.1215.2850.0', family: 'OpenAI.Codex_2p2nqsd0c76g0', architecture: 'X64',
+    signature: 'Store', status: 'Ok', development: false, integrity: true
 }
 const executable = 'D:\\测试 项目\\hapi.exe'
 const home = 'D:\\中文 目录\\.codex'
@@ -46,9 +42,31 @@ describe('opt-in Windows desktop launch', () => {
         'refuses an existing instance or a mismatched package %j', changes => {
             expect(() => plan(changes)).toThrow()
         })
-    it.each(Object.keys(record.hashes))('checks the package digest for %s', file => {
-        expect(() => plan({ hashes: { ...record.hashes, [file]: 'changed' } })).toThrow()
+    it.each(['26.1215.2850.0', '26.1215.5372.0', '27.101.42.0'])('accepts a verified update %s and binds that exact install', version => {
+        const folder = name.replace(record.version, version)
+        const dir = root.replace(name, folder)
+        const result = plan({ name: folder, root: dir, version })
+        expect(result.env.HAPI_WIN_ANSWER_BINARY).toBe(dir + '\\app\\resources\\codex.exe')
+        expect(isWindowsAdapterInvocation(executable, result.env.HAPI_WIN_ANSWER_BINARY, profile, profile,
+            result.env.HAPI_WIN_ANSWER_LAUNCH)).toBe(true)
+        const rows = [{ id: 8, parent: 7, image: executable, start: 900 },
+            { id: 7, parent: 6, image: result.command, start: 800 }]
+        expect(windowsOwnerMatches(JSON.stringify(rows), 8, 7, executable, result.command)).toBe(true)
+        rows[1].image = result.command.replace(version, '20.7.3.1')
+        expect(windowsOwnerMatches(JSON.stringify(rows), 8, 7, executable, result.command)).toBe(false)
     })
+    it.each([{ version: '26.1215.5372.0' }, { family: 'OpenAI.Codex_other' }, { signature: 'Developer' },
+        { development: true }, { development: undefined }, { architecture: 'Arm64' }, { integrity: false },
+        { integrity: 'true' }, { status: 'Tampered' }, { root: root.replace('2850', '5372') },
+        { name: name.replace('2850', '5372') }, { name: name + '.fake' }, { publisher: null },
+        { root: root + '\\..\\' + name }])('rejects a mismatched or unverified installation %j', changes => {
+        expect(() => plan(changes)).toThrow()
+    })
+    it.each(['1.0', '1.2.3.4.5', '1.2.65536.0', '26.1.beta.0', '01.02.03.04', '1.2.3.4_extra'])(
+        'rejects malformed package identities %s', version => {
+            const full = name.replace(record.version, version)
+            expect(() => plan({ name: full, version, root: root.replace(name, full) })).toThrow()
+        })
     it('rejects PATH search, network homes and recursive invocation', () => {
         expect(() => plan({}, 'hapi.exe')).toThrow()
         expect(() => plan({}, executable, '\\\\server\\home')).toThrow()
@@ -60,10 +78,10 @@ const binary = root + '\\app\\resources\\codex.exe'
 const command = root + '\\app\\ChatGPT.exe'
 const nonce = '1a'.repeat(32)
 describe('Windows launch identity', () => {
-    it('only accepts the pinned package CLI and exact current profile with a fresh nonce', () => {
+    it('only accepts a Store package path and exact current profile with a fresh nonce', () => {
         expect(isWindowsAdapterInvocation(executable, binary, profile, profile, nonce)).toBe(true)
         for (const path of [binary + '.bak', binary.replace('WindowsApps', 'WindowsApps\\nested'),
-            binary.replace('resources', 'resources2'), binary.replace('26.1215', '26.1216'),
+            binary.replace('resources', 'resources2'), binary.replace('26.1215', '26.99999'),
             binary.replace('app\\', 'app\\..\\app\\'), executable, '\\\\network\\codex.exe']) {
             expect(isWindowsAdapterInvocation(executable, path, profile, profile, nonce)).toBe(false)
         }

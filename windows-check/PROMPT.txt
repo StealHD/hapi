@@ -1,7 +1,5 @@
-请在这台 Windows 上准备 HAPI 桌面答题独立验收，只准备一次。不要改动、启停、安装或更新任何正式 Runner，不要更改正式账号、Hub、Web、环境变量、开机项或现有会话。不要启用远程控制或要求管理员权限。
+请在这台 Windows 11 x64 电脑上准备 HAPI 测试。使用 https://github.com/StealHD/hapi/releases/tag/windows-preview-20261220.2 的 HAPI-Windows-Check-x64.zip 和 SHA256SUMS。若没有下载，请下载到新目录。校验 ZIP 和内部逐文件摘要，确认 VERSION 为 windows-preview-20261220.2，不使用旧包和旧的桌面版本判断。
 
-先只读检查 Windows 11 x64 的 Microsoft Store 包 OpenAI.Codex 是否为 26.1215.2850.0 x64。若版本不同、查不到或系统拦截，保留所有程序，直接告诉我原因和版本，不降级、不绕过。
+直接在新目录运行 Start.exe --check，等待进程退出。不要运行下载的 PowerShell 脚本。若退出码非零、没有 PREFLIGHT READY 或清理失败，保留所有程序，只报告预检输出中的阶段和报错，不更改版本或执行策略，不绕过防护。
 
-只使用 StealHD/hapi 的 windows-preview-20261220.1 预发布。如未下载，从 https://github.com/StealHD/hapi/releases/tag/windows-preview-20261220.1 获取 HAPI-Windows-Check-x64.zip 和 SHA256SUMS。核对外层 SHA-256，完整解压到新的本地目录，再核实 VERSION、包内逐文件 SHA-256 和 Check-Desktop.ps1 的四项只读预检。不得绕过脚本执行策略。核对失败就停止。
-
-检查通过后，用资源管理器定位并选中 Start-4G.cmd。不要在当前 Codex 终端运行它，也不要替我关闭桌面。提醒我等当前任务完成后正常退出原桌面，双击选中的文件，并按本机引导页在新打开的协作桌面发送测试首句。手机扫码和答题由我操作。不要复制二维码、地址、登录信息或真实对话到聊天。测试完成后我会正常退出协作桌面。
+通过后用资源管理器选中 Start-Phone.cmd，提醒我等工作完成后正常退出原桌面，再双击选中的文件。不要在 Codex 内置终端中托管手机入口，不要替我关闭程序。我将按引导在新打开的协作桌面发送一次测试首句，自己扫码答题。全过程不得启停、更新或更改正式 Runner 和正式服务，不要输出登录资料、二维码或邀请码。
