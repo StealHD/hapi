@@ -5,7 +5,7 @@
  import { execFileSync } from 'node:child_process'
  import { existsSync } from 'node:fs'
  import { realpath, stat } from 'node:fs/promises'
-@@ -155,7 +156,7 @@
+@@ -162,7 +163,7 @@
      const client = current.client ??= connect(current)
      // The heartbeat and the Hub index share the same in-flight catalog read.
      current.catalog = (async () => {
@@ -14,7 +14,7 @@
          const roots = usesWindowsProjectWorkspace() ? await resolveProjectWorkspaceRoots(projects) : []
          if (!isCurrentReader(current) || current.client !== client) throw new Error('Project source changed')
          current.workspaceRoots = roots
-@@ -184,6 +185,7 @@
+@@ -191,6 +192,7 @@
 
  export async function projectRequest(raw: unknown, token: string) {
      const request = CodexProjectRequestSchema.parse(raw)
@@ -22,7 +22,7 @@
      const current = selectReader(token)
      if (!current) throw new Error('Project sync needs confirmation on this device.')
      const { home } = current
-@@ -193,7 +195,7 @@
+@@ -200,7 +202,7 @@
              const projects = await readCatalog(current)
              const page = await readProjectPage(await connection, home, request.cursor, includeOfficialProject, projects)
              if (!isCurrentReader(current)) throw new Error('Project source changed')
@@ -31,7 +31,7 @@
          }
          if (request.home !== projectHomeKey(home)) throw new Error('Project source changed')
          const session = await (await ApiClient.create()).getSession(request.sessionId)
-@@ -206,7 +208,7 @@
+@@ -213,7 +215,7 @@
          const header = record(record(await client.request('thread/read', { ...params, includeTurns: false })).thread)
          const thread = desktopThread(header)
          const projects = await readCatalog(current)

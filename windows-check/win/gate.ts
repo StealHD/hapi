@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 // are never published. Each browser gets a separate one-use invitation.
 export function makeBridge(base:string, id:string, jwt:string, thread:string) {
     if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(base)||!/^[a-f0-9-]{36}$/.test(id))throw Error('invalid fixture')
+    const marker=randomBytes(24).toString('hex')
     const grants=new Map<string,number>(), paired=new Set<string>()
     const access=randomBytes(32).toString('hex')
     const appToken=jwt.split('.').slice(0,2).join('.')+'.trial'
@@ -30,14 +31,14 @@ export function makeBridge(base:string, id:string, jwt:string, thread:string) {
         const value=(req.headers.get('cookie')??'').split(/;\s*/).find(s=>s.startsWith(cookieName+'='))?.slice(cookieName.length+1)
         return !!value && paired.has(value)
     }
-    const server=Bun.serve({hostname:'127.0.0.1',port:0,maxRequestBodySize:65536,idleTimeout:100,async fetch(req){
+    const server=Bun.serve({hostname:'127.0.0.1',port:0,maxRequestBodySize:65536,idleTimeout:100,async fetch(req): Promise<Response> {
         try{
             const u=new URL(req.url)
             const p=u.pathname, method=req.method, origin=req.headers.get('origin')
             if (closed || method!=='GET' && method!=='POST' && method!=='PUT')return deny()
             if (method!=='GET' && origin!==local && (!relay||origin!==relay))return deny()
             if (origin && origin!==local && origin!==relay)return deny()
-            if (method==='GET' && p==='/enter')return new Response(page,{headers:{...security,'Content-Type':'text/html; charset=utf-8'}})
+            if (method==='GET' && p==='/enter')return new Response(page,{headers:{...security,'x-hapi-trial':marker,'Content-Type':'text/html; charset=utf-8'}})
             if (method==='POST' && p==='/claim'){
                 const secret=await req.text()
                 const expires=grants.get(secret)
@@ -108,14 +109,14 @@ export function makeBridge(base:string, id:string, jwt:string, thread:string) {
             return deny()
         }catch{return new Response('Connection unavailable',{status:502,headers:security})}
     }})
-    const local='http://127.0.0.1:'+server.port
+    const local:string='http://127.0.0.1:'+server.port
     const invite=(origin:string=local)=>{
         if(origin!==local && origin!==relay) throw Error('invalid origin')
         const secret=randomBytes(32).toString('hex')
         grants.set(secret,Date.now()+10*60000)
         return origin+'/enter#'+secret
     }
-    return {server,stats,local,invite,submitted,link(url:string){
+    return {server,stats,local,invite,submitted,marker,link(url:string){
         const target=new URL(url)
         if(target.protocol!=='https:' || target.username || target.password || target.pathname!=='/' || target.search || target.hash) throw Error('HTTPS required')
         relay=target.origin

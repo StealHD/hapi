@@ -1,10 +1,12 @@
 import {guide,copyBox,liveHome} from './common'
 import {locateThread,conflictGuard} from './binding'
 import {makeBridge} from './gate'
-import QRCode from '../../hub/node_modules/qrcode'
+import QRCode from 'qrcode'
 import {TunnelManager} from '../../hub/src/tunnel/tunnelManager'
 import {resolveRelayAuthKey} from '../../hub/src/tunnel/relayAuth'
-import {waitForTunnelTlsReady} from '../../hub/src/tunnel/tlsGate'
+import {verifyRelay} from './relayCheck'
+import {authorize,grant} from './approval'
+import {launchWindowsDesktop} from '../build-src/cli/src/member/windowsDesktopLaunch'
 import {APP_VERSION} from '../../shared/src/buildInfo'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -19,7 +21,13 @@ const win = process.platform === 'win32'
 const args = process.argv.slice(2)
 const sleep = (ms: number) => Bun.sleep(ms)
 const labID = process.env.INKITE_LOCAL_LAB
-if (labID) {
+if (win && process.env.HAPI_WIN_ANSWER_LAUNCH) {
+    const checkGrant = () => authorize(process.env.HAPI_WIN_ANSWER_PROFILE??'',process.env.HAPI_WIN_ANSWER_BINARY??'',process.env.CODEX_HOME??'',process.env.HAPI_WIN_ANSWER_LAUNCH??'')
+    checkGrant()
+    process.env.HAPI_HOME=process.env.HAPI_WIN_ANSWER_PROFILE
+    const {runWindowsDesktopAdapter}=await import('../build-src/cli/src/codex/shared/windowsDesktopAdapter')
+    await runWindowsDesktopAdapter(args,checkGrant)
+} else if (labID) {
     // Cosmetic and lifecycle wrapper only. Hub, application and worker come from the candidate checkout.
     const local = process.env.HAPI_API_URL ?? ''
     const root = process.env.INKITE_LOCAL_DIR ?? ''
@@ -97,7 +105,7 @@ async function runLab(dir:string,summary:string) {
     const mode=process.env.INKITE_ACCEPTANCE
     if(!win || !['fixture','phone','local'].includes(mode??''))throw Error('Unsupported mode')
     const fixture=mode==='fixture'
-    let bridge:any,tunnel:any
+    let bridge:any,tunnel:any, desktop:Promise<void>|undefined
     let stage='检查 Windows 和临时目录'
     let home=join(dir,'codex'),work=join(dir,'TestProject')
     const hub=join(dir,'hub'),runner=join(dir,'.hapi-senmora')
@@ -105,7 +113,7 @@ async function runLab(dir:string,summary:string) {
     const log=(msg:string)=>{console.log(msg);appendFileSync(summary,msg+'\r\n')}
     const children=new Set<any>()
     let model:any
-    let finished=false, stopRequested=false
+    let finished=false, stopRequested=false, connected=false, launchFailed=false
     let stopReason = ''
     const signalStop=(reason:string)=>{
         if(!stopReason){stopReason=reason;log('STOP_REQUEST reason='+reason)}
@@ -225,14 +233,40 @@ async function runLab(dir:string,summary:string) {
             TEMP:join(dir,'tmp'),TMP:join(dir,'tmp'),TMPDIR:join(dir,'tmp'),CODEX_HOME:home,
             CODEX_APP_SERVER_USE_LOCAL_DAEMON:'0',NO_PROXY:'127.0.0.1,localhost',HAPI_DISABLE_VERSION_HANDOFF:'1',HAPI_CODEX_DESKTOP:'0'})
         log('Windows '+process.arch+' mode='+mode)
-        const list=findCodex()
-        if(!list.length)throw Error('Windows Codex not found')
+        const list=fixture ? findCodex() : [] as string[]
+        if(fixture&&!list.length)throw Error('Windows Codex not found')
         if(!fixture){
             home=liveHome()
             for(const k of ['HOME','USERPROFILE','LOCALAPPDATA','APPDATA','HOMEPATH','HOMEDRIVE','USERDOMAIN','SYSTEMDRIVE','ProgramData','HTTP_PROXY','HTTPS_PROXY','ALL_PROXY']){
                 if(process.env[k])tempEnv[k]=process.env[k]!
             }
             tempEnv.CODEX_HOME=home
+            stage='核实桌面版本及答题连接'
+            guide(dir,stage,'<p>等待系统确认桌面程序、当前用户和答题连接。此时不用发送消息。</p>',true)
+            const active=()=>!finished&&!stopRequested&&!existsSync(join(dir,'stop-session'))
+            desktop=launchWindowsDesktop(runner,home,{
+                active,
+                plan:(binary,nonce)=>{
+                    if(!active()||!ownDir()||readFileSync(live,'utf8')!==marker)throw Error('stopped')
+                    grant(dir,home,binary,nonce)
+                    list.push(binary)
+                    log('DESKTOP package=verified')
+                },
+                waiting:()=>{
+                    log('DESKTOP existing=preserved awaiting_normal_exit')
+                    guide(dir,'等待原桌面正常退出','<p>已有桌面运行。请先保存工作，等已有任务完成后正常退出桌面。本程序不会关掉原进程，不影响正式 Runner。准备好后会自动继续。</p>',true)
+                },
+                ready:()=>{if(active()){
+                    log('DESKTOP verified='+ (connected?'reconnect':'initial'))
+                    connected=true
+                }}
+            }).then(()=>{
+                if(active()){log('DESKTOP closed');stopRequested=true;signalStop('desktop_exit')}
+            },()=>{
+                if(active()){launchFailed=true;log('DESKTOP verification_failed no_forced_exit');if(connected){stopRequested=true;signalStop('desktop_unverified')}}
+            })
+            while(active()&&!connected&&!launchFailed)await sleep(100)
+            if(!connected||!active()||list.length!==1)throw Error('desktop unavailable')
         }
 
         const seed='HAPI-'+randomBytes(6).toString('hex').toUpperCase()
@@ -310,7 +344,7 @@ async function runLab(dir:string,summary:string) {
             await owner.request('turn/start',{threadId:current.id,input:[{type:'text',text:initial}]})
             await until('test',async()=>owner.completed.has(current.id))
         } else {
-            guide(dir,'在 Windows Codex 新建一条测试对话',
+            guide(dir,'答题连接已确认，请在新打开的桌面新建测试对话',
               '<article>在桌面 Codex 中选择一个<b>已登记、不含敏感资料的本地项目</b>，在项目根目录新建普通用户对话。用输入框发送下面整句一次，不要用自动建会话接口。不要用旧会话、临时对话或 WSL。<p>'+copyBox(initial)+'</p></article><p>请保持这个对话打开。本页会自动识别验收码，最多等待 10 分钟。若对话已创建，请不要重复发送。</p>',true)
             console.log('在 Windows 桌面 Codex 的专用测试项目中新建会话，发送下方整句。请保持该窗口打开。')
             console.log(initial)
@@ -363,10 +397,10 @@ async function runLab(dir:string,summary:string) {
         const key=randomBytes(24).toString('hex')
         const env={...tempEnv,INKITE_LOCAL_LAB:marker,INKITE_LOCAL_DIR:dir,
             HAPI_API_URL:base,HAPI_PUBLIC_URL:agentBase,HAPI_LISTEN_HOST:'127.0.0.1',HAPI_LISTEN_PORT:port,
-            CORS_ORIGINS:base,CLI_API_TOKEN:key,HAPI_CODEX_APP_SERVER_BIN:codex,
+            CORS_ORIGINS:base,HAPI_CODEX_APP_SERVER_BIN:codex,
             INKITE_TEST_PIN:selected.pin,INKITE_TEST_ROOT:root,INKITE_TEST_PROJECT:projectId,INKITE_TEST_BY_ROOT:selected.byRoot?"1":"0",INKITE_TEST_THREAD:threadId,INKITE_TEST_CWD:work,
             HAPI_WINDOWS_DESKTOP:'1', HAPI_HOSTNAME:'Win-Lab',HAPI_OWNER_KEY_HASH_ONLY:'1'}
-        const server=child(process.execPath,['hub','--host','127.0.0.1','--port',port],{...env,HAPI_HOME:hub,DB_PATH:join(hub,'hapi.db')})
+        const server=child(process.execPath,['hub','--host','127.0.0.1','--port',port],{...env,CLI_API_TOKEN:key,HAPI_HOME:hub,DB_PATH:join(hub,'hapi.db')})
         const read=async(path:string,token?:string,payload?:unknown)=>{
             const r=await fetch(base+path,{method:payload===undefined?'GET':'POST',body:payload===undefined?undefined:JSON.stringify(payload),headers:{
                 Origin:base,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})
@@ -441,12 +475,13 @@ async function runLab(dir:string,summary:string) {
                     step='relay_connect'
                     tunnel=new TunnelManager({localPort:bridge.server.port,enabled:true,apiDomain,authKey,useRelay:true})
                     const address=await tunnel.start()
-                    step='relay_certificate'
-                    if(cancelled||!address||!address.startsWith('https://') || !(await waitForTunnelTlsReady(address,tunnel)))throw Error('not ready')
-                    if(cancelled||stopRequested)throw Error('stopped')
-                    step='relay_probe'
-                    const result=await fetch(address+'/enter',{redirect:'error',signal:AbortSignal.timeout(9000)})
-                    if(!result.ok || !(await result.text()).includes('单会话验收'))throw Error('not reachable')
+                    step='relay_tls_and_page'
+                    if(!address||!(await verifyRelay(address,bridge.marker,()=>{
+                        if(cancelled||finished||stopRequested||!tunnel.isConnected())return false
+                        if(tunnel.getTunnelUrl()!==address)throw Object.assign(Error('changed'),{code:'address_drift'})
+                        return true
+                    },log,Math.max(0,deadline-Date.now()-250))))throw Error('not reachable')
+                    if(cancelled||stopRequested||!tunnel.isConnected()||address!==tunnel.getTunnelUrl())throw Error('stopped')
                     return address
                 }
                 // A pending Bun.sleep would keep the engine alive past supervisor shutdown.
@@ -472,6 +507,7 @@ async function runLab(dir:string,summary:string) {
                 if(guard)clearInterval(guard)
             }
         }
+        if(!fixture&&(!connected||stopRequested||launchFailed||!readdirSync(runner).some(x=>/^windows-answers-[0-9a-f]{64}\.json$/.test(x))))throw Error('desktop unavailable')
         const qr=phoneLink?await QRCode.toDataURL(phoneLink,{width:560,margin:3,errorCorrectionLevel:'M'}):''
         guide(dir,qr?'用手机扫码，继续原会话':'在本机验证原会话',
             (qr?'<article><b>打开手机 4G，使用系统相机扫码，在浏览器打开。</b><img alt="一次性配对码" src="'+qr+'">二维码仅限本人，10 分钟内有效、只用一次。不要截图分享。</article>':
@@ -482,10 +518,10 @@ async function runLab(dir:string,summary:string) {
             '<p>再发下句，若出现问答卡片，选绿色并提交一次。</p>'+copyBox('请用交互式提问工具让我从蓝色和绿色中选一个，收到回答后只回复我选的颜色。不要操作文件。')+
             '<p>观察答题后是否恢复浏览，查看模型、推理强度和 Token。若选择更改 Fast 或模型，只在这条测试对话更改，发一条短消息后重开核对。测试消息会消耗实际模型额度。</p></article>'+
             '<p>30 分钟后停止。真实对话将保留在桌面 Codex。如出现文件、命令授权或异常提示，请结束本轮测试。</p>')
-        console.log('已就绪，请查看本机引导页。按回车结束。')
+        console.log('已就绪，请查看本机引导页。完成后正常退出本次协作桌面，测试会自动结束。')
         const deadline=Date.now()+1800000
         let samples=0,last='',answer=false,returned=false,context=false,checked=0,pending=false,finishedAt=0
-        let newMessages=0
+        let newMessages=0,postCount=0
         const startCount=history.messages.length
         while(!stopRequested && Date.now()<deadline){
             if(!children.has(agent) || !children.has(server)) throw Error('local service exited')
@@ -502,7 +538,9 @@ async function runLab(dir:string,summary:string) {
                 })
                 const phases=Object.values(a.requests??{}).map((r:any)=>r?.desktopAnswer)
                 const answerPhase=['unconfirmed','queued','sending','ready'].find(x=>phases.includes(x))??'none'
-                if(receipt&&!answer){answer=true;finishedAt=Date.now()}
+                if(!receipt||waiting||postCount!==bridge.stats.answer){answer=false;returned=false;finishedAt=0;postCount=bridge.stats.answer}
+                if(waiting||current.thinking||displayMode!=='view'||!active)returned=false
+                if(receipt&&!waiting&&!answer){answer=true;finishedAt=Date.now()}
                 if(answer&&!returned&&active&&displayMode==='view'&&!current.thinking&&!waiting){returned=true;log('OBSERVED return_to_view_ms='+String(Date.now()-finishedAt))}
                 const state=JSON.stringify({mode:['queue','background','view'].includes(displayMode)?displayMode:'idle',active:!!active,thinking:!!current.thinking,
                     pending:waiting,answer,answerPhase,answerHttp:bridge.stats.answerHttp,answerState:bridge.stats.answerState,paired:bridge.stats.paired,sent:bridge.stats.send,answerPosts:bridge.stats.answer,settings:bridge.stats.settings,
@@ -522,16 +560,21 @@ async function runLab(dir:string,summary:string) {
             await sleep(1200)
         }
         log('FINAL originalIdChecks='+samples+' inputRows='+newMessages+' context='+context+' pendingSeen='+pending+' answerReceipt='+answer+' returned='+returned)
-        if(context&&answer&&returned)log('OBSERVED primary checks complete. GUI and phone network need direct confirmation.')
+        if(context&&answer&&returned&&(!launchFailed))log('OBSERVED primary checks complete. GUI and phone network need direct confirmation.')
         else log('PARTIAL unconfirmed items retained. No retry was sent.')
     }catch(e:any){
         log('FAIL  '+stage+(fixture?' '+String(e?.message).replace(/[a-zA-Z0-9_-]{24,}/g,'[id]').slice(0,140):''))
-        if(!fixture)guide(dir,'没有完成连接','<p>停止在「'+stage+'」。请确认桌面已登录、当前项目已打开、使用新的原生对话。不会自动重发。</p>')
+        if(!fixture)guide(dir,'没有完成连接','<p>停止在「'+stage+'」。未通过校验时不会配对或自动重发。请保留已有程序和正式 Runner。</p>')
         process.exitCode=1
     }finally{
+        if(desktop) {
+            stopRequested=true
+            if(ownDir())try{unlinkSync(join(dir,'desktop-grant.json'))}catch{}
+        }
         bridge?.close()
         try{await tunnel?.stop()}catch{}
         await cleanup()
+        if(desktop) await desktop
     }
 }
 

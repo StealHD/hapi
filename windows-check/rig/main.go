@@ -21,6 +21,7 @@ import (
 )
 
 var pinned string
+
 const executable = "Windows-Test-Engine.exe"
 
 func errno(err error) string {
@@ -170,7 +171,7 @@ func (j *job) env() []string {
 		env = append(env, item)
 	}
 	parent := filepath.Dir(j.dir)
-	return append(env, "TEMP="+parent, "TMP="+parent, "TMPDIR="+parent, "INKITE_LAB_JOB="+j.dir, "INKITE_LAB_PROOF="+j.proof, "INKITE_LAB_REPORT_TEMP=1")
+	return append(env, "HAPI_HOME="+filepath.Join(j.dir, "runner"), "TEMP="+parent, "TMP="+parent, "TMPDIR="+parent, "INKITE_LAB_JOB="+j.dir, "INKITE_LAB_PROOF="+j.proof, "INKITE_LAB_REPORT_TEMP=1")
 }
 
 func (j *job) run(exe, mode string, stop <-chan string) (bool, bool) {
@@ -191,7 +192,7 @@ func (j *job) run(exe, mode string, stop <-chan string) (bool, bool) {
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- c.Wait() }()
-	timeout := time.After(42 * time.Minute)
+	timeout := time.After(56 * time.Minute)
 	stopOnce := func() {
 		if j.bound() {
 			_ = j.root.WriteFile("stop-session", []byte(j.proof), 0600)
@@ -276,8 +277,13 @@ func main() { os.Exit(mainStatus()) }
 func mainStatus() int {
 	mode := "local"
 	fixture := len(os.Args) == 2 && os.Args[1] == "--fixture"
-	if len(os.Args) > 1 && !fixture {
+	phone := len(os.Args) == 2 && os.Args[1] == "--phone"
+	if len(os.Args) > 1 && !fixture && !phone {
 		return 64
+	}
+	if phone {
+		mode = "phone"
+		os.Args = os.Args[:1]
 	}
 	if fixture {
 		mode = "fixture"
@@ -293,21 +299,25 @@ func mainStatus() int {
 	if !fixture {
 		fmt.Println("Windows 原会话验收 · 仅连接本次新建的测试对话。")
 		fmt.Println("使用本机 Codex 已登录的账号和模型配置。你发送的消息会消耗真实额度。")
-		fmt.Println("直接回车：只用本机浏览器。")
-		fmt.Println("输入 4G 后回车：同时通过 HAPI 的 relay.hapi.run 申请临时公网 HTTPS 入口，手机扫码。")
-		fmt.Println("只在自己的测试项目使用，不要把页面、命令行或二维码分享给他人。输入 Q 退出。")
-		s, err := in.ReadString('\n')
-		if err != nil {
-			return 1
+		if phone {
+			fmt.Println("手机模式将经 relay.hapi.run 开启临时 HTTPS 入口。请勿分享二维码或页面。")
+		} else {
+			fmt.Println("直接回车：只用本机浏览器。")
+			fmt.Println("输入 4G 后回车：同时通过 HAPI 的 relay.hapi.run 申请临时公网 HTTPS 入口，手机扫码。")
+			fmt.Println("只在自己的测试项目使用，不要把页面、命令行或二维码分享给他人。输入 Q 退出。")
+			s, err := in.ReadString('\n')
+			if err != nil {
+				return 1
+			}
+			switch strings.ToUpper(strings.TrimSpace(s)) {
+			case "4G":
+				mode = "phone"
+			case "", "L":
+			default:
+				return 0
+			}
 		}
-		switch strings.ToUpper(strings.TrimSpace(s)) {
-		case "4G":
-			mode = "phone"
-		case "", "L":
-		default:
-			return 0
-		}
-		fmt.Println("随时可在这个窗口按回车结束。测试期间请不要关闭窗口。")
+		fmt.Println("连接前按回车取消。启动协作桌面后，正常退出本次桌面即可结束，切勿强关程序。")
 		sig := make(chan os.Signal, 1)
 		signal.Notify(sig, os.Interrupt)
 		go func() {
@@ -329,7 +339,7 @@ func mainStatus() int {
 		return 3
 	}
 	defer j.release()
-	j.say("WINDOWS ACCEPTANCE windows-preview-20261218.1 mode=%s build=%s", mode, pinned)
+	j.say("WINDOWS ACCEPTANCE windows-preview-20261220.1 mode=%s build=%s", mode, pinned)
 	if !fixture {
 		defer func() {
 			j.log.Sync()
@@ -387,7 +397,7 @@ func mainStatus() int {
 		n = counter()
 	}
 	j.say("DESCENDANTS final=%d", n)
-	if n > 0 {
+	if n != 0 {
 		j.say("CLEANUP INCOMPLETE children still active")
 		return 2
 	}

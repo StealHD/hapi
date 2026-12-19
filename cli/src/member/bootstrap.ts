@@ -5,6 +5,17 @@ declare const HAPI_CLIENT_SHA: string
 
 async function main() {
     const args = getCliArgs()
+    if (process.platform === 'win32' && process.env.HAPI_WIN_ANSWER_LAUNCH) {
+        const { clientPaths } = await import('./install')
+        const { isWindowsAdapterInvocation } = await import('./windowsDesktopLaunch')
+        if (!isWindowsAdapterInvocation(process.execPath, process.env.HAPI_WIN_ANSWER_BINARY ?? '',
+            process.env.HAPI_WIN_ANSWER_PROFILE ?? '', clientPaths().home, process.env.HAPI_WIN_ANSWER_LAUNCH)) {
+            throw new Error('Windows desktop launch identity mismatch.')
+        }
+        process.env.HAPI_HOME = process.env.HAPI_WIN_ANSWER_PROFILE
+        const { runWindowsDesktopAdapter } = await import('../codex/shared/windowsDesktopAdapter')
+        return runWindowsDesktopAdapter(args)
+    }
     if (args[0] === '--version' || args[0] === '-v') {
         console.log(`hapi-senmora ${HAPI_CLIENT_TAG} ${HAPI_CLIENT_SHA}`)
         return
@@ -53,6 +64,7 @@ async function main() {
             console.log('hapi-senmora update           Download and verify only. Keep the current Runner.')
             console.log('hapi-senmora update --activate client-vX.Y.Z   Install a staged release while at this Mac')
         } else console.log('hapi-senmora update           Install the latest stable version')
+        if (process.platform === 'win32') console.log('hapi-senmora codex-desktop launch   Open an opt-in Windows answer session')
         console.log('hapi-senmora projects status | enable [--home <directory>] | disable')
         console.log('hapi-senmora auth login      Authorize this Runner with your Key and phone code when required')
         console.log(process.platform === 'win32'
@@ -62,6 +74,14 @@ async function main() {
         return
     }
     process.env.HAPI_API_URL = readHub(paths)
+    if (process.platform === 'win32' && args.length === 2 && args[0] === 'codex-desktop' && args[1] === 'launch') {
+        const { selectedProjectHome } = await import('./projectPreferences')
+        const { readSettings } = await import('@/persistence')
+        const home = selectedProjectHome((await readSettings()).cliApiToken)
+        if (!home) throw new Error('Confirm project sync for this Windows profile first.')
+        const { launchWindowsDesktop } = await import('./windowsDesktopLaunch')
+        return launchWindowsDesktop(paths.home, home)
+    }
     if (args[0] === 'projects') {
         const { configureProjects } = await import('./projectPreferences')
         return configureProjects(args.slice(1), paths.home)

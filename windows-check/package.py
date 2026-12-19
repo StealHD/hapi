@@ -9,7 +9,7 @@ root = base.parent
 out = base / 'dist'
 name = 'HAPI-Windows-Check-x64'
 archive = out / (name + '.zip')
-version = 'windows-preview-20261218.1'
+version = 'windows-preview-20261220.1'
 commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
 
 def windows_text(source):
@@ -20,6 +20,8 @@ def digest(data):
 
 files = {
     'Start.cmd': (base/'Start.cmd').read_text().replace('\n','\r\n').encode('utf-8'),
+    'Start-4G.cmd': (base/'Start-4G.cmd').read_text().replace('\n','\r\n').encode('utf-8'),
+    'Check-Desktop.ps1': windows_text(base/'Check-Desktop.ps1'),
     'Start.exe': (out/'Start.exe').read_bytes(),
     'Windows-Test-Engine.exe': (out/'Windows-Test-Engine.exe').read_bytes(),
     'README.md': windows_text(base/'README.md'),

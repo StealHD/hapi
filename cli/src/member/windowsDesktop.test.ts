@@ -1,12 +1,20 @@
 import { describe, expect, it, vi } from 'vitest'
 import { assertWindowsProject, supportsWindowsControl, windowsDesktopPilot } from './windowsDesktop'
-import { projectMessages } from './projectReader'
+import { projectMessages, projectBinaryOrder } from './projectReader'
 
 describe('Windows project controls', () => {
     it('does not activate for an ordinary CLI or a Mac runner', () => {
         vi.stubEnv('HAPI_WINDOWS_DESKTOP', '1')
         vi.stubEnv('HAPI_SENMORA_CLIENT_TAG', undefined)
         try { expect(windowsDesktopPilot()).toBe(false) } finally { vi.unstubAllEnvs() }
+    })
+    it('prefers the Store binary only for a pilot and keeps explicit overrides first', () => {
+        const app = 'C:/Program Files/WindowsApps/App/app/resources/codex.exe'
+        const custom = 'D:/test/cli.exe'
+        expect(projectBinaryOrder(true, [app])).toEqual([app, 'codex'])
+        expect(projectBinaryOrder(true, [app], custom)).toEqual([custom, app, 'codex'])
+        expect(projectBinaryOrder(false, [app])).toEqual(['codex', app])
+        expect(projectBinaryOrder(true, [])).toEqual(['codex'])
     })
     it('requires positive method evidence using only invalid IDs', async () => {
         const request = vi.fn(async () => { throw new Error('Invalid request: missing field input') })

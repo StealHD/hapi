@@ -19,11 +19,17 @@ import { resolveSelectedCodexCommand } from '@/codex/utils/codexExecutable'
 import { asyncQuestionReplies, asyncQuestionsForItem } from '@/codex/shared/asyncQuestions'
 import { supportsWindowsControl, windowsDesktopPilot, type WindowsDesktopSource } from './windowsDesktop'
 
+export function projectBinaryOrder(pilot: boolean, paths: string[], override?: string): string[] {
+    return [...new Set([...(override ? [override] : []), ...(pilot ? [...paths, 'codex'] : ['codex', ...paths])])]
+}
+
 function executableCandidates(): string[] {
     const candidates = new Set<string>()
     if (process.env.HAPI_CODEX_APP_SERVER_BIN) candidates.add(process.env.HAPI_CODEX_APP_SERVER_BIN)
     if (process.platform === 'darwin' && existsSync(desktopBinary)) candidates.add(desktopBinary)
-    candidates.add('codex')
+    // The answer adapter and project reader must name the same native CLI.
+    // Keep explicit overrides first and preserve PATH priority outside the Windows pilot.
+    if (process.platform !== 'win32') candidates.add('codex')
     if (process.platform === 'win32') {
         // A Store installation can contain the compatible app-server even when PATH points to an older npm CLI.
         try {
@@ -38,7 +44,8 @@ function executableCandidates(): string[] {
             }
         } catch { /* CLI-only installations are supported. */ }
     }
-    return [...candidates]
+    if (process.platform !== 'win32') return [...candidates]
+    return projectBinaryOrder(windowsDesktopPilot(), [...candidates], process.env.HAPI_CODEX_APP_SERVER_BIN)
 }
 
 type ProjectReader = {

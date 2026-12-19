@@ -20,6 +20,7 @@ import { windowsServiceTier } from '../utils/codexCompactionSummary';
 import { parseReasoningEffortValue } from '../utils/reasoningEffort';
 import { SharedCodexPermissions } from './permissions';
 import { SharedCodexAsyncQuestions } from './asyncQuestions';
+import { sendWindowsAnswer } from './windowsAnswerOwner';
 import { DesktopAnswers, type DesktopWake } from './desktopAnswers';
 import { readNativeHistory, type Snapshot } from './desktopHistory';
 import { SharedCodexQueue } from './queue';
@@ -547,6 +548,14 @@ export class SharedCodexRoot {
                 queue: this.queue, questions: this.asyncQuestions, client: this.client,
                 wake: this.host.windowsDesktop ? undefined : this.host.desktopWake,
                 windowsWriter: this.host.windowsDesktop ? {
+                    dispatch: async payload => {
+                        const windows = this.host.windowsDesktop!;
+                        if (process.platform !== 'win32' || !process.env.HAPI_HOME) return 'absent';
+                        return sendWindowsAnswer(process.env.HAPI_HOME, windows.source.home, windows.source.binary, payload, async () => {
+                            await windows.authorize();
+                            this.assertPermissionConnection();
+                        });
+                    },
                     received: () => { this.windowsAnswerReceived = this.desktopState === 'queue'; },
                     check: () => this.host.windowsDesktop!.authorize().then(() => true, () => false),
                     acquire: async () => {
@@ -844,9 +853,11 @@ export class SharedCodexRoot {
     // and a settled turn. Do not resume, interrupt or close the owning process.
     private async restoreWindowsView(thread: Record<string, unknown>, revision: number): Promise<void> {
         const work = this.work;
+        // Retired intents remain for late receipts, but only live answers
+        // and actual native queue entries can keep the reader in queue mode.
         const settled = () => this.desktopState === 'queue' && this.work === work && revision === this.turnRevision
             && !this.closed && !this.stopping && !this.reconnecting && !this.currentTurn
-            && this.latestTurn?.status === 'completed' && !this.queue.hasAnswerLedger && !this.queue.hasUnsettled
+            && this.latestTurn?.status === 'completed' && !this.queue.hasAnswers && !this.queue.hasUnsettled
             && !this.asyncQuestions.hasPending && !this.permissions.hasPending && !this.controls.size;
         if (!settled() || record(thread.status).type === 'active'
             || (Array.isArray(thread.backgroundTasks) && thread.backgroundTasks.length)) return;

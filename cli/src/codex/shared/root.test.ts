@@ -642,6 +642,53 @@ describe('async question delivery', () => {
         expect(f.state().requests?.[q.id].desktopAnswer).toBe('unconfirmed');
     });
 
+    it('returns to view after a second Windows answer despite a retired first answer with a lost receipt', async () => {
+        const windowsDesktop = { source: { home: 'fixture', binary: 'codex.exe' }, authorize: async () => {} };
+        const first = await fixture({ attached: true, desktop: 'view', windowsDesktop,
+            turns: [{ id: 'turn', status: 'completed', items: [item] }] });
+        await first.root.activate();
+        const busy = (f: typeof first) => {
+            const real = f.root.client.request.bind(f.root.client);
+            return vi.spyOn(f.root.client, 'request').mockImplementation(async (method, params) => {
+                if (method === 'thread/resume') throw new Error('thread already has an active writer');
+                return real(method, params);
+            });
+        };
+        const original = busy(first);
+        await expect(first.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!(answer)).resolves.toMatchObject({ status: 'queued' });
+        const missing = first.native.queue.shift()!;
+        await first.root.pollDesktop();
+        expect(first.state().requests?.[q.id].desktopAnswer).toBe('unconfirmed');
+        await first.root.close(false);
+
+        // A different native turn supersedes the unanswered first question while the reader is offline.
+        const f = await fixture({ attached: true, desktop: 'view', windowsDesktop, directory: first.metadata().path,
+            turns: [...first.native.thread.turns, { id: 'second', status: 'completed', items: [followUp] }] });
+        await f.root.activate();
+        const resumed = busy(f);
+        expect(f.state().requests?.[second.id]?.desktopAnswer).toBe('ready');
+        expect((await f.ledger()).answers[missing.clientUserMessageId]?.retired).toBe(true);
+        const secondAnswer = { id: second.id, answers: { [second.questionItemId]: { answers: ['Local'] } } };
+        await expect(f.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!(secondAnswer)).resolves.toMatchObject({ status: 'queued' });
+        const accepted = f.native.queue.shift()!;
+        f.native.thread.turns.push({ id: 'receipt', status: 'completed', items: [
+            { type: 'userMessage', id: 'native', clientId: accepted.clientUserMessageId, content: accepted.input }
+        ] });
+        f.native.queue.push(missing);
+        await f.root.pollDesktop();
+        expect(f.state().completedRequests?.[second.id]).toMatchObject({ status: 'resolved', answers: secondAnswer.answers });
+        expect(f.root.desktopMode).toBe('queue');
+        expect(f.native.queue).toEqual([missing]);
+        f.native.queue.shift();
+        await f.root.pollDesktop();
+        expect(f.root.desktopMode).toBe('view');
+        expect((await f.ledger()).answers[missing.clientUserMessageId]?.retired).toBe(true);
+        expect(f.state().completedRequests?.[q.id]?.status).not.toBe('resolved');
+        const calls = [...original.mock.calls, ...resumed.mock.calls];
+        expect(calls.filter(([m]) => m === 'thread/queue/add')).toHaveLength(2);
+        expect(calls.some(([m]) => ['thread/queue/delete', 'turn/start', 'turn/steer'].includes(m))).toBe(false);
+    });
+
     it.each(['late', 'in progress', 'other input', 'lost queue item', 'no receipt', 'mac'] as const)(
         'only returns a Windows reader to view after a settled native answer: %s', async outcome => {
             const windows = outcome !== 'mac';

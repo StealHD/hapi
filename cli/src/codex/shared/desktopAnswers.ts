@@ -1,3 +1,4 @@
+import type { OwnerAnswer, OwnerResult } from './windowsAnswerOwner';
 import { createHash } from 'node:crypto';
 import { codexQuestionRequestId, isDesktopQuestionAnswer } from '@hapi/protocol';
 import { SessionControlError } from '@hapi/protocol/rpcMethods';
@@ -5,6 +6,7 @@ import { DesktopAnswerRequestSchema, type DesktopAnswerResult } from '@hapi/prot
 import { isIndeterminateError, type CodexAppServerClient } from '../codexAppServerClient';
 import { asyncQuestionReplies, questionEvent, questionAnswerText, type SharedCodexAsyncQuestions } from './asyncQuestions';
 import { record } from './gateway';
+import { latestQuestionTurn } from './questionTurns';
 import { SubmissionSchema, type AnswerLedger, type SharedCodexQueue } from './queue';
 
 export type DesktopWake = { check(): Promise<boolean>; wake(): Promise<void> };
@@ -34,6 +36,7 @@ type Options = {
         check(): Promise<boolean>;
         acquire(): Promise<'busy' | 'acquired'>;
         received(): void;
+        dispatch?(input: OwnerAnswer): Promise<OwnerResult>;
     };
 };
 
@@ -123,6 +126,61 @@ export class DesktopAnswers {
                     return { ok: true, status: 'resolved' };
                 }
                 assertActive();
+                // A question can be waiting inside the current turn. A second
+                // app-server has only persisted history. Ask the original writer
+                // about this exact turn before any durable queue submission.
+                const target = group[0].turnId;
+                const dispatch = this.options.windowsWriter?.dispatch;
+                let fallback = latest;
+                if (queued && !list.length && dispatch && target && group.every(p => p.turnId === target)
+                    && typeof latest.cwd === 'string') {
+                    const result = await dispatch({ threadId, expectedTurnId: target, cwd: latest.cwd,
+                        question: { id, answers, ...(turnId ? { turnId } : {}) }, hash: entry.hash }).catch(() => 'unknown' as const);
+                    if (result === 'stale') throw unavailable();
+                    if (result === 'unknown') {
+                        questions.setDesktopAnswers(ids, 'unconfirmed');
+                        return { ok: true, status: 'unconfirmed' };
+                    }
+                    if (typeof result === 'object') {
+                        entry.nativeId = result.queuedId;
+                        try { await save(); } catch {
+                            questions.setDesktopAnswers(ids, 'unconfirmed');
+                            return { ok: true, status: 'unconfirmed' };
+                        }
+                        questionEvent('owner-queue', id);
+                        questions.setDesktopAnswers(ids, 'queued');
+                        return { ok: true, status: 'queued' };
+                    }
+                    if (result === 'steered') {
+                        // A transport ACK is not a native receipt. The saved
+                        // intent also blocks any re-add after a worker restart.
+                        entry.queued = false;
+                        try { await save(); } catch {
+                            questions.setDesktopAnswers(ids, 'unconfirmed');
+                            return { ok: true, status: 'unconfirmed' };
+                        }
+                        questionEvent('owner-steer', id);
+                        return { ok: true, status: 'sending' };
+                    }
+                    const fresh = await read();
+                    if (!current(fresh)) {
+                        if (!resolved()) throw inactive();
+                        delete ledger[clientId]; await save();
+                        return { ok: true, status: 'resolved' };
+                    }
+                    fallback = fresh;
+                    if ((await queue.list()).length) throw unavailable();
+                    assertActive();
+                }
+                if (queued && this.options.windowsWriter && !ownsThread()) {
+                    // The reader normalizes a live external turn to interrupted
+                    // without a completion time. Never queue behind that wait.
+                    const last = Array.isArray(fallback.turns) && latestQuestionTurn(fallback.turns);
+                    if (!last || last.status !== 'completed') {
+                        throw new SessionControlError('desktop_control_unavailable',
+                            'Windows is still waiting for an answer in this turn. Open the desktop in HAPI cooperation mode. Nothing was queued.');
+                    }
+                }
                 if (!queued) {
                     await direct(text, clientId);
                     questionEvent('sent', id);
@@ -226,7 +284,7 @@ export class DesktopAnswers {
             }
             delete ledger[clientId]; await save();
             if (ids.every(id => questions.isResolved(id))) {
-                if (entry.queued && windowsWriter && !ownsThread()) windowsWriter.received();
+                if (windowsWriter && !ownsThread()) windowsWriter.received();
                 return 'resolved';
             }
             // A positive delete ACK releases only still-live siblings. Do not
