@@ -89,6 +89,10 @@ function readAppVersion(): string {
 }
 
 function getVendorChunkName(id: string): string | undefined {
+    // Cache the static translations independently so the app entry stays below
+    // the service worker's per-file size limit.
+    if (id.includes('/web/src/lib/locales/')) return 'locales'
+
     // Keep the glass renderer and DOM sampler in the offline cache as a separate asset.
     if (id.endsWith('/liquid-glass/engine.ts') || id.endsWith('/liquid-glass/dom-snapshot.ts')) {
         return 'liquid-glass-renderer'

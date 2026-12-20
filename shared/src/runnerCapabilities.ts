@@ -31,6 +31,8 @@ export type RunnerCapabilities = typeof RUNNER_CAPABILITIES
 export const MACHINE_CAPABILITIES = {
     CodexDesktop: RPC_METHODS.CodexDesktop,
     CodexProjectIndex: RPC_METHODS.CodexProjectIndex,
+    /** Optional, probed Windows member support. Project indexing alone grants no control. */
+    WindowsCodexDesktop: 'windows-codex-desktop-v1',
     ForkArchivedCodex: 'fork-archived-codex',
     AgentAvailability: RPC_METHODS.AgentAvailability,
     AgentQuotas: RPC_METHODS.AgentQuotas,

@@ -254,7 +254,13 @@ export function PersistentIcon({ compact = false }: { compact?: boolean }) {
     )
 }
 
-export function FastModeIcon({ active = true }: { active?: boolean }) {
+export function FastModeIcon({ active = true, unknown }: { active?: boolean; unknown?: boolean }) {
+    if (unknown) return (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M11 3 2 14h6l-1 7 7-9H9zM15 7a3.3 3.3 0 1 1 5 3c-1.5 1-2 1.5-2 3M18 17h.01" />
+        </svg>
+    )
     return (
         <svg width="18" height="18" viewBox="0 0 24 24" fill={active ? 'currentColor' : 'none'}
             stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -879,6 +885,7 @@ export function ComposerButtons(props: {
     modelValueOpen?: boolean
     onModelValueToggle?: () => void
     fastModeEnabled?: boolean
+    fastModeUnknown?: boolean
     fastModeDisabled?: boolean
     onFastModeToggle?: () => void
     contextUsage?: ContextUsage
@@ -1042,15 +1049,15 @@ export function ComposerButtons(props: {
                 {!standalone && props.onFastModeToggle ? (
                     <ControlButton
                         type="button"
-                        aria-label={t('misc.fastMode')}
+                        aria-label={props.fastModeUnknown ? t('misc.fastMode') + ' · ' + t('composer.unsynced') : t('misc.fastMode')}
                         aria-pressed={props.fastModeEnabled}
                         title={t('misc.fastMode')}
                         disabled={props.fastModeDisabled ?? props.controlsDisabled}
                         onClick={props.onFastModeToggle}
                         className="composer-selector"
                     >
-                        <FastModeIcon />
-                        <span>{t('misc.fastModeFast')}</span>
+                        <FastModeIcon unknown={props.fastModeUnknown} />
+                        <span>{props.fastModeUnknown ? t('composer.unsynced') : t('misc.fastModeFast')}</span>
                     </ControlButton>
                 ) : null}
                 </ToolbarItemSlot>

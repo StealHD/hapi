@@ -7,6 +7,7 @@ import { useToast } from '@/lib/toast-context'
 type SteerQueuedMessageInput = {
     sessionId: string
     messageId: string
+    expectedTurnId?: string
 }
 
 /**
@@ -28,7 +29,9 @@ export function useSteerQueuedMessage(api: ApiClient | null) {
             if (!api) {
                 throw new Error('API unavailable')
             }
-            return api.steerMessage(input.sessionId, input.messageId)
+            return input.expectedTurnId
+                ? api.steerMessage(input.sessionId, input.messageId, input.expectedTurnId)
+                : api.steerMessage(input.sessionId, input.messageId)
         },
         onSuccess: async (result, input) => {
             if (result.status === 'failed') {

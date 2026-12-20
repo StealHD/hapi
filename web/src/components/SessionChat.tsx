@@ -1,4 +1,5 @@
 import { ChatGlassProvider } from '@/components/ui/ChatGlassSurface'
+import { hideWindowsAnswerEchoes } from '@/components/ToolCard/CodexQuestionHistory'
 import { isArchivedSession } from '@/lib/sessionUnarchive'
 import { ComposerPanelArea } from '@/components/AssistantChat/ComposerPanels'
 import { ControlButton } from '@/components/ui/glass-controls'
@@ -899,6 +900,13 @@ function SessionChatInner(props: SessionChatProps) {
     }, [forkFlow, rewindForkFallback])
     const archivedDesktop = Boolean(props.session.metadata?.codexDesktop) && isArchivedSession(props.session)
     const readOnly = Boolean(props.desktopHistory) || archivedDesktop
+    // A Windows writer releases between turns. The same authorized chat stays
+    // mounted while its replacement reader starts. Never toggle the DOM
+    // editor's editability here: Chromium blurs it and cancels composition.
+    const localDraftOnly = Boolean(props.session.metadata?.codexDesktop?.projectIndex
+        && (props.desktopHistory === 'connecting' || props.desktopHistory === 'reconnecting')
+        && !archivedDesktop && !props.session.metadata.conversationHistoryDiverged
+        && !props.session.metadata.codexDesktopHistoryBlocked && !props.isSending)
     // The panel, status bar, timeline, deep links and voice assistant must
     // all see the same set. A 409 withdraws the form even before REST or SSE
     // delivers the terminal state (which may include a real native answer).
@@ -1324,7 +1332,9 @@ function SessionChatInner(props: SessionChatProps) {
     const compactDesktop = standalone && !isTelegram && Boolean(props.desktopHistory || props.session.metadata?.codexDesktop)
     const hostControlsModel = compactDesktop && agentFlavor === 'codex' && !sessionInactive
         && (desktopControlUnavailable || controlledByUser)
-    const canCheckDesktopTurn = props.session.active && (desktopMode === 'view' || desktopMode === 'queue')
+    const windowsProject = props.session.metadata?.codexDesktop?.projectIndex === true
+    const canCheckDesktopTurn = props.session.active && !windowsProject
+        && (desktopMode === 'view' || desktopMode === 'queue')
     const codexTurnId = agentFlavor === 'codex' && props.session.active
         ? props.session.agentState?.codexActiveTurnId ?? undefined
         : undefined
@@ -1339,13 +1349,16 @@ function SessionChatInner(props: SessionChatProps) {
         preferSession: props.session.metadata?.capabilities?.concurrentClients === true,
         enabled: agentFlavor === 'codex' && props.session.active && !controlledByUser
     })
-    const hostSettings = hostControlsModel ? resolveHostSettings(props.session, codexModelsState.models, t) : undefined
     const effectiveCodexServiceTier = agentFlavor === 'codex'
         ? getEffectiveCodexServiceTier(
             props.session.serviceTier,
             props.session.model,
-            codexModelsState.models
+            codexModelsState.models,
+            windowsProject
         )
+        : undefined
+    const hostSettings = hostControlsModel
+        ? resolveHostSettings(props.session, codexModelsState.models, t, windowsProject)
         : undefined
     const codexModelOptions = useMemo(() => {
         if (agentFlavor !== 'codex') {
@@ -1983,10 +1996,11 @@ function SessionChatInner(props: SessionChatProps) {
     const conciseViewActive = conciseChatMode
         && !pendingMessageTarget
         && !(props.initialTargetMessageId && props.initialTargetMessageQuery)
-    const threadBlocks = useMemo(
-        () => conciseViewActive ? filterConciseChatBlocks(reconciled.blocks) : reconciled.blocks,
-        [conciseViewActive, reconciled.blocks]
-    )
+    const windowsThread = windowsProject ? props.session.metadata?.codexSessionId : undefined
+    const threadBlocks = useMemo(() => {
+        const blocks = conciseViewActive ? filterConciseChatBlocks(reconciled.blocks) : reconciled.blocks
+        return windowsThread ? hideWindowsAnswerEchoes(blocks, windowsThread) : blocks
+    }, [conciseViewActive, reconciled.blocks, windowsThread])
 
     const visibleBlocks = useMemo(
         () => buildVisibleChatBlocks(threadBlocks, {
@@ -2453,6 +2467,7 @@ function SessionChatInner(props: SessionChatProps) {
         onAbort: handleAbort,
         attachmentAdapter,
         allowSendWhenInactive: !readOnly,
+        localDraftOnly,
         pendingScheduleRef,
         pendingSendIntentRef,
     })
@@ -2478,6 +2493,7 @@ function SessionChatInner(props: SessionChatProps) {
                 onToggleTerminal={canViewAgentTerminal ? () => setTerminalVisible(v => !v) : undefined}
                 terminalActive={terminalVisible}
                 abortAction={phoneLayout && props.api && props.session.active && (isTurnRunning || canCheckDesktopTurn)
+                    && (!windowsProject || desktopMode === 'background')
                     ? {
                         label: t(isAborting ? 'composer.abortingTurn' : isTurnRunning ? 'composer.abortTurn' : 'composer.checkAndAbortTurn'),
                         pending: isAborting,
@@ -2784,7 +2800,9 @@ function SessionChatInner(props: SessionChatProps) {
                                     updatePendingSchedule(restored)
                                 }}
                                 deliveryActive={props.session.active && props.session.thinking}
+                                windowsTurnId={windowsProject ? codexTurnId : undefined}
                                 canSteer={props.session.active && props.session.thinking
+                                    && (!windowsProject || (desktopMode === 'background' && !!codexTurnId))
                                     && hasActiveSteeringTurn(props.session)
                                     && !controlledByUser}
                             />
@@ -2805,6 +2823,8 @@ function SessionChatInner(props: SessionChatProps) {
                         attachmentOrderRef={attachmentOrderRef}
                         resolveSessionMentionTooltip={resolveSessionMentionTooltip}
                         disabled={readOnly || props.isSending}
+                        localDraftOnly={localDraftOnly}
+                        windowsProject={windowsProject}
                         pendingSchedule={pendingSchedule}
                         onSchedule={updatePendingSchedule}
                         onClearSchedule={() => updatePendingSchedule(null)}
@@ -3051,7 +3071,7 @@ function SessionChatInner(props: SessionChatProps) {
                                 && canEditLiveSettings
                                 && !controlledByUser
                                 && !codexModelsState.error
-                                && codexModelAdvertisesFastTier(props.session.model, codexModelsState.models)
+                                && codexModelAdvertisesFastTier(props.session.model, codexModelsState.models, windowsProject)
                                 ? handleServiceTierChange
                                 : undefined
                         }

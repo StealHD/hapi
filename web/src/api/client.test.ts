@@ -445,6 +445,20 @@ describe('ApiClient error mapping', () => {
         expect(JSON.parse(String(fetchMock.mock.calls[3]?.[1]?.body))).toMatchObject({ deliveryMode: 'default' })
     })
 
+    it('includes a turn only for a targeted follow-up or explicit queued steer', async () => {
+        fetchMock.mockImplementation(async () => new Response(JSON.stringify({ status: 'steered', localId: 'm' })))
+        const api = new ApiClient('test-token')
+        await api.sendMessage('sid', 'go', 'm', undefined, null, 'steer', 'turn-A')
+        await api.steerMessage('sid', 'm', 'turn-A')
+        await api.sendMessage('sid', 'later', 'm2', undefined, null, 'queue', 'turn-A')
+        await api.steerMessage('sid', 'm2')
+        const bodies = fetchMock.mock.calls.map(call => call[1]?.body)
+        expect(JSON.parse(bodies[0])).toMatchObject({ expectedTurnId: 'turn-A', deliveryMode: 'steer' })
+        expect(JSON.parse(bodies[1])).toEqual({ expectedTurnId: 'turn-A' })
+        expect(JSON.parse(bodies[2])).not.toHaveProperty('expectedTurnId')
+        expect(bodies[3]).toBeUndefined()
+    })
+
     it('posts a steer for a queued message', async () => {
         fetchMock.mockResolvedValueOnce(
             new Response(JSON.stringify({ status: 'steered', localId: 'local-1' }), { status: 200 })

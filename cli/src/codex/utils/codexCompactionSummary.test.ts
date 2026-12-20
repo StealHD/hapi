@@ -164,6 +164,35 @@ describe('Codex rollout context readings', () => {
     });
 });
 
+describe('Windows native service tier', () => {
+    it('uses a complete root-bound snapshot and forgets it on replacement or incomplete data', async () => {
+        const applied = (tier: unknown) => ({ type: 'event_msg', payload: {
+            type: 'thread_settings_applied', thread_id: 'thread', thread_settings: { model: 'm', service_tier: tier }
+        } });
+        const f = await fixture(lines(meta, applied('priority')));
+        const thread = { ...f.thread, model: 'm' };
+        const win = new CodexCompactionSummaryLookup('thread', true);
+        await win.readings(thread);
+        await f.lookup.readings(thread);
+        expect(win.windowsTier(thread)).toBe('fast');
+        expect(f.lookup.windowsTier(thread)).toBeNull();
+        expect(win.windowsTier({ ...thread, id: 'other' })).toBeNull();
+        expect(win.windowsTier({ ...thread, parentThreadId: 'parent' })).toBeNull();
+        await appendFile(thread.path, lines(applied('flex')));
+        await win.readings(thread);
+        expect(win.windowsTier(thread)).toBeNull();
+        await appendFile(thread.path, lines(applied('fast'), applied(undefined)));
+        await win.readings(thread);
+        expect(win.windowsTier(thread)).toBeNull();
+        await appendFile(thread.path, lines(applied('standard')));
+        await win.readings(thread);
+        expect(win.windowsTier(thread)).toBe('standard');
+        await writeFile(thread.path, lines({ type: 'session_meta', payload: { id: 'stranger' } }, applied('priority')));
+        await win.readings(thread);
+        expect(win.windowsTier(thread)).toBeNull();
+    });
+});
+
 describe('native per-turn usage', () => {
     const call = (response: string, input: number, output: number, total: number) => ({
         type: 'token_usage_record', payload: {
@@ -171,6 +200,25 @@ describe('native per-turn usage', () => {
             turn_token_usage: { input_tokens: input, cached_input_tokens: 40, output_tokens: output,
                 reasoning_output_tokens: 3, total_tokens: input + output }
         }
+    });
+    it('keeps only the Windows session total across turns without summing duplicate records or counting child usage', async () => {
+        const counter = (n: number) => ({ input_tokens: n - 1, output_tokens: 1, total_tokens: n });
+        const event = call('first', 100, 10, 110);
+        const update = { ...event, payload: { ...event.payload, thread_token_usage: counter(921) } };
+        const f = await fixture(lines(meta, start(), update, update, checkpoint()));
+        const win = new CodexCompactionSummaryLookup('thread', true);
+        expect(await f.lookup.readings(f.thread)).not.toHaveProperty('sessionTotal');
+        expect((await f.lookup.readings(f.thread))?.turn).toMatchObject({ input: 100, output: 10 });
+        expect(await win.readings(f.thread)).toMatchObject({ sessionTotal: 921, turn: { input: 100, output: 10 } });
+        await appendFile(f.path, lines(start('next'), { type: 'event_msg', payload: {
+            type: 'token_count', info: { last_token_usage: counter(22), total_token_usage: counter(999) }
+        } }, { ...update, payload: { ...update.payload, turn_id: 'next', thread_id: 'child', thread_token_usage: counter(9999) } },
+        { type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { ...counter(55), total_tokens: 1234 } } } }));
+        const next = await win.readings(f.thread);
+        expect(next?.sessionTotal).toBe(999);
+        expect(next?.turn).toBeUndefined();
+        await writeFile(f.path, lines(meta, start('other')));
+        expect((await win.readings(f.thread))?.sessionTotal).toBeUndefined();
     });
     it('reads native cumulative totals once across partial lines, repeated responses and compaction', async () => {
         const first = call('a', 100, 10, 110), last = call('b', 260, 30, 180);

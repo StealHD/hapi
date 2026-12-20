@@ -9,6 +9,8 @@ import { bootstrapExistingSession } from '@/agent/sessionFactory'
 import { ApiClient } from '@/api/api'
 import type { ApiSessionClient, SessionFlushStage } from '@/api/apiSession'
 import { readSettings } from '@/persistence'
+import { usesWindowsProjectWorkspace } from '@/member/projectPreferences'
+import { assertWindowsProject, validateWindowsSource, type WindowsDesktopSource } from '@/member/windowsDesktop'
 import { spawnHappyCLI } from '@/utils/spawnHappyCLI'
 import { initializeToken } from '@/ui/tokenInit'
 import { logger } from '@/ui/logger'
@@ -121,31 +123,38 @@ async function readIndex(cursor: string | undefined, allowed: (cwd: string) => P
 
 const workers = new DesktopWorkerGate()
 
-export async function desktopRequest(raw: unknown, allowed: (cwd: string) => Promise<boolean>): Promise<CodexDesktopPage | boolean | DesktopHistoryProof | DesktopStartupRetry> {
-    if (!desktopEnabled()) throw new Error('Desktop cooperation is disabled')
+export async function desktopRequest(raw: unknown, allowed: (cwd: string) => Promise<boolean>, windows?: WindowsDesktopSource): Promise<CodexDesktopPage | boolean | DesktopHistoryProof | DesktopStartupRetry> {
+    if (windows ? !usesWindowsProjectWorkspace() : !desktopEnabled()) throw new Error('Desktop cooperation is disabled')
     const request = CodexDesktopRequestSchema.parse(raw)
-    if (request.action === 'index') return readIndex(request.cursor, allowed)
-    if (request.home !== homeKey()) throw new Error('Wrong Codex home')
+    if (request.action === 'index') {
+        if (windows) throw new Error('Use the member project index')
+        return readIndex(request.cursor, allowed)
+    }
+    if (windows) validateWindowsSource(windows, (await readSettings()).cliApiToken, request.home)
+    else if (request.home !== homeKey()) throw new Error('Wrong Codex home')
     return workers.run(request, async () => {
-        const cwd = await checkBinding(request)
+        const cwd = await checkBinding(request, undefined, windows)
         if (!await allowed(cwd)) throw new Error('Outside workspace roots')
+        if (windows) validateWindowsSource(windows, (await readSettings()).cliApiToken, request.home)
         return cwd
     }, (cwd, deadline) => spawnHappyCLI(['__desktop-worker', JSON.stringify(request), String(deadline)], {
         cwd, stdio: [request.action === 'verify-history' ? 'pipe' : 'ignore', 'pipe', 'ignore'],
-        env: { HAPI_CODEX_APP_SERVER_BIN: desktopBinary }
-    }))
+        ...(windows ? { windowsHide: true, env: {
+            CODEX_HOME: windows.home, HAPI_CODEX_APP_SERVER_BIN: windows.binary, HAPI_INVOKED_CWD: cwd
+        } } : { env: { HAPI_CODEX_APP_SERVER_BIN: desktopBinary } })
+    }), windows ? 'windows' : undefined)
 }
 
-async function checkBinding(request: DesktopOpen, confirmedVersion?: number): Promise<string> {
+async function checkBinding(request: DesktopOpen, confirmedVersion?: number, windows?: WindowsDesktopSource): Promise<string> {
     const row = await (await ApiClient.create()).getSession(request.sessionId)
     const m = row.metadata
     const verifying = request.action === 'verify-history'
     if (row.id !== request.sessionId || row.active || !m || m.flavor !== 'codex' || m.machineId !== (await readSettings()).machineId
         || (confirmedVersion !== undefined && row.metadataVersion !== confirmedVersion)
         || m.codexSessionId !== request.threadId || m.codexDesktop?.home !== request.home
-        || m.codexDesktop.missing || m.codexDesktop.projectIndex || m.codexDesktopHistoryBlocked || m.lifecycleState === 'archived'
+        || m.codexDesktop.missing || !!m.codexDesktop.projectIndex !== !!windows || m.codexDesktopHistoryBlocked || m.lifecycleState === 'archived'
         || Boolean(m.conversationHistoryDiverged) !== verifying || (verifying && request.metadataVersion !== row.metadataVersion)
-        || m.codexRuntime?.kind === 'attached' || request.home !== homeKey()) throw new Error('Desktop binding mismatch')
+        || m.codexRuntime?.kind === 'attached' || request.home !== (windows ? digest(windows.home) : homeKey())) throw new Error('Desktop binding mismatch')
     return m.path
 }
 
@@ -157,14 +166,15 @@ async function checkNative(thread: unknown, threadId: string, cwd: string) {
     }
 }
 
-async function prepareRecovery(request: Extract<DesktopOpen, { action: 'verify-history' }>, cwd: string) {
+async function prepareRecovery(request: Extract<DesktopOpen, { action: 'verify-history' }>, cwd: string, windows?: WindowsDesktopSource) {
     // This phase must not materialize a session, write a checkpoint, subscribe,
     // resume the thread, or dispatch anything from its input queue.
-    const client = new CodexAppServerClient({ binary: desktopBinary, cwd })
+    const client = new CodexAppServerClient({ binary: windows?.binary ?? desktopBinary, cwd, codexHome: windows?.home })
     try {
         await initializeSharedClient(client)
         const root = await readNativeHistory(client, request.threadId)
         await checkNative(root, request.threadId, cwd)
+        if (windows) await assertWindowsProject(cwd, string(root.projectId), await readDesktopProjects(client, async () => true))
         return await verifyDesktopTree(client, historyDirectory(), request.sessionId, request.threadId, root)
     } finally { await client.disconnect({ gracefulTimeoutMs: 2000 }) }
 }
@@ -237,7 +247,7 @@ export async function runDesktopWorker(raw: string, deadline: number, started: n
     try {
         enter('request')
         const request = CodexDesktopRequestSchema.parse(JSON.parse(raw))
-        if (request.action === 'index' || !desktopEnabled()) throw new Error('Invalid desktop worker request')
+        if (request.action === 'index' || (!desktopEnabled() && !usesWindowsProjectWorkspace())) throw new Error('Invalid desktop worker request')
         logger.debug('[Codex desktop] worker request', { trace: desktopTrace(request.sessionId), action: request.action })
         return await startWorker(request, deadline, enter)
     } catch (error) {
@@ -255,26 +265,29 @@ async function startWorker(request: DesktopOpen, deadline: number, enter: (stage
     await initializeToken()
     enter('binding')
     const { sessionId, threadId } = request
-    const cwd = await checkBinding(request)
-    const launchDirectory = await realpath(process.env.HAPI_INVOKED_CWD ?? process.cwd())
+    const windows = usesWindowsProjectWorkspace()
+        ? { home: codexHome(), binary: process.env.HAPI_CODEX_APP_SERVER_BIN ?? '' } : undefined
+    if (windows) validateWindowsSource(windows, (await readSettings()).cliApiToken, request.home)
+    const cwd = await checkBinding(request, undefined, windows)
+    const launchDirectory = await realpath(windows ? process.cwd() : process.env.HAPI_INVOKED_CWD ?? process.cwd())
     if (await realpath(cwd) !== launchDirectory
         || !(await stat(cwd)).isDirectory()) throw new Error('Workspace changed')
     let verified: Map<string, Snapshot> | undefined
     if (request.action === 'verify-history') {
         enter('verify-history')
-        verified = await prepareRecovery(request, cwd)
+        verified = await prepareRecovery(request, cwd, windows)
         checkDeadline()
         enter('wait-for-commit')
         deadline = await awaitDesktopActivation(request.attemptId)
         enter('confirm-binding')
         const confirmed = await checkBinding({ action: 'open', threadId, sessionId, home: request.home, attemptId: request.attemptId },
-            request.metadataVersion + 1)
+            request.metadataVersion + 1, windows)
         if (confirmed !== cwd || await realpath(confirmed) !== launchDirectory) throw new Error('Workspace changed')
     }
     checkDeadline()
     enter('endpoint-and-replay')
     const [endpoint, replayIds] = await Promise.all([
-        loadedEndpoint(threadId), ApiClient.create().then(api => api.desktopReplayIds(sessionId))
+        windows ? undefined : loadedEndpoint(threadId), ApiClient.create().then(api => api.desktopReplayIds(sessionId))
     ])
     checkDeadline()
     enter('bootstrap')
@@ -282,10 +295,31 @@ async function startWorker(request: DesktopOpen, deadline: number, enter: (stage
         workingDirectory: cwd, reportStarted: false, exportSessionEnv: false })
     let stopping = false
     const stop = () => { stopping = true }
+    // Revalidate at the native dispatch boundary, including scheduled input,
+    // retries and changes made after the worker was opened. Never use a GUI
+    // wake URL or the Mac socket marker on Windows.
+    const authorizeWindows = async () => {
+        if (!windows || stopping) throw new Error('Windows desktop unavailable')
+        const settings = await readSettings()
+        validateWindowsSource(windows, settings.cliApiToken, request.home)
+        const meta = bootstrap.session.getMetadata()
+        if (!meta?.codexDesktop?.projectIndex || meta.codexDesktop.home !== request.home
+            || meta.machineId !== settings.machineId || meta.codexSessionId !== threadId || meta.path !== cwd
+            || meta.codexDesktop.missing || meta.codexDesktopHistoryBlocked || meta.conversationHistoryDiverged
+            || meta.lifecycleState === 'archived' || await realpath(cwd) !== launchDirectory) throw new Error('Desktop binding mismatch')
+        const head = record(record(await root.client.request('thread/read', { threadId, includeTurns: false })).thread)
+        await checkNative(head, threadId, cwd)
+        if (meta.codexDesktop.projectId && head.projectId !== meta.codexDesktop.projectId) throw new Error('Native project changed')
+        await assertWindowsProject(cwd, string(head.projectId), await readDesktopProjects(root.client, async () => true))
+        if (stopping || bootstrap.session.hubArchived || await realpath(cwd) !== launchDirectory) throw new Error('Desktop binding mismatch')
+        validateWindowsSource(windows, settings.cliApiToken, request.home)
+    }
     const root: SharedCodexRoot = new SharedCodexRoot(bootstrap, {
         directory: join(runtimeDirectory(), 'queues'), generation: randomUUID(), endpoint: endpoint ?? '',
         attached: true, desktop: endpoint ? 'desktop' : 'view',
-        desktopWake: createDesktopWake(threadId, codexHome()), desktopReplayIds: replayIds,
+        ...(windows ? { windowsDesktop: { source: windows, authorize: authorizeWindows } }
+            : { desktopWake: createDesktopWake(threadId, codexHome()) }),
+        desktopReplayIds: replayIds,
         validateDesktopAnswer: async thread => {
             const meta = bootstrap.session.getMetadata()
             const native = desktopThread(thread)
@@ -324,6 +358,7 @@ async function startWorker(request: DesktopOpen, deadline: number, enter: (stage
         enter('native-identity')
         const thread = record(await root.client.request('thread/read', { threadId, includeTurns: false })).thread
         await checkNative(thread, threadId, cwd)
+        if (windows) await authorizeWindows()
         checkDeadline()
         enter('bind')
         await root.bind(threadId, { thread }, !!endpoint, verified)
@@ -345,7 +380,12 @@ async function startWorker(request: DesktopOpen, deadline: number, enter: (stage
             if (stopping) break
             if (root.desktopMode === 'queue' || root.desktopMode === 'view') {
                 poll++
-                if (poll % 5 === 0 && await loadedEndpoint(threadId)) break
+                if (poll % 5 === 0) {
+                    if (windows) {
+                        try { await authorizeWindows() }
+                        catch { break }
+                    } else if (await loadedEndpoint(threadId)) break
+                }
                 if (root.desktopMode === 'queue' || poll % 5 === 0) await root.pollDesktop()
             }
             // Only HAPI's own engine is released on turn completion. A read subscription

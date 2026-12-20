@@ -13,6 +13,7 @@ export const RETRY = 'HAPI_DESKTOP_RETRY'
 export const RETRY_EXIT = 75
 const WAIT_MS = 25_000
 const STARTUP_MS = 55_000
+const WINDOWS_EXIT_WAIT_MS = 2_000
 
 export const desktopTrace = (id: string) => createHash('sha256').update(id).digest('hex').slice(0, 12)
 
@@ -72,19 +73,20 @@ export class DesktopWorkerGate {
     // A timed-out wait is not evidence of exit. Keep ownership until the child exits.
     private live = new Map<string, ChildProcess>()
 
-    run(request: Request, authorize: () => Promise<string>, spawn: Spawn) {
+    run(request: Request, authorize: () => Promise<string>, spawn: Spawn, platform?: 'windows') {
         const key = JSON.stringify(request)
         const existing = this.jobs.get(request.sessionId)
         if (existing) {
             if (existing.key !== key) throw new Error('Desktop request in progress')
             return existing.task
         }
-        const task = this.start(request, authorize, spawn).finally(() => this.jobs.delete(request.sessionId))
+        const task = this.start(request, authorize, spawn, platform)
+            .finally(() => this.jobs.delete(request.sessionId))
         this.jobs.set(request.sessionId, { key, task })
         return task
     }
 
-    private async start(request: Request, authorize: () => Promise<string>, spawn: Spawn): Promise<Result> {
+    private async start(request: Request, authorize: () => Promise<string>, spawn: Spawn, platform?: 'windows'): Promise<Result> {
         const { sessionId, threadId, home, attemptId, action } = request
         const started = Date.now()
         const deadline = started + STARTUP_MS
@@ -104,6 +106,25 @@ export class DesktopWorkerGate {
             return ready
         }
         if (saved) throw new Error('Desktop verification in progress')
+        // A Windows worker advertises inactive to the Hub just before process exit.
+        // Let the Runner observe that exit before reopening the same project. Never
+        // drop ownership on a timer or extend the original startup deadline.
+        const previous = this.live.get(sessionId)
+        if (previous && platform === 'windows' && action === 'open') {
+            await new Promise<void>((resolve, reject) => {
+                const exited = () => {
+                    clearTimeout(timer)
+                    resolve()
+                }
+                const timer = setTimeout(() => {
+                    previous.off('exit', exited)
+                    reject(new Error('Desktop worker still running'))
+                }, Math.min(WINDOWS_EXIT_WAIT_MS, deadline - Date.now()))
+                previous.once('exit', exited)
+            })
+            if (await authorize() !== cwd) throw new Error('Desktop binding changed during handoff')
+            if (Date.now() >= deadline) throw new Error('Desktop authorization timed out')
+        }
         if (this.live.has(sessionId)) throw new Error('Desktop worker still running')
         const child = spawn(cwd, deadline)
         this.live.set(sessionId, child)

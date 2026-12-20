@@ -29,6 +29,7 @@ export function useDesktopHistoryRecheck(
     refetchMessages: () => Promise<void>,
     machineOnline?: boolean,
     disconnected = false,
+    windowsProject = false,
 ) {
     const metadata = session?.metadata
     const desktop = metadata?.codexDesktop
@@ -45,9 +46,21 @@ export function useDesktopHistoryRecheck(
         else if (!held) setArchiveView(null)
     }, [api, sessionId, archived, held])
     const eligible = Boolean(desktop && metadata?.flavor === 'codex' && session?.id === sessionId
-        && !desktop.missing && !desktop.projectIndex && !metadata.codexDesktopHistoryBlocked && !metadata.codexRuntime
+        && !desktop.missing && (!desktop.projectIndex || windowsProject) && !metadata.codexDesktopHistoryBlocked && !metadata.codexRuntime
         && !held)
     const key = JSON.stringify([sessionId, metadata?.machineId, metadata?.codexSessionId, desktop?.home])
+    // A Windows worker exits to release its writer between turns. Once this
+    // exact chat has opened, keep its editor mounted while a new reader binds.
+    const [openedProject, setOpenedProject] = useState<{ api: ApiClient; key: string } | null>(null)
+    const keepProjectChat = Boolean(api && windowsProject && eligible && !diverged
+        && (session?.active || (openedProject?.api === api && openedProject.key === key)))
+    useEffect(() => {
+        setOpenedProject(previous => {
+            if (!api || !windowsProject || !eligible || diverged) return null
+            if (previous?.key === key && previous.api === api) return previous
+            return session?.active ? { api, key } : null
+        })
+    }, [api, windowsProject, eligible, diverged, key, session?.active])
     const [attempt, setAttempt] = useState<{ api: ApiClient | null; key: string; state: DesktopHistoryStatus } | null>(null)
     const current = !held && attempt?.key === key && attempt.api === api ? attempt : null
     const online = useOnlineStatus()
@@ -128,5 +141,5 @@ export function useDesktopHistoryRecheck(
         }
     }, [api, key, sessionId, opening])
 
-    return { status, retry: retryable ? retry : undefined, opening, archiveView: held }
+    return { status, retry: retryable ? retry : undefined, opening, archiveView: held, keepProjectChat }
 }

@@ -15,12 +15,21 @@ import { initializeSharedClient } from '@/codex/shared/launch'
 import { record, string } from '@/codex/shared/gateway'
 import { windowsSystemTool } from '@/utils/windowsSystemTools'
 import { projectHomeKey, selectedProjectHome, usesWindowsProjectWorkspace } from './projectPreferences'
+import { resolveSelectedCodexCommand } from '@/codex/utils/codexExecutable'
+import { asyncQuestionReplies, asyncQuestionsForItem } from '@/codex/shared/asyncQuestions'
+import { supportsWindowsControl, windowsDesktopPilot, type WindowsDesktopSource } from './windowsDesktop'
 
-function executableCandidates(): string[] {
+export function projectBinaryOrder(pilot: boolean, paths: string[], override?: string): string[] {
+    return [...new Set([...(override ? [override] : []), ...(pilot ? [...paths, 'codex'] : ['codex', ...paths])])]
+}
+
+function executableCandidates(pilot: boolean): string[] {
     const candidates = new Set<string>()
     if (process.env.HAPI_CODEX_APP_SERVER_BIN) candidates.add(process.env.HAPI_CODEX_APP_SERVER_BIN)
     if (process.platform === 'darwin' && existsSync(desktopBinary)) candidates.add(desktopBinary)
-    candidates.add('codex')
+    // The answer adapter and project reader must name the same native CLI.
+    // Keep explicit overrides first and preserve PATH priority outside the Windows pilot.
+    if (process.platform !== 'win32') candidates.add('codex')
     if (process.platform === 'win32') {
         // A Store installation can contain the compatible app-server even when PATH points to an older npm CLI.
         try {
@@ -35,20 +44,24 @@ function executableCandidates(): string[] {
             }
         } catch { /* CLI-only installations are supported. */ }
     }
-    return [...candidates]
+    if (process.platform !== 'win32') return [...candidates]
+    return projectBinaryOrder(pilot, [...candidates], process.env.HAPI_CODEX_APP_SERVER_BIN)
 }
 
 type ProjectReader = {
     home: string
     token: string
+    pilot: boolean
     client?: Promise<CodexAppServerClient>
     catalog?: Promise<CodexDesktopPage['projects']>
     workspaceRoots: ProjectWorkspaceRoot[]
+    desktop?: WindowsDesktopSource
 }
 
 let reader: ProjectReader | undefined
 
 function disconnectClient(current: ProjectReader) {
+    current.desktop = undefined
     const client = current.client
     current.client = undefined
     if (client) void client.then(connected => connected.disconnect({ gracefulTimeoutMs: 1000 })).catch(() => {})
@@ -62,42 +75,68 @@ export function closeProjectReader() {
 
 function selectReader(token: string) {
     const home = selectedProjectHome(token)
-    if (reader && (reader.home !== home || reader.token !== token)) closeProjectReader()
+    const pilot = !!home && windowsDesktopPilot(token, home)
+    if (reader && (reader.home !== home || reader.token !== token || reader.pilot !== pilot)) closeProjectReader()
     if (!home) return undefined
-    return reader ??= { home, token, workspaceRoots: [] }
+    return reader ??= { home, token, pilot, workspaceRoots: [] }
 }
 
 function isCurrentReader(current: ProjectReader): boolean {
     return reader === current && selectedProjectHome(current.token) === current.home
 }
 
-async function connect(home: string) {
-    for (const binary of executableCandidates()) {
+async function connect(current: ProjectReader) {
+    const { home } = current
+    let fallback: CodexAppServerClient | undefined
+    const pilot = current.pilot
+    for (const candidate of executableCandidates(pilot)) {
+        let command
+        try { command = pilot ? resolveSelectedCodexCommand(candidate) : undefined }
+        catch { continue }
+        const binary = command && !command.args.length ? command.command : candidate
         const client = new CodexAppServerClient({ binary, codexHome: home })
         try {
             await initializeSharedClient(client)
             const probe = record(await client.request('project/list', { limit: 1, sortKey: 'position' }))
             if (!Array.isArray(probe.data)) throw new Error('Invalid project list')
+            if (pilot) {
+                if (!/^[a-z]:[\\/].+\.exe$/i.test(binary) || !await supportsWindowsControl(client)) {
+                    if (!fallback) fallback = client
+                    else await client.disconnect({ gracefulTimeoutMs: 1000 })
+                    continue
+                }
+                current.desktop = { home, binary }
+                await fallback?.disconnect({ gracefulTimeoutMs: 1000 }).catch(() => {})
+            }
             return client
         } catch {
             await client.disconnect({ gracefulTimeoutMs: 1000 })
         }
     }
+    if (fallback) return fallback
     throw new Error('Codex project/list is unavailable. Check the selected Codex home and update the local Codex application.')
 }
 
-export function projectMessages(turns: unknown[]): CodexProjectHistory['messages'] {
+export function projectMessages(turns: unknown[], threadId?: string, preceding: unknown[] = []): CodexProjectHistory['messages'] {
     const messages: CodexProjectHistory['messages'] = []
-    for (const value of turns) {
-        const items = record(value).items
+    const questions = new Map<string, string>()
+    for (const [position, turn] of [...preceding, ...turns].entries()) {
+        const items = record(turn).items
         if (!Array.isArray(items)) continue
         for (const value of items) {
             const item = record(value)
+            if (threadId) for (const q of asyncQuestionsForItem(threadId, item)) questions.set(q.questionItemId, q.title)
+            if (position < preceding.length) continue
             if (item.type === 'agentMessage' && typeof item.text === 'string') messages.push({ role: 'assistant', text: item.text })
             if (item.type === 'userMessage' && Array.isArray(item.content)) {
                 const text = item.content.map(record).map(part => typeof part.text === 'string' ? part.text
                     : ['image', 'localImage'].includes(String(part.type)) ? '[image]' : '').filter(Boolean).join('\n')
-                if (text) messages.push({ role: 'user', text })
+                if (!text) continue
+                const replies = threadId && item.content.length === 1 ? asyncQuestionReplies(text, true) : []
+                if (replies.length && replies.every(r => r.answer.trim() && r.question && questions.get(r.questionItemId) === r.question)) {
+                    messages.push({ role: 'user', text: replies.map(r => r.question + '\n' + r.answer).join('\n\n') })
+                    for (const reply of replies) questions.delete(reply.questionItemId)
+                } else messages.push({ role: 'user', text })
             }
         }
     }
@@ -122,7 +161,7 @@ async function resolveProjectWorkspaceRoots(projects: CodexDesktopPage['projects
 
 function readCatalog(current: ProjectReader): Promise<CodexDesktopPage['projects']> {
     if (current.catalog) return current.catalog
-    const client = current.client ??= connect(current.home)
+    const client = current.client ??= connect(current)
     // The heartbeat and the Hub index share the same in-flight catalog read.
     current.catalog = (async () => {
         const projects = await readDesktopProjects(await client, includeOfficialProject)
@@ -142,6 +181,11 @@ export function projectWorkspaceRoots(token: string): readonly ProjectWorkspaceR
     return selectReader(token)?.workspaceRoots ?? []
 }
 
+export function windowsDesktopSource(token: string): WindowsDesktopSource | undefined {
+    const current = selectReader(token)
+    return current?.pilot && current.workspaceRoots.length ? current.desktop : undefined
+}
+
 export async function refreshProjectWorkspaceRoots(token: string): Promise<void> {
     const current = selectReader(token)
     if (current) await readCatalog(current)
@@ -154,7 +198,7 @@ export async function projectRequest(raw: unknown, token: string) {
     const { home } = current
     try {
         if (request.action === 'index') {
-            const connection = current.client ??= connect(home)
+            const connection = current.client ??= connect(current)
             const projects = await readCatalog(current)
             const page = await readProjectPage(await connection, home, request.cursor, includeOfficialProject, projects)
             if (!isCurrentReader(current)) throw new Error('Project source changed')
@@ -166,7 +210,7 @@ export async function projectRequest(raw: unknown, token: string) {
         if (!meta?.codexDesktop?.projectIndex || meta.codexDesktop.home !== request.home || meta.codexSessionId !== request.threadId
             || meta.machineId !== (await readSettings()).machineId || meta.codexDesktop.missing
             || meta.conversationHistoryDiverged || meta.lifecycleState === 'archived') throw new Error('Project conversation unavailable')
-        const client = await (current.client ??= connect(home))
+        const client = await (current.client ??= connect(current))
         const params = { threadId: request.threadId }
         const header = record(record(await client.request('thread/read', { ...params, includeTurns: false })).thread)
         const thread = desktopThread(header)
@@ -174,12 +218,23 @@ export async function projectRequest(raw: unknown, token: string) {
         if (!thread || thread.id !== request.threadId || !indexCodexProjects(projects)(thread.cwd, thread.projectId)
             || (header.threadSource == null && (await nonUserDesktopIds(home, [thread.id])).has(thread.id))) throw new Error('Conversation is outside the official projects')
         let turns: unknown[]
+        let preceding: unknown[] = []
         let nextCursor: string | null
         if (header.historyMode === 'paginated') {
             const page = record(await client.request('thread/turns/list', { ...params, cursor: request.cursor, sortDirection: 'desc', itemsView: 'full', limit: 12 }))
             if (!Array.isArray(page.data)) throw new Error('Invalid Codex history')
             turns = [...page.data].reverse()
             nextCursor = string(page.nextCursor) ?? null
+            // A reply can start the page immediately after its question. Bound
+            // the lookback and never project older messages into this page.
+            const first = record(turns[0]).items
+            if (usesWindowsProjectWorkspace() && nextCursor && Array.isArray(first) && first.some(value => {
+                const parts = record(value).content
+                return Array.isArray(parts) && asyncQuestionReplies(string(record(parts[0]).text) ?? '', true).length
+            })) {
+                const older = record(await client.request('thread/turns/list', { ...params, cursor: nextCursor, sortDirection: 'desc', itemsView: 'full', limit: 1 }).catch(() => null))
+                if (Array.isArray(older.data)) preceding = older.data
+            }
         } else {
             const all = record(record(await client.request('thread/read', { ...params, includeTurns: true })).thread).turns
             if (!Array.isArray(all)) throw new Error('Invalid Codex history')
@@ -187,10 +242,11 @@ export async function projectRequest(raw: unknown, token: string) {
             if (!Number.isSafeInteger(end) || end < 0 || end > all.length) throw new Error('Invalid history cursor')
             const start = Math.max(0, end - 12)
             turns = all.slice(start, end)
+            if (start) preceding = all.slice(start - 1, start)
             nextCursor = start ? String(start) : null
         }
         if (!isCurrentReader(current)) throw new Error('Project source changed')
-        return { messages: projectMessages(turns), nextCursor } satisfies CodexProjectHistory
+        return { messages: projectMessages(turns, usesWindowsProjectWorkspace() ? thread.id : undefined, preceding), nextCursor } satisfies CodexProjectHistory
     } catch (error) {
         if (reader === current && !current.catalog) disconnectClient(current)
         throw error

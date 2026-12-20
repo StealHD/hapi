@@ -27,11 +27,12 @@ export function DesktopControl({ session, machine, machineActive, history, retry
     const { t } = useTranslation()
     const mode = session.active ? session.metadata?.codexDesktop?.mode ?? 'view' : 'idle'
     const state = history ?? mode
-    const showMac = state !== 'background' && state !== 'readOnly'
+    const windows = session.metadata?.codexDesktop?.projectIndex === true
+    const showHost = state !== 'background' && state !== 'readOnly'
     const busy = state === 'connecting' || state === 'checking' || state === 'reconnecting'
     const description = history ? t(`sessions.desktop.connection.${history}`) : t(`sessions.desktop.${mode}`)
     const title = t('sessions.control.title')
-    const name = state === 'queue' ? 'Mac' : state === 'background' ? 'HAPI'
+    const name = state === 'queue' ? (windows ? 'Windows' : 'Mac') : state === 'background' ? 'HAPI'
         : state === 'view' || state === 'desktop' || state === 'readOnly' || state === 'failed'
             ? t(`sessions.control.${state}`)
             : busy ? t('sessions.control.busy') : t('misc.offline')
@@ -42,8 +43,8 @@ export function DesktopControl({ session, machine, machineActive, history, retry
                     data-testid="desktop-control" data-control-state={state} title={description}
                     aria-label={`${title} · ${description}`}>
                     <span className="machine-host-icon chat-control-icon" aria-hidden="true"
-                        data-machine-platform={showMac ? 'darwin' : undefined}>
-                        {showMac ? <span className="machine-host-logo" /> : (
+                        data-machine-platform={showHost ? windows ? 'win32' : 'darwin' : undefined}>
+                        {showHost ? <span className="machine-host-logo" /> : (
                             <svg viewBox="0 0 24 24" stroke="currentColor" fill="none"
                                 strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                                 {state === 'background' ? (

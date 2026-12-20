@@ -306,6 +306,9 @@ export function HappyComposer(props: {
     /** False when SessionChat has no attachment adapter for this session. */
     attachmentsEnabled?: boolean
     disabled?: boolean
+    /** Keep the text editor mounted while a Windows reader rebinds. */
+    localDraftOnly?: boolean
+    windowsProject?: boolean
     isAborting?: boolean
     permissionMode?: PermissionMode
     collaborationMode?: CodexCollaborationMode
@@ -451,12 +454,13 @@ export function HappyComposer(props: {
     const {
         sessionId,
         disabled = false,
+        localDraftOnly = false,
         permissionMode: rawPermissionMode,
         collaborationMode: rawCollaborationMode,
         copilotAgentMode: rawCopilotAgentMode,
         model: rawModel,
         modelReasoningEffort: rawModelReasoningEffort,
-        defaultModelReasoningEffort,
+        defaultModelReasoningEffort: catalogDefaultEffort,
         effort: rawEffort,
         active = true,
         allowSendWhenInactive = false,
@@ -527,7 +531,13 @@ export function HappyComposer(props: {
     const modelReasoningEffort = rawModelReasoningEffort ?? null
     const effort = rawEffort ?? null
     const serviceTier = rawServiceTier ?? null
-    const displayedServiceTier = getDisplayedCodexServiceTier(serviceTier)
+    // A Windows catalogue describes available settings, not the host's current selection.
+    const missingEffort = props.windowsProject && (!modelReasoningEffort || /^(auto|default)$/i.test(modelReasoningEffort))
+        ? t('composer.unsynced') : undefined
+    const defaultModelReasoningEffort = missingEffort ? undefined : catalogDefaultEffort
+    const missingTier = props.windowsProject && !serviceTier
+    const displayedServiceTier = missingTier ? undefined : getDisplayedCodexServiceTier(serviceTier)
+    const tierLabel = missingTier ? t('misc.fastMode') + ' · ' + t('composer.unsynced') : t('misc.fastMode')
 
     const api = useAui()
     const { composerEnterBehavior } = useComposerEnterBehavior()
@@ -625,7 +635,8 @@ export function HappyComposer(props: {
     }, [isParkingScratchlist, onScratchlistParkingChange])
 
     const configurationControlsDisabled = (!active && !allowSendWhenInactive) || isParkingScratchlist
-    const controlsDisabled = disabled || threadIsDisabled || configurationControlsDisabled
+    const controlsDisabled = disabled || threadIsDisabled || configurationControlsDisabled || localDraftOnly
+    const editorDisabled = localDraftOnly ? threadIsDisabled || isParkingScratchlist : controlsDisabled
     const settingsControlsDisabled = controlsDisabled || configurationPending === true
     const trimmed = composerText.trim()
     const hasText = trimmed.length > 0
@@ -1625,7 +1636,7 @@ export function HappyComposer(props: {
         // attachment flow is disabled by ComposerButtons.hasAttachments, but the
         // paste path bypasses that — guard here so a pasted file while a
         // schedule is active cannot produce a submission the hub will reject.
-        if (pendingSchedule != null) {
+        if (pendingSchedule != null || localDraftOnly) {
             e.preventDefault()
             return
         }
@@ -1639,7 +1650,7 @@ export function HappyComposer(props: {
         } catch (error) {
             console.error('Error adding pasted file:', error)
         }
-    }, [api, pendingSchedule])
+    }, [api, pendingSchedule, localDraftOnly])
 
     const handleSettingsToggle = useCallback((section: ComposerSection = null) => {
         haptic('light')
@@ -1980,7 +1991,7 @@ export function HappyComposer(props: {
     const effortValueLabel = useMemo(() => {
         if (showModelReasoningEffortSettings) {
             if (compactCodex && (!modelReasoningEffort || /^(default|auto)$/i.test(modelReasoningEffort))) {
-                return defaultModelReasoningEffort ? formatCodexReasoningEffortLabel(defaultModelReasoningEffort) : t('composer.effortAuto')
+                return defaultModelReasoningEffort ? formatCodexReasoningEffortLabel(defaultModelReasoningEffort) : missingEffort ?? t('composer.effortAuto')
             }
             if (!modelReasoningEffort) return t('composer.effortDefault')
             const option = codexReasoningEffortOptions.find((candidate) => candidate.value === modelReasoningEffort)
@@ -2006,7 +2017,7 @@ export function HappyComposer(props: {
         if (!effort) return t('composer.effortDefault')
         const option = claudeEffortOptions.find((candidate) => candidate.value === effort)
         return option?.label ?? effort
-    }, [modelEffortOptions, model, selectedModelVariant, showModelEffortSettings, showModelReasoningEffortSettings, modelReasoningEffort, defaultModelReasoningEffort, compactCodex, codexReasoningEffortOptions, t, onEffortChange, agentFlavor, selectedPiModel, effort, claudeEffortOptions, availableEffortOptions])
+    }, [modelEffortOptions, model, selectedModelVariant, showModelEffortSettings, showModelReasoningEffortSettings, modelReasoningEffort, defaultModelReasoningEffort, missingEffort, compactCodex, codexReasoningEffortOptions, t, onEffortChange, agentFlavor, selectedPiModel, effort, claudeEffortOptions, availableEffortOptions])
 
     // Wrapper for DOM onClick consumers: never leak the MouseEvent into the
     // `section` parameter (the gear must always open the full sheet).
@@ -2053,12 +2064,12 @@ export function HappyComposer(props: {
         const sheetPermissionSettings = showPermissionSettings && (allSettings || settingsSection === 'permission')
         const sheetFastModeSettings = showFastModeSettings && sheetModelAreaOn
         const fastSwitch = isStandalone && sheetFastModeSettings ? (
-            <ControlButton type="button" role="switch" className="composer-fast-switch"
-                aria-label={t('misc.fastMode')} title={t('misc.fastMode')}
-                aria-checked={displayedServiceTier === 'fast'} disabled={settingsControlsDisabled}
+            <ControlButton type="button" role={missingTier ? undefined : "switch"} className="composer-fast-switch"
+                aria-label={tierLabel} title={tierLabel}
+                aria-checked={missingTier ? undefined : displayedServiceTier === 'fast'} disabled={settingsControlsDisabled}
                 onMouseDown={event => event.preventDefault()}
                 onClick={() => handleServiceTierChange(displayedServiceTier === 'fast' ? 'standard' : 'fast')}>
-                <FastModeIcon active={displayedServiceTier === 'fast'} />
+                <FastModeIcon active={displayedServiceTier === 'fast'} unknown={missingTier} />
             </ControlButton>
         ) : null
         const sheetCollaborationSettings = showCollaborationSettings && settingsSection === 'collaboration'
@@ -2193,7 +2204,7 @@ export function HappyComposer(props: {
                     {fastSwitch && !sheetModelSettings ? fastSwitch : null}
                     {sheetFastModeSettings && !isStandalone ? (
                         <section>
-                            <h3>{t('misc.fastMode')}</h3>
+                            <h3>{tierLabel}</h3>
                             {fastModeOptions.map(option => (
                                 <ComposerChoice key={option.value ?? 'default'} label={option.label}
                                     selected={displayedServiceTier === option.value} disabled={settingsControlsDisabled}
@@ -2313,6 +2324,8 @@ export function HappyComposer(props: {
         modelReasoningEffort,
         effort,
         displayedServiceTier,
+        missingTier,
+        tierLabel,
         collaborationModeOptions,
         copilotAgentModeOptions,
         permissionModeOptions,
@@ -2346,7 +2359,7 @@ export function HappyComposer(props: {
     const effortCaption = modelReasoningEffort && !/^(auto|default)$/i.test(modelReasoningEffort)
         ? modelReasoningEffort : defaultModelReasoningEffort
     const phoneEffort = !showTurnUsage ? undefined : effortCaption === 'persistent' ? '∞'
-        : effortCaption ? formatCodexReasoningEffortLabel(effortCaption) : t('composer.effortAuto')
+        : effortCaption ? formatCodexReasoningEffortLabel(effortCaption) : missingEffort ?? t('composer.effortAuto')
     const floating = props.floating && !isExpanded
     const shellClassName = isExpanded
         ? `z-[60] flex min-h-0 flex-col bg-[var(--app-bg)] px-3 ${bottomPaddingClass} max-sm:fixed max-sm:inset-x-0 max-sm:top-0 max-sm:h-[var(--tg-viewport-stable-height,var(--app-viewport-height,100dvh))] max-sm:pt-[calc(0.5rem+env(safe-area-inset-top))] sm:absolute sm:inset-0 sm:pt-2`
@@ -2382,6 +2395,7 @@ export function HappyComposer(props: {
                             name={phoneModel} current={modelReasoningEffort} defaultLevel={defaultModelReasoningEffort}
                             options={availableModelReasoningEffortOptions ?? []} previousLevel={previousLevel}
                             fast={props.hostSettings?.fast ?? (displayedServiceTier === 'fast')}
+                            missingTier={missingTier} missingEffort={missingEffort}
                             disabled={settingsControlsDisabled} readOnly={hostReadOnly} pending={pendingQuick ? pendingLabel : undefined}
                             onModels={showModelSettings ? () => handleSettingsToggle('model') : undefined}
                             onEffort={onModelReasoningEffortChange && !hostReadOnly ? value => {
@@ -2426,6 +2440,7 @@ export function HappyComposer(props: {
                         backgroundTaskCount={backgroundTaskCount}
                         modelReasoningEffort={modelReasoningEffort}
                         defaultModelReasoningEffort={compactCodex ? defaultModelReasoningEffort ?? null : undefined}
+                        missingEffort={missingEffort}
                         effort={effort}
                         serviceTier={serviceTier}
                         permissionMode={permissionMode}
@@ -2531,12 +2546,12 @@ export function HappyComposer(props: {
                                         <RichComposerInput
                                             ref={richInputRef}
                                             value={composerText}
-                                            autoFocus={!controlsDisabled && !isTouch}
+                                            autoFocus={!editorDisabled && !isTouch}
                                             placeholder={enteringGoal ? t('composer.goal.placeholder') : t(resolveComposerPlaceholderKey({
                                                 richMentionsEnabled: true,
                                                 showContinueHint,
                                             }))}
-                                            disabled={controlsDisabled}
+                                            disabled={editorDisabled}
                                             onValueChange={handleRichValueChange}
                                             onMirrorChange={handleRichMirrorChange}
                                             onKeyDown={handleKeyDown}
@@ -2552,7 +2567,7 @@ export function HappyComposer(props: {
                                         asChild
                                         ref={textareaRef}
                                         value={inputState.text}
-                                        autoFocus={!controlsDisabled && !isTouch}
+                                        autoFocus={!editorDisabled && !isTouch}
                                         submitOnEnter={false}
                                         cancelOnEscape={false}
                                         onChange={handleChange}
@@ -2565,7 +2580,7 @@ export function HappyComposer(props: {
                                                 richMentionsEnabled: false,
                                                 showContinueHint,
                                             }))}
-                                            disabled={controlsDisabled}
+                                            disabled={editorDisabled}
                                             className="h-full min-h-0 flex-1 resize-none overflow-y-auto bg-transparent text-base leading-snug text-[var(--app-fg)] placeholder-[var(--app-hint)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                                         />
                                     </ComposerPrimitive.Input>
@@ -2573,12 +2588,12 @@ export function HappyComposer(props: {
                                     <ComposerPrimitive.Input
                                         ref={textareaRef}
                                         value={inputState.text}
-                                        autoFocus={!controlsDisabled && !isTouch}
+                                        autoFocus={!editorDisabled && !isTouch}
                                         placeholder={enteringGoal ? t('composer.goal.placeholder') : t(resolveComposerPlaceholderKey({
                                             richMentionsEnabled: false,
                                             showContinueHint,
                                         }))}
-                                        disabled={controlsDisabled}
+                                        disabled={editorDisabled}
                                         maxRows={5}
                                         submitOnEnter={false}
                                         cancelOnEscape={false}
@@ -2646,7 +2661,8 @@ export function HappyComposer(props: {
                                     if (showSettings && settingsSection === 'model') dismissSettings()
                                     else handleSettingsToggle('modelQuick')
                                 } : handleModelValueToggle}
-                                fastModeEnabled={displayedServiceTier === 'fast'}
+                                fastModeEnabled={missingTier ? undefined : displayedServiceTier === 'fast'}
+                                fastModeUnknown={missingTier}
                                 fastModeDisabled={settingsControlsDisabled}
                                 onFastModeToggle={onServiceTierChange
                                     ? () => handleServiceTierChange(displayedServiceTier === 'fast' ? 'standard' : 'fast')

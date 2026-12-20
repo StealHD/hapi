@@ -98,7 +98,8 @@ import SettingsShortcutsPage from '@/routes/settings/shortcuts'
 import SettingsVoicePage from '@/routes/settings/voice'
 import SettingsVoiceVoicesPage from '@/routes/settings/voice-voices'
 import SettingsVoiceAdvancedPage from '@/routes/settings/voice-advanced'
-import { projectInWorkspace } from '@hapi/protocol'
+import { canOpenWindowsProject, projectInWorkspace } from '@hapi/protocol'
+import { WindowsProjectLabels } from '@/components/WindowsProjectLabels'
 import { CodexProjectHistory } from '@/components/CodexProjectHistory'
 import SettingsMachinesPage from '@/routes/settings/machines'
 import SettingsAboutPage from '@/routes/settings/about'
@@ -590,10 +591,12 @@ function SessionPage() {
     const { machines: mentionMachines, isLoading: loadingMachines, error: machinesError } = useMachines(api, true)
     const machineOnline = loadingMachines || machinesError || !session?.metadata?.machineId
         ? undefined : mentionMachines.some(machine => machine.id === session.metadata?.machineId && machine.active)
-    const { status: desktopHistory, retry: retryDesktop, opening, archiveView } = useDesktopHistoryRecheck(
-        api, sessionId, session, refetchSession, refetchMessages, machineOnline, sseDisconnected
+    const projectMachine = desktop?.projectIndex ? mentionMachines.find(m => m.id === session?.metadata?.machineId) : undefined
+    const windowsProject = canOpenWindowsProject(projectMachine, session?.metadata)
+    const { status: desktopHistory, retry: retryDesktop, opening, archiveView, keepProjectChat } = useDesktopHistoryRecheck(
+        api, sessionId, session, refetchSession, refetchMessages, machineOnline, sseDisconnected, windowsProject
     )
-    const desktopOpenKey = desktop && !desktop.projectIndex && !desktop.missing && !desktopHistory && session?.active
+    const desktopOpenKey = desktop && (!desktop.projectIndex || windowsProject) && !desktop.missing && !desktopHistory && session?.active
         && session?.metadata?.lifecycleState !== 'archived' ? JSON.stringify([sessionId, desktop.home, session.metadata?.machineId, session.metadata?.codexSessionId]) : null
     const [desktopError, setDesktopError] = useState<string | null>(null)
     const recheckingSession = useRef<string | null>(null)
@@ -750,7 +753,7 @@ function SessionPage() {
         ? t('session.action.reopenCursorUnverified')
         : undefined
     const canOfferInactiveReopen = session && !desktopHistory
-        ? inactiveSessionCanResume(session, messages.length, cursorChatStoreStatus?.onDisk)
+        ? inactiveSessionCanResume(session, messages.length, cursorChatStoreStatus?.onDisk, windowsProject)
         : false
     const rawSendError = sendErrors[sessionId] ?? null
     const sendError: ComposerSendError | null = rawSendError
@@ -787,7 +790,7 @@ function SessionPage() {
         if (cached?.source === currentSessionId) {
             return { sessionId: await cached.target, resumed: true }
         }
-        if (!inactiveSessionCanResume(session, messages.length, cursorChatStoreStatus?.onDisk)) {
+        if (!inactiveSessionCanResume(session, messages.length, cursorChatStoreStatus?.onDisk, windowsProject)) {
             throw new ApiError(
                 t('chat.sendError.sessionInactive'),
                 409,
@@ -815,7 +818,7 @@ function SessionPage() {
                 'session_inactive',
             )
         }
-    }, [api, session, messages.length, cursorChatStoreStatus?.onDisk, t, addToast])
+    }, [api, session, messages.length, cursorChatStoreStatus?.onDisk, t, addToast, windowsProject])
 
     const handleSessionResolved = useCallback((resolvedSessionId: string) => {
         if (session) {
@@ -873,6 +876,8 @@ function SessionPage() {
         isSending,
     } = useSendMessage(api, sessionId, {
         isSessionThinking: session?.thinking ?? false,
+        windowsTurnId: windowsProject && session?.id === sessionId && desktop?.mode === 'background'
+            ? session?.agentState?.codexActiveTurnId ?? undefined : undefined,
         onSuccess: (sentSessionId) => {
             clearDraftsAfterSend(sentSessionId, sessionId)
             // 中文注释：一旦用户已经在 Hapi 内继续这个 Codex 会话，就清除"刚从 Codex 导入"的标记。
@@ -1129,15 +1134,18 @@ function SessionPage() {
         )
     }
 
-    if (desktop?.projectIndex && !session.active && !session.metadata?.conversationHistoryDiverged && !archiveView) {
-        const machine = mentionMachines.find(m => m.id === session.metadata?.machineId)
+    if (desktop?.projectIndex && !keepProjectChat && !session.metadata?.conversationHistoryDiverged && !archiveView) {
+        const machine = projectMachine
         const path = session.metadata?.path
         const canCreate = machine?.active && path && projectInWorkspace(path, machine.metadata?.workspaceRoots ?? [])
         return <CodexProjectHistory api={api} session={session} online={Boolean(machine?.active && machine.metadata?.projectIndexHome === desktop.home && !desktop.missing)} onBack={goBack}
+            windowsStatus={machine?.metadata?.platform === 'win32'
+                ? windowsProject ? desktopHistory ?? 'connecting' : 'history' : undefined}
+            onRetry={windowsProject ? retryDesktop : undefined}
             onNew={canCreate && machine ? () => void navigate({ to: '/sessions/new', search: { machineId: machine.id, directory: path } }) : undefined} />
     }
 
-    return (
+    const chat = (
         <SessionChat
             checkingSession={checkingSession}
             desktopHistory={desktopHistory}
@@ -1211,6 +1219,7 @@ function SessionPage() {
             }}
         />
     )
+    return desktop?.projectIndex ? <WindowsProjectLabels>{chat}</WindowsProjectLabels> : chat
 }
 
 function SessionDetailRoute() {

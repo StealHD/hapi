@@ -5,6 +5,7 @@ import type { Machine } from '@hapi/protocol/types'
 import { Store } from '../store'
 import { RpcRegistry } from '../socket/rpcRegistry'
 import { SyncEngine } from './syncEngine'
+import type { RpcGateway } from './rpcGateway'
 import { DesktopIndex } from './desktopIndex'
 import type { SessionCache } from './sessionCache'
 import type { MachineCache } from './machineCache'
@@ -17,9 +18,13 @@ const machine = { namespace: 'local', active: true, id: 'mac',
     metadata: { host: 'mac', platform: 'darwin', happyCliVersion: 'test', capabilities: [MACHINE_CAPABILITIES.CodexDesktop] }
 } as Machine
 
-function fixture() {
+function fixture(onDelivery?: (room: string) => void) {
     const store = new Store(':memory:')
-    const io = { of: () => ({ adapter: { rooms: new Map() }, to: () => ({ emit() {} }) }) }
+    const io = { of: (ns: string) => ({ adapter: { rooms: new Map() }, to: (room: string) => ({
+        emit(event: string, data: { body?: { t?: string } }) {
+            if (ns === '/cli' && event === 'update' && data?.body?.t === 'new-message') onDelivery?.(room)
+        }
+    }) }) }
     const engine = new SyncEngine(store, io as never, new RpcRegistry(), { broadcast() {} } as never)
     const sessions = (engine as unknown as { sessionCache: SessionCache }).sessionCache
     const close = () => { engine.stop(); store.close() }
@@ -27,6 +32,154 @@ function fixture() {
 }
 
 describe('Codex desktop index', () => {
+    it('opens one of 42 existing Windows project rows by ID, leaves an active session alone and fails closed on downgrade', async () => {
+        const { store, engine, sessions, close } = fixture()
+        try {
+            const ns = 'member'
+            const pc = 'windows'
+            const path = 'D:\\示例 项目'
+            const projects = [{ id: 'official', name: 'Test', roots: [path] }]
+            const catalog = { home, projects }
+            const metadata = { host: pc, platform: 'win32', happyCliVersion: 'test', workspaceRoots: [path],
+                workspaceRootsRestricted: true, projectIndexHome: home, codexProjects: catalog,
+                projectIndexStatus: { home, state: 'ready' }, capabilities: [MACHINE_CAPABILITIES.CodexProjectIndex] }
+            const register = (enabled: boolean) => {
+                engine.getOrCreateMachine(pc, enabled ? { ...metadata,
+                    capabilities: [...metadata.capabilities, MACHINE_CAPABILITIES.WindowsCodexDesktop] } : metadata, null, ns)
+                engine.handleMachineAlive({ machineId: pc, time: Date.now() })
+                return engine.getMachineByNamespace(pc, ns)!
+            }
+            const other = engine.getOrCreateSession('active', { path, host: pc, flavor: 'codex', machineId: pc,
+                codexSessionId: randomUUID() }, null, ns)
+            engine.handleSessionAlive({ sid: other.id, time: Date.now() })
+            const threads = Array.from({ length: 42 }, () => ({ ...thread(2), cwd: path, projectId: 'official' }))
+            const index = new DesktopIndex(store, sessions, {
+                async codexDesktop() { throw new Error('Must not replace the project index') },
+                async codexProjectIndex() { return { ...catalog, threads } },
+            }, { ...noopMachines, getMachineByNamespace: (id, namespace) => engine.getMachineByNamespace(id, namespace) })
+            await index.sync(register(false))
+            const ids = () => engine.getSessionsByNamespace(ns).map(s => s.id).sort()
+            const before = ids()
+            expect(before).toHaveLength(43)
+            const selected = engine.getSessionsByNamespace(ns).find(s => s.metadata?.codexSessionId === threads[0]!.id)!
+            expect(await engine.resumeSession(selected.id, ns)).toMatchObject({ code: 'resume_unavailable' })
+            const calls: unknown[] = []
+            const rpc = (engine as unknown as { rpcGateway: RpcGateway }).rpcGateway
+            rpc.codexDesktop = async (id, request) => {
+                calls.push([id, request])
+                engine.handleSessionAlive({ sid: selected.id, time: Date.now() })
+                engine.handleSessionReady({ sid: selected.id, time: Date.now() })
+                return true
+            }
+            await index.sync(register(true))
+            expect(ids()).toEqual(before)
+            expect(calls).toHaveLength(0)
+            expect(engine.canControlProject(selected)).toBe(true)
+            engine.handleMachineAlive({ machineId: pc, time: Date.now(), desktopActivity: { home, running: [threads[0]!.id] } })
+            expect(engine.getSession(selected.id)?.desktopRunning).toBe(true)
+            await expect(engine.watchCodexDesktop(selected.id, 'unrelated')).rejects.toThrow()
+            await Promise.all([engine.watchCodexDesktop(selected.id, ns), engine.watchCodexDesktop(selected.id, ns)])
+            expect(calls).toEqual([[pc, { action: 'open', sessionId: selected.id, threadId: threads[0]!.id, home }]])
+            expect(engine.getSession(other.id)?.active).toBe(true)
+            expect(engine.getSession(other.id)?.metadata?.codexDesktop).toBeUndefined()
+            expect(engine.getSession(selected.id)?.metadata?.codexDesktop?.projectIndex).toBe(true)
+            register(false)
+            await expect(engine.watchCodexDesktop(selected.id, ns)).rejects.toThrow()
+            await expect(engine.sendMessage(selected.id, { text: 'denied' })).rejects.toThrow('read-only')
+            await expect(engine.abortSession(selected.id)).rejects.toThrow('read-only')
+            await expect(engine.checkPermissionControl(selected.id, 'old')).rejects.toThrow('read-only')
+            expect(await engine.steerQueuedMessage(selected.id, 'old')).toMatchObject({ status: 'failed' })
+            expect(store.messages.getAllMessages(selected.id)).toHaveLength(0)
+            expect(ids()).toEqual(before)
+            index.stop()
+        } finally { close() }
+    })
+
+    it.each(['same', 'changed', 'stale', 'missing'] as const)(
+        'pins Windows follow-up retries to the displayed turn: %s', async scenario => {
+            const { engine, store, close } = fixture()
+            try {
+                const path = 'D:\\Test'
+                engine.getOrCreateMachine('pc', {
+                    host: 'pc', platform: 'win32', happyCliVersion: 'test', workspaceRoots: [path],
+                    workspaceRootsRestricted: true, projectIndexHome: home, projectIndexStatus: { state: 'ready', home },
+                    codexProjects: { home, projects: [{ id: 'p', name: 'Test', roots: [path] }] },
+                    capabilities: [MACHINE_CAPABILITIES.CodexProjectIndex, MACHINE_CAPABILITIES.WindowsCodexDesktop]
+                }, null, 'member')
+                engine.handleMachineAlive({ machineId: 'pc', time: Date.now() })
+                const row = engine.getOrCreateSession('input', {
+                    path, host: 'pc', flavor: 'codex', machineId: 'pc', codexSessionId: randomUUID(),
+                    codexDesktop: { home, projectIndex: true, mode: 'background', projectId: 'p', updatedAt: 1, createdAt: 1 }
+                }, { requests: {}, completedRequests: {}, steeringActive: true, codexActiveTurnId: 'A' }, 'member')
+                engine.handleSessionAlive({ sid: row.id, time: Date.now(), thinking: true })
+                const targets: Array<string | undefined> = []
+                engine['rpcGateway'].steerQueuedMessage = async (id, _local, options) => {
+                    targets.push(options?.expectedTurnId)
+                    if (scenario === 'changed') engine.getSession(id)!.agentState!.codexActiveTurnId = 'B'
+                    return { steered: false, error: 'Message not queued' }
+                }
+                const expectedTurnId = scenario === 'missing' ? undefined : scenario === 'stale' ? 'before' : 'A'
+                await engine.sendMessage(row.id, { text: 'clarify', deliveryMode: 'steer', localId: 'one', expectedTurnId })
+                await engine['followUpSteerChains'].get(row.id)
+                expect(targets).toEqual(scenario === 'same' ? ['A', 'A'] : scenario === 'changed' ? ['A'] : [])
+                expect(store.messages.getUninvokedLocalMessages(row.id).map(m => m.localId)).toEqual(['one'])
+                expect(await engine.steerQueuedMessage(row.id, 'one', { expectedTurnId: 'old' })).toMatchObject({ status: 'failed' })
+                expect(await engine.steerQueuedMessage(row.id, 'one')).toMatchObject({ status: 'failed' })
+                expect(targets.length).toBe(scenario === 'same' ? 2 : scenario === 'changed' ? 1 : 0)
+            } finally { close() }
+        })
+
+    it.each(['downgrade', 'project removed', 'home changed', 'offline'] as const)(
+        'revalidates Windows mature and reconnect delivery after %s, without delaying Mac rows', reason => {
+            const sent: string[] = []
+            const { store, engine, close } = fixture(room => sent.push(room))
+            try {
+                const ns = 'member'
+                const path = 'D:\\Test'
+                const pc = 'windows'
+                const metadata = { host: pc, platform: 'win32', happyCliVersion: 'test', workspaceRoots: [path],
+                    workspaceRootsRestricted: true, projectIndexHome: home,
+                    codexProjects: { home, projects: [{ id: 'p', name: 'Test', roots: [path] }] },
+                    projectIndexStatus: { state: 'ready', home },
+                    capabilities: [MACHINE_CAPABILITIES.CodexProjectIndex, MACHINE_CAPABILITIES.WindowsCodexDesktop] }
+                const register = () => {
+                    engine.getOrCreateMachine(pc, metadata, null, ns)
+                    engine.handleMachineAlive({ machineId: pc, time: Date.now() })
+                }
+                register()
+                const desktop = { home, updatedAt: 1, createdAt: 1 }
+                const win = engine.getOrCreateSession('win', { path, host: pc, machineId: pc, flavor: 'codex',
+                    codexSessionId: randomUUID(), codexDesktop: { ...desktop, projectIndex: true, projectId: 'p' } }, null, ns)
+                const mac = engine.getOrCreateSession('mac', { path: '/work', host: 'mac', machineId: 'mac',
+                    flavor: 'codex', codexSessionId: randomUUID(), codexDesktop: desktop }, null, ns)
+                const payload = { role: 'user', content: { type: 'text', text: 'scheduled' } }
+                for (const session of [win, mac]) {
+                    engine.handleSessionAlive({ sid: session.id, time: Date.now() })
+                    store.messages.addMessage(session.id, payload, 'scheduled-'+session.id, Date.now() - 100)
+                }
+                const read = (id: string) => engine.getDeliverableMessagesAfter(id, { afterSeq: 0, limit: 10, now: Date.now() })
+                expect(read(win.id)).toHaveLength(1)
+                if (reason === 'offline') engine['machineCache'].expireInactive(Date.now() + 50_000)
+                else engine.getOrCreateMachine(pc, { ...metadata, ...(reason === 'downgrade'
+                    ? { capabilities: [MACHINE_CAPABILITIES.CodexProjectIndex] }
+                    : reason === 'home changed' ? { projectIndexHome: 'b'.repeat(64) } : { workspaceRoots: [] }) }, null, ns)
+                expect(engine.canControlProject(win)).toBe(false)
+                engine['expireInactive']()
+                expect(sent).toEqual(['session:' + mac.id])
+                expect(read(win.id)).toEqual([])
+                expect(read(mac.id)).toHaveLength(1)
+                expect(store.messages.getMatureScheduledMessages(Date.now())).toHaveLength(2)
+                register()
+                sent.length = 0
+                engine['expireInactive']()
+                expect(sent.filter(room => room === 'session:' + win.id)).toHaveLength(1)
+                expect(read(win.id)).toHaveLength(1)
+                store.messages.markMessagesInvoked(win.id, ['scheduled-' + win.id], Date.now())
+                engine['expireInactive']()
+                expect(sent.filter(room => room === 'session:' + win.id)).toHaveLength(1)
+            } finally { close() }
+        })
+
     it('reports native execution without activating, reading, touching or controlling a session', () => {
         const { engine, sessions, store, close } = fixture()
         try {

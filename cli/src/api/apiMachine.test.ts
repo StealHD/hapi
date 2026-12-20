@@ -51,6 +51,7 @@ vi.mock('../modules/common/opencodeSessions', () => ({
 }))
 
 const projectWorkspace = vi.hoisted(() => ({
+    desktop: vi.fn(),
     enabled: vi.fn(() => false),
     selectedHome: vi.fn((): string | null => null),
     roots: vi.fn(),
@@ -64,6 +65,7 @@ vi.mock('@/member/projectPreferences', async importOriginal => ({
 }))
 
 vi.mock('@/member/projectReader', () => ({
+    windowsDesktopSource: projectWorkspace.desktop,
     projectWorkspaceRoots: projectWorkspace.roots,
     refreshProjectWorkspaceRoots: projectWorkspace.refresh,
     closeProjectReader: vi.fn(),
@@ -850,6 +852,51 @@ describe('ApiMachineClient SpawnHappySession handler', () => {
             }))
         } finally {
             client.shutdown()
+        }
+    })
+
+    it('adds Windows control only for a verified source, preserving other capabilities when withdrawn', async () => {
+        const win = await import('@/member/windowsDesktop')
+        const pilot = vi.spyOn(win, 'windowsDesktopPilot').mockReturnValue(true)
+        vi.stubEnv('HAPI_SENMORA_CLIENT_TAG', 'client-v0.0.1')
+        vi.stubEnv('HAPI_HOME', workspaceRoot)
+        projectWorkspace.enabled.mockReturnValue(true)
+        projectWorkspace.selectedHome.mockReturnValue(workspaceRoot)
+        projectWorkspace.roots.mockReturnValue([{ directory: workspaceRoot, realPath: realpathSync(workspaceRoot) }])
+        const machine = makeMachine('windows-test')
+        const initial = ['codexProjectIndex', 'agent-availability']
+        machine.metadata = { host: 'pc', platform: 'win32', happyCliVersion: 'test', capabilities: initial }
+        const client = new ApiMachineClient('cli-token', machine)
+        const internal = client as unknown as { socket: unknown; refreshProjectWorkspace(): Promise<void>; workspaceMetadata(): { capabilities: string[] } }
+        internal.socket = { connected: true, emit: vi.fn(), close: vi.fn() }
+        const update = vi.spyOn(client, 'updateMachineMetadata').mockImplementation(async handler => {
+            machine.metadata = handler(machine.metadata)
+        })
+        try {
+            await internal.refreshProjectWorkspace()
+            expect(internal.workspaceMetadata().capabilities).toEqual(initial)
+            projectWorkspace.desktop.mockReturnValue({ home: workspaceRoot, binary: 'C:\\Apps\\codex.exe' })
+            await internal.refreshProjectWorkspace()
+            await vi.waitFor(() => expect(machine.metadata?.capabilities).toEqual([...initial, 'windows-codex-desktop-v1']))
+            pilot.mockReturnValue(false)
+            await internal.refreshProjectWorkspace()
+            await vi.waitFor(() => expect(machine.metadata?.capabilities).toEqual(initial))
+            pilot.mockReturnValue(true)
+            await internal.refreshProjectWorkspace()
+            await vi.waitFor(() => expect(machine.metadata?.capabilities).toEqual([...initial, 'windows-codex-desktop-v1']))
+            projectWorkspace.desktop.mockReturnValue(undefined)
+            await internal.refreshProjectWorkspace()
+            await vi.waitFor(() => expect(machine.metadata?.capabilities).toEqual(initial))
+            expect(machine.metadata?.capabilities).not.toContain('codexDesktop')
+        } finally {
+            client.shutdown()
+            update.mockRestore()
+            pilot.mockRestore()
+            projectWorkspace.enabled.mockReturnValue(false)
+            projectWorkspace.selectedHome.mockReturnValue(null)
+            projectWorkspace.roots.mockReset()
+            projectWorkspace.desktop.mockReset()
+            vi.unstubAllEnvs()
         }
     })
 

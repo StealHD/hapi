@@ -465,7 +465,7 @@ export function createCliRoutes(
         const metadata = resolved.session.metadata
         if (!matchesRunner(metadata, c.get('runnerMachineId'))) return c.json({ error: 'Machine access denied' }, 403)
         if (resolved.sessionId !== id || metadata?.flavor !== 'codex' || !metadata.machineId || !metadata.codexSessionId
-            || !metadata.codexDesktop || metadata.codexDesktop.projectIndex || metadata.codexDesktop.missing
+            || !metadata.codexDesktop || (metadata.codexDesktop.projectIndex && !engine.canControlProject(resolved.session)) || metadata.codexDesktop.missing
             || metadata.codexRuntime || metadata.lifecycleState === 'archived') {
             return c.json({ error: 'Codex desktop session unavailable' }, 409)
         }

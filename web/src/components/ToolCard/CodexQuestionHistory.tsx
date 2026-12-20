@@ -1,7 +1,7 @@
-import { isObject } from '@hapi/protocol'
+import { codexQuestionRequestId, isObject } from '@hapi/protocol'
 import { useQuestionLocator } from './PermissionControl'
 import { useTranslation } from '@/lib/use-translation'
-import type { ChatToolCall } from '@/chat/types'
+import type { ChatBlock, ChatToolCall } from '@/chat/types'
 import { isAsyncRequestUserInput, parseRequestUserInputAnswers, parseRequestUserInputInput } from './requestUserInput'
 
 function nativeResult(value: unknown) {
@@ -43,21 +43,57 @@ function PendingQuestionLink({ text, onClick }: { text: string; onClick: () => v
     )
 }
 
-export function CodexQuestionHistory({ tool }: { tool: ChatToolCall }) {
-    const locate = useQuestionLocator()
-    const target = isPendingCodexQuestion(tool) ? tool.permission?.id : undefined
+function questionHistory(tool: ChatToolCall) {
     const { questions } = parseRequestUserInputInput(tool.input)
-    if (!questions.length) return null
     // A queued or unconfirmed local choice is not evidence of an answer.
     const result = nativeResult(tool.result)
     const receipt = (tool.permission?.status === 'resolved' ? tool.permission.answers : undefined)
         ?? (result?.status === 'resolved' ? result.answers : undefined)
     const answers = parseRequestUserInputAnswers(receipt, questions)
+    return questions.map(question => {
+        const answer = answers?.[question.id]
+        const text = answer && [...answer.selected, answer.userNote].filter(Boolean).join('\n')
+        return { question, text }
+    })
+}
+
+// Keep the canonical timeline, search results and native receipts intact. A
+// partial page or concise view may contain only the user entry, so require
+// every line of the exact answer batch to be shown by a matching card.
+export function hideWindowsAnswerEchoes(blocks: ChatBlock[], threadId: string): ChatBlock[] {
+    const cards = new Map<string, number>()
+    const rendered: string[] = []
+    const visible = blocks.filter(block => {
+        if (block.kind === 'tool-call' && isHistoricalCodexQuestion(block.tool)) {
+            const [row] = questionHistory(block.tool)
+            if (row?.text && block.tool.id === codexQuestionRequestId(threadId, row.question.id)) {
+                cards.set(block.tool.id + ':answer', rendered.length)
+                rendered.push(row.question.question + '\n' + row.text)
+            }
+        }
+        if (block.kind !== 'user-text' || !block.localId || block.attachments?.length) return true
+        const start = cards.get(block.localId)
+        if (start === undefined) return true
+        let remaining = block.text
+        for (let i = start; i < rendered.length; i++) {
+            const pair = rendered[i]!
+            if (remaining === pair) return false
+            if (!remaining.startsWith(pair + '\n\n')) break
+            remaining = remaining.slice(pair.length + 2)
+        }
+        return true
+    })
+    return visible.length === blocks.length ? blocks : visible
+}
+
+export function CodexQuestionHistory({ tool }: { tool: ChatToolCall }) {
+    const locate = useQuestionLocator()
+    const target = isPendingCodexQuestion(tool) ? tool.permission?.id : undefined
+    const rows = questionHistory(tool)
+    if (!rows.length) return null
     return (
         <div data-hapi-source-message-id={`tool-call:${tool.id}`} className="space-y-2 whitespace-pre-wrap break-words">
-            {questions.map(question => {
-                const answer = answers?.[question.id]
-                const text = answer && [...answer.selected, answer.userNote].filter(Boolean).join('\n')
+            {rows.map(({ question, text }) => {
                 return (
                     <div key={question.id}>
                         {target && locate ? (

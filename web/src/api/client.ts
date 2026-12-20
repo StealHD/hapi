@@ -1003,6 +1003,7 @@ export class ApiClient {
         attachments?: AttachmentMetadata[],
         scheduledAt?: number | null,
         deliveryMode?: MessageDeliveryMode,
+        expectedTurnId?: string,
     ): Promise<void> {
         // No explicit mode: the hub applies its follow-up default. Hubs that do
         // not advertise one reject `default`, so ask those to queue instead.
@@ -1016,6 +1017,7 @@ export class ApiClient {
                 attachments: attachments ?? undefined,
                 scheduledAt: scheduledAt ?? undefined,
                 deliveryMode: resolvedDeliveryMode,
+                ...(expectedTurnId && resolvedDeliveryMode !== 'queue' ? { expectedTurnId } : {}),
             })
         })
     }
@@ -1038,10 +1040,10 @@ export class ApiClient {
         return response as CancelMessageResponse
     }
 
-    async steerMessage(sessionId: string, messageId: string): Promise<SteerQueuedMessageResponse> {
+    async steerMessage(sessionId: string, messageId: string, expectedTurnId?: string): Promise<SteerQueuedMessageResponse> {
         const response = await this.request(
             `/api/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}/steer`,
-            { method: 'POST' }
+            { method: 'POST', ...(expectedTurnId ? { body: JSON.stringify({ expectedTurnId }) } : {}) }
         )
         return response as SteerQueuedMessageResponse
     }

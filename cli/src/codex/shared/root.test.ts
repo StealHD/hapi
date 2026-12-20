@@ -33,6 +33,7 @@ vi.mock('../codexAppServerClient', () => ({
         async initialize() { this.initialized = true; }
         isInitialized() { return this.initialized; }
         async disconnect() { this.initialized = false; }
+        async listModels() { return { data: [{ id: 'mock', serviceTiers: [{ id: 'priority', name: 'Fast' }] }] }; }
         async request(method: string, params: Record<string, unknown> = {}) {
             if (method === 'thread/read' || method === 'thread/resume') return { ...this.settings, thread: structuredClone(this.thread) };
             if (method === 'thread/list') return { data: [] };
@@ -76,9 +77,10 @@ afterEach(async () => {
 });
 
 async function fixture(opts?: { hubArchived?: boolean; end?: RootHost['end']; create?: RootHost['create'];
-    desktopWake?: RootHost['desktopWake']; directory?: string;
+    desktopWake?: RootHost['desktopWake']; windowsDesktop?: RootHost['windowsDesktop']; directory?: string;
     attached?: boolean; beforeSubscribe?: RootHost['beforeSubscribe']; validateHistory?: RootHost['validateHistory']; initialState?: AgentState;
-    desktop?: RootHost['desktop']; resumeSettings?: Record<string, unknown>; metadata?: Partial<Metadata>; turns?: NativeTurn[]; metadataFlushed?: boolean }) {
+    desktop?: RootHost['desktop']; resumeSettings?: Record<string, unknown>; metadata?: Partial<Metadata>; turns?: NativeTurn[]; metadataFlushed?: boolean;
+    preview?: Record<string, unknown> }) {
     const directory = opts?.directory ?? await mkdtemp(join(tmpdir(), 'hapi-shared-root-'));
     let state: AgentState = opts?.initialState ?? { steeringActive: true };
     let metadata: Metadata = { path: directory, host: 'test', flavor: 'codex', ...opts?.metadata };
@@ -98,7 +100,7 @@ async function fixture(opts?: { hubArchived?: boolean; end?: RootHost['end']; cr
         sessionId: 'sid', getMetadata: () => metadata,
         hubArchived: opts?.hubArchived ?? false,
         updateMetadata: (fn: (value: Metadata) => Metadata) => { metadata = fn(metadata); },
-        updateAgentState: updateState, keepAlive() {},
+        updateAgentState: updateState, keepAlive: vi.fn(),
         onUserMessage: (callback: Parameters<ApiSessionClient['onUserMessage']>[0]) => { userMessage = callback; },
         onCancelQueuedMessage() {},
         onRetryQueuedMessage: (callback: Parameters<ApiSessionClient['onRetryQueuedMessage']>[0]) => { retryMessage = callback; },
@@ -115,11 +117,13 @@ async function fixture(opts?: { hubArchived?: boolean; end?: RootHost['end']; cr
     const root = new SharedCodexRoot({ session, sessionInfo: { agentState: state }, workingDirectory: directory } as SessionBootstrapResult, {
         directory, generation: 'test', endpoint: 'mock', settingsFor: () => undefined,
         create: opts?.create ?? (async () => { throw new Error('Unexpected root creation'); }),
-        attached: opts?.attached, desktop: opts?.desktop, desktopWake: opts?.desktopWake, beforeSubscribe: opts?.beforeSubscribe, validateHistory: opts?.validateHistory,
+        attached: opts?.attached, desktop: opts?.desktop, desktopWake: opts?.desktopWake, windowsDesktop: opts?.windowsDesktop,
+        beforeSubscribe: opts?.beforeSubscribe, validateHistory: opts?.validateHistory,
         end
     } satisfies RootHost);
     cleanups.push(async () => { await root.close(false); await rm(directory, { recursive: true, force: true }); });
     await root.prepare();
+    if (opts?.preview) Object.assign((root.client as unknown as { thread: object }).thread, opts.preview);
     if (opts?.turns) (root.client as unknown as { thread: { turns: NativeTurn[] } }).thread.turns = opts.turns;
     await root.bind('thread', { ...(opts?.desktop === 'view' ? {} : { model: 'mock' }), thread: { turns: [] }, ...opts?.resumeSettings },
         (opts?.attached ?? false) && opts?.desktop !== 'view');
@@ -637,6 +641,189 @@ describe('async question delivery', () => {
         expect(f.wake.wake).toHaveBeenCalledTimes(3);
         expect(f.state().requests?.[q.id].desktopAnswer).toBe('unconfirmed');
     });
+
+    it.each(['working', 'lost wake', 'edited queue', 'unverified desktop'] as const)(
+        'accepts one phone answer on a normally opened Windows desktop: %s', async situation => {
+            const wake = {
+                check: vi.fn(async () => situation !== 'unverified desktop'),
+                wake: vi.fn(async () => { if (situation === 'lost wake') throw new Error('no confirmation'); })
+            };
+            const turn = { id: 'turn', status: 'interrupted', completedAt: null, durationMs: null, items: [item] };
+            const f = await fixture({ attached: true, desktop: 'view', desktopWake: wake,
+                windowsDesktop: { source: { home: 'fixture', binary: 'codex.exe' }, authorize: async () => {} },
+                turns: [turn] });
+            await f.root.activate();
+            const real = f.root.client.request.bind(f.root.client);
+            const rpc = vi.spyOn(f.root.client, 'request').mockImplementation(async (method, params) => {
+                if (method === 'thread/resume') throw new Error('thread already has an active writer');
+                return real(method, params);
+            });
+            const send = f.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!;
+            if (situation === 'unverified desktop') {
+                await expect(send(answer)).rejects.toMatchObject({ code: 'desktop_control_unavailable' });
+                expect(f.native.queue).toHaveLength(0);
+                expect(wake.wake).not.toHaveBeenCalled();
+                return;
+            }
+            await expect(send(answer)).resolves.toMatchObject({ status: 'queued' });
+            expect(wake.wake).toHaveBeenCalledOnce();
+            await send(answer);
+            expect(f.native.queue).toHaveLength(1);
+            expect(f.state().completedRequests?.[q.id]).toBeUndefined();
+            const queued = f.native.queue[0];
+            if (situation === 'edited queue') queued.input = [{ type: 'text', text: 'different' }];
+            vi.useFakeTimers();
+            for (const seconds of [3, 6, 9, 60]) {
+                vi.setSystemTime(Date.now() + seconds * 1000);
+                await f.root.pollDesktop();
+            }
+            expect(wake.wake).toHaveBeenCalledTimes(situation === 'edited queue' ? 1 : 3);
+            expect(f.native.queue).toHaveLength(1);
+            expect(f.state().requests?.[q.id]?.desktopAnswer).toBe('unconfirmed');
+            if (situation === 'edited queue') return;
+            f.native.queue.length = 0;
+            f.native.thread.turns[0].status = 'completed';
+            f.native.thread.turns.push({ id: 'receipt', status: 'completed', items: [
+                { type: 'userMessage', id: 'native', clientId: queued.clientUserMessageId, content: queued.input }
+            ] });
+            await f.root.pollDesktop();
+            expect(f.state().completedRequests?.[q.id]).toMatchObject({ status: 'resolved', answers: answer.answers });
+            expect(f.root.desktopMode).toBe('view');
+            expect(rpc.mock.calls.filter(([m]) => m === 'thread/queue/add')).toHaveLength(1);
+            expect(rpc.mock.calls.some(([m]) => ['turn/start', 'turn/interrupt', 'turn/steer', 'thread/queue/delete'].includes(m))).toBe(false);
+        });
+
+    it('returns to view after a second Windows answer despite a retired first answer with a lost receipt', async () => {
+        const windowsDesktop = { source: { home: 'fixture', binary: 'codex.exe' }, authorize: async () => {} };
+        const first = await fixture({ attached: true, desktop: 'view', windowsDesktop,
+            turns: [{ id: 'turn', status: 'completed', items: [item] }] });
+        await first.root.activate();
+        const busy = (f: typeof first) => {
+            const real = f.root.client.request.bind(f.root.client);
+            return vi.spyOn(f.root.client, 'request').mockImplementation(async (method, params) => {
+                if (method === 'thread/resume') throw new Error('thread already has an active writer');
+                return real(method, params);
+            });
+        };
+        const original = busy(first);
+        await expect(first.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!(answer)).resolves.toMatchObject({ status: 'queued' });
+        const missing = first.native.queue.shift()!;
+        await first.root.pollDesktop();
+        expect(first.state().requests?.[q.id].desktopAnswer).toBe('unconfirmed');
+        await first.root.close(false);
+
+        // A different native turn supersedes the unanswered first question while the reader is offline.
+        const f = await fixture({ attached: true, desktop: 'view', windowsDesktop, directory: first.metadata().path,
+            turns: [...first.native.thread.turns, { id: 'second', status: 'completed', items: [followUp] }] });
+        await f.root.activate();
+        const resumed = busy(f);
+        expect(f.state().requests?.[second.id]?.desktopAnswer).toBe('ready');
+        expect((await f.ledger()).answers[missing.clientUserMessageId]?.retired).toBe(true);
+        const secondAnswer = { id: second.id, answers: { [second.questionItemId]: { answers: ['Local'] } } };
+        await expect(f.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!(secondAnswer)).resolves.toMatchObject({ status: 'queued' });
+        const accepted = f.native.queue.shift()!;
+        f.native.thread.turns.push({ id: 'receipt', status: 'completed', items: [
+            { type: 'userMessage', id: 'native', clientId: accepted.clientUserMessageId, content: accepted.input }
+        ] });
+        f.native.queue.push(missing);
+        await f.root.pollDesktop();
+        expect(f.state().completedRequests?.[second.id]).toMatchObject({ status: 'resolved', answers: secondAnswer.answers });
+        expect(f.root.desktopMode).toBe('queue');
+        expect(f.native.queue).toEqual([missing]);
+        f.native.queue.shift();
+        await f.root.pollDesktop();
+        expect(f.root.desktopMode).toBe('view');
+        expect((await f.ledger()).answers[missing.clientUserMessageId]?.retired).toBe(true);
+        expect(f.state().completedRequests?.[q.id]?.status).not.toBe('resolved');
+        const calls = [...original.mock.calls, ...resumed.mock.calls];
+        expect(calls.filter(([m]) => m === 'thread/queue/add')).toHaveLength(2);
+        expect(calls.some(([m]) => ['thread/queue/delete', 'turn/start', 'turn/steer'].includes(m))).toBe(false);
+    });
+
+    it.each(['late', 'in progress', 'other input', 'lost queue item', 'no receipt', 'mac'] as const)(
+        'only returns a Windows reader to view after a settled native answer: %s', async outcome => {
+            const windows = outcome !== 'mac';
+            const f = await fixture({ attached: true, desktop: 'view',
+                ...(windows
+                    ? { windowsDesktop: { source: { home: 'fixture', binary: 'codex.exe' }, authorize: async () => {} } }
+                    : { desktopWake: { check: async () => true, wake: async () => {} } }),
+                turns: [{ id: 'turn', status: 'completed', items: [item] }] });
+            await f.root.activate();
+            const real = f.root.client.request.bind(f.root.client);
+            const rpc = vi.spyOn(f.root.client, 'request').mockImplementation(async (method, params) => {
+                if (method === 'thread/resume') throw new Error('thread already has an active writer');
+                return real(method, params);
+            });
+            const send = f.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!;
+            await expect(send(answer)).resolves.toEqual({ ok: true, status: 'queued' });
+            expect(f.root.desktopMode).toBe('queue');
+            const queued = f.native.queue[0];
+            if (windows) {
+                vi.useFakeTimers();
+                vi.setSystemTime(Date.now() + 61_000);
+                await f.root.pollDesktop();
+                expect(f.state().requests?.[q.id].desktopAnswer).toBe('unconfirmed');
+                await expect(send(answer)).resolves.toEqual({ ok: true, status: 'unconfirmed' });
+                expect(f.native.queue).toHaveLength(1);
+                expect(f.state().completedRequests?.[q.id]).toBeUndefined();
+                expect(f.root.desktopMode).toBe('queue');
+                expect(rpc.mock.calls.filter(([m]) => m === 'thread/resume')).toHaveLength(2);
+            }
+            if (outcome !== 'no receipt') f.native.queue.length = 0;
+            if (outcome === 'other input') {
+                f.native.queue.push({ id: 'prior', clientUserMessageId: 'another', input: [{ type: 'text', text: 'other' }] });
+            }
+            const receipt = !['lost queue item', 'no receipt'].includes(outcome);
+            if (receipt) f.native.thread.turns.push({ id: 'received', status: outcome === 'in progress' ? 'inProgress' : 'completed',
+                items: [{ type: 'userMessage', id: 'native', clientId: queued.clientUserMessageId, content: queued.input }] });
+            await f.root.pollDesktop();
+            if (outcome === 'in progress') {
+                expect(f.root.desktopMode).toBe('queue');
+                f.native.thread.turns[1].status = 'completed';
+                await f.root.pollDesktop();
+            }
+            if (receipt) expect(f.state().completedRequests?.[q.id]).toMatchObject({ status: 'resolved', answers: answer.answers });
+            else expect(f.state().completedRequests?.[q.id]).toBeUndefined();
+            expect(f.root.desktopMode).toBe(windows && receipt && outcome !== 'other input' ? 'view' : 'queue');
+            expect(rpc.mock.calls.filter(([m]) => m === 'thread/queue/add')).toHaveLength(1);
+            expect(rpc.mock.calls.some(([m]) => ['thread/queue/start', 'turn/start', 'turn/steer', 'turn/interrupt', 'thread/queue/delete'].includes(m))).toBe(false);
+        });
+
+    it.each(['released', 'replaced', 'edited', 'other head', 'uncertain'] as const)(
+        'checks a Windows answer still pending after a long-held writer: %s', async outcome => {
+            const f = await fixture({ attached: true, desktop: 'view',
+                windowsDesktop: { source: { home: 'fixture', binary: 'codex.exe' }, authorize: async () => {} },
+                turns: [{ id: 'turn', status: 'completed', items: [item] }] });
+            await f.root.activate();
+            let busy = true;
+            const real = f.root.client.request.bind(f.root.client);
+            const rpc = vi.spyOn(f.root.client, 'request').mockImplementation(async (method, params) => {
+                if (method === 'thread/resume' && busy) {
+                    if (outcome === 'uncertain') throw new Error('connection lost');
+                    throw new Error('thread already has an active writer');
+                }
+                return real(method, params);
+            });
+            await f.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!(answer);
+            const resumes = () => rpc.mock.calls.filter(([method]) => method === 'thread/resume').length;
+            vi.useFakeTimers();
+            for (const seconds of [3, 6, 10, 50]) {
+                vi.setSystemTime(Date.now() + seconds * 1000);
+                await f.root.pollDesktop();
+            }
+            expect(f.native.queue).toHaveLength(1);
+            const before = resumes();
+            if (outcome === 'replaced') f.native.queue[0].id = 'replacement';
+            if (outcome === 'edited') f.native.queue[0].input = [{ type: 'text', text: 'different' }];
+            if (outcome === 'other head') f.native.queue.unshift({ ...f.native.queue[0], id: 'other', clientUserMessageId: 'external' });
+            busy = false;
+            vi.setSystemTime(Date.now() + 30_000);
+            await f.root.pollDesktop();
+            expect(resumes()).toBe(before + (outcome === 'released' ? 1 : 0));
+            if (outcome === 'released') expect(f.root.desktopMode).toBe('background');
+            expect(f.state().completedRequests?.[q.id]?.status).not.toBe('resolved');
+            expect(rpc.mock.calls.filter(([method]) => method === 'thread/queue/add')).toHaveLength(1);
+        });
 
     it('never wakes the Mac for a changed question or a missing binding', async () => {
         const f = await desktop();
@@ -1216,6 +1403,102 @@ it('keeps the active round measurable when only the hub reconnects', async () =>
     });
 
 describe('desktop controls', () => {
+    const windowsDesktop = { source: { home: 'fixture', binary: 'codex.exe' }, authorize: async () => {} };
+
+    it('keeps Mac previews and settings independent from Windows project controls', async () => {
+        const f = await fixture({ attached: true, desktop: 'view', preview: {
+            model: 'preview-only', reasoningEffort: 'max', serviceTier: 'priority', updatedAt: 1
+        } });
+        await f.root.activate();
+        Object.assign(f.native.thread, { reasoningEffort: 'high' });
+        await f.root.pollDesktop();
+        expect(vi.mocked(f.session.keepAlive).mock.lastCall?.[2]).not.toHaveProperty('model', 'preview-only');
+        expect(f.state()).not.toHaveProperty('codexSessionTokens');
+        const native = f.root.client.request.bind(f.root.client);
+        const busy = vi.spyOn(f.root.client, 'request').mockImplementation(async (method, params) => {
+            if (method === 'thread/resume') throw new Error('thread already has an active writer');
+            return native(method, params);
+        });
+        f.submit('hello', 'queued-mobile');
+        await vi.waitFor(() => expect(f.native.queue).toHaveLength(1));
+        await expect(f.rpc.get(RPC_METHODS.SetSessionConfig)!({ collaborationMode: 'plan' }))
+            .rejects.toMatchObject({ code: 'desktop_control_unavailable' });
+        expect(busy.mock.calls.filter(([method]) => method === 'thread/resume')).toHaveLength(1);
+    });
+
+    it('reports the Windows root preview without acquiring a writer and follows effort changes even at the same timestamp', async () => {
+        const f = await fixture({ attached: true, desktop: 'view', windowsDesktop, preview: {
+            model: 'gpt-6.3-astra', reasoningEffort: 'max', updatedAt: 1,
+            permissionMode: 'yolo', serviceTier: 'priority', collaborationMode: { mode: 'plan' }
+        } });
+        const request = vi.spyOn(f.root.client, 'request');
+        await f.root.activate();
+        const report = () => vi.mocked(f.session.keepAlive).mock.lastCall?.[2];
+        expect(report()).toEqual({ model: 'gpt-6.3-astra', modelReasoningEffort: 'max', serviceTier: 'fast' });
+        Object.assign(f.native.thread, { reasoningEffort: 'high' });
+        await f.root.pollDesktop();
+        expect(report()?.modelReasoningEffort).toBe('high');
+        Object.assign(f.native.thread, { model: 'other', reasoningEffort: null, updatedAt: 2 });
+        await f.root.pollDesktop();
+        expect(report()).toEqual({ model: 'other', modelReasoningEffort: null, serviceTier: 'fast' });
+        expect(request.mock.calls.some(([method]) => ['thread/resume', 'thread/settings/update'].includes(method))).toBe(false);
+    });
+
+    it('rechecks Windows ownership on an explicit mode choice in queue, with no deferred setting or duplicated input', async () => {
+        const f = await fixture({ attached: true, desktop: 'view', windowsDesktop, preview: { model: 'mock', reasoningEffort: 'max' } });
+        await f.root.activate();
+        let busy = true;
+        const original = f.root.client.request.bind(f.root.client);
+        const request = vi.spyOn(f.root.client, 'request').mockImplementation(async (method, params) => {
+            if (method === 'thread/resume' && busy) throw new Error('thread already has an active writer');
+            return original(method, params);
+        });
+        f.submit('hello', 'queued-mobile');
+        await vi.waitFor(() => expect(f.native.queue).toHaveLength(1));
+        expect(f.root.desktopMode).toBe('queue');
+        f.native.queue = [];
+        Object.assign(f.native.thread, { reasoningEffort: 'ultra' });
+        await f.root.refresh();
+        expect(vi.mocked(f.session.keepAlive).mock.lastCall?.[2]?.modelReasoningEffort).toBe('ultra');
+        const setConfig = f.rpc.get(RPC_METHODS.SetSessionConfig)!;
+        await expect(setConfig({ collaborationMode: 'plan' })).rejects.toMatchObject({ code: 'desktop_control_unavailable' });
+        expect(f.root.desktopMode).toBe('queue');
+        busy = false;
+        await expect(setConfig({ collaborationMode: 'plan', permissionMode: 'yolo' }))
+            .rejects.toMatchObject({ code: 'desktop_control_unavailable' });
+        await f.root.pollDesktop();
+        expect(request.mock.calls.filter(([method]) => method === 'thread/resume')).toHaveLength(2);
+        expect(request.mock.calls.some(([method]) => method === 'thread/settings/update')).toBe(false);
+        Object.assign(f.root.client, { settings: { model: 'fresh', effort: 'max' } });
+        await expect(setConfig({ collaborationMode: 'plan' })).resolves.toMatchObject({
+            applied: { collaborationMode: 'plan', model: 'fresh', modelReasoningEffort: 'max' }
+        });
+        expect(f.root.desktopMode).toBe('background');
+        await f.root.refresh();
+        expect(vi.mocked(f.session.keepAlive).mock.lastCall?.[2]).toMatchObject({ model: 'fresh', modelReasoningEffort: 'max' });
+        expect(request.mock.calls.filter(([method]) => method === 'thread/settings/update')).toEqual([
+            ['thread/settings/update', { threadId: 'thread', collaborationMode: {
+                mode: 'plan', settings: { model: 'fresh', reasoning_effort: 'max', developer_instructions: null }
+            } }]
+        ]);
+        expect(request.mock.calls.filter(([method]) => method === 'thread/queue/add')).toHaveLength(1);
+    });
+
+    it('ignores a slow Windows desktop poll when a newer native settings notification arrived during the read', async () => {
+        const f = await fixture({ attached: true, desktop: 'view', windowsDesktop,
+            preview: { model: 'astra', reasoningEffort: 'low', updatedAt: 1 } });
+        await f.root.activate();
+        const original = f.root.client.request.bind(f.root.client);
+        vi.spyOn(f.root.client, 'request').mockImplementationOnce(async (method, params) => {
+            const stale = await original(method, params);
+            f.native.notify('thread/settings/updated', { threadId: 'thread', threadSettings: { model: 'astra', effort: 'max' } });
+            return stale;
+        });
+        await f.root.pollDesktop();
+        await f.drain();
+        expect(vi.mocked(f.session.keepAlive).mock.lastCall?.[2]).toMatchObject({ model: 'astra', modelReasoningEffort: 'max' });
+    });
+
     it('resumes on the first setting, renews the hold while viewed, and releases after input', async () => {
         vi.useFakeTimers({ toFake: ['Date'] });
         const f = await fixture({ attached: true, desktop: 'view' });
@@ -1255,6 +1538,83 @@ describe('desktop controls', () => {
         f.native.notify('turn/completed', { threadId: 'thread', turn });
         await f.drain();
         expect(await f.root.canReleaseDesktop()).toBe(true);
+    });
+
+    it('reads Windows tier-only changes and late usage without taking the writer or replaying history', async () => {
+        const directory = await mkdtemp(join(tmpdir(), 'hapi-win-meter-'));
+        const path = join(directory, 'rollout.jsonl');
+        const line = (payload: object) => JSON.stringify({ type: 'event_msg', payload }) + '\n';
+        const applied = (tier: string, thread_id = 'thread', model = 'astra') => line({
+            type: 'thread_settings_applied', thread_id, thread_settings: { model, model_provider_id: 'p', service_tier: tier }
+        });
+        const count = (input: number, output: number) => ({
+            input_tokens: input, output_tokens: output, cached_input_tokens: 25, reasoning_output_tokens: 4,
+            total_tokens: input + output
+        });
+        const update = JSON.stringify({ type: 'token_usage_record', payload: {
+            thread_id: 'thread', turn_id: 'latest', response_id: 'r1', usage: count(200, 40),
+            turn_token_usage: count(200, 40), thread_token_usage: count(500, 60)
+        } }) + '\n';
+        await writeFile(path, JSON.stringify({ type: 'session_meta', payload: { id: 'thread' } }) + '\n'
+            + applied('priority') + line({ type: 'task_started', turn_id: 'latest' }));
+        const f = await fixture({ attached: true, desktop: 'view', directory,
+            windowsDesktop: { source: { home: 'fixture', binary: 'codex.exe' }, authorize: async () => {} },
+            preview: { model: 'astra', modelProvider: 'p', reasoningEffort: 'max', updatedAt: 1, path },
+            turns: [{ id: 'latest', status: 'completed', items: [] }] });
+        await f.root.activate();
+        const report = () => vi.mocked(f.session.keepAlive).mock.lastCall?.[2];
+        expect(report()).toEqual({ model: 'astra', modelReasoningEffort: 'max', serviceTier: 'fast' });
+        const request = vi.spyOn(f.root.client, 'request');
+        await appendFile(path, applied('default') + applied('priority', 'child') + update + update
+            + line({ type: 'token_count', info: { last_token_usage: count(200, 40), model_context_window: 1234 } })
+            + line({ type: 'task_complete', turn_id: 'latest', duration_ms: 256 }));
+        await f.root.pollDesktop();
+        expect(report()?.serviceTier).toBe('standard');
+        expect(f.state().codexTurnUsage).toMatchObject({
+            turnId: 'latest', input: 200, output: 40, cached: 25, reasoning: 4, calls: 1, finished: true
+        });
+        expect(f.state().codexSessionTokens).toBe(560);
+        expect(f.state().codexContextUsage).toMatchObject({ contextSize: 240, cacheRead: 25, contextWindow: 1234 });
+        const writes = f.updateState.mock.calls.length;
+        await f.root.pollDesktop();
+        expect(f.updateState.mock.calls.length).toBe(writes);
+        await appendFile(path, applied('priority', 'thread', 'other-model'));
+        await f.root.pollDesktop();
+        expect(report()?.serviceTier).toBeNull();
+        await appendFile(path, applied('priority'));
+        await f.root.pollDesktop();
+        expect(report()?.serviceTier).toBe('fast');
+        Object.assign(f.native.thread, { modelProvider: 'different' });
+        await f.root.pollDesktop();
+        expect(report()?.serviceTier).toBeNull();
+        expect(request.mock.calls.every(([method, params]) => method === 'thread/read'
+            && (params as { includeTurns?: boolean }).includeTurns === false)).toBe(true);
+    });
+
+    it('refuses unsupported Windows priority even when the native settings RPC would accept the override', async () => {
+        const f = await fixture({ attached: true, desktop: 'view',
+            windowsDesktop: { source: { home: 'fixture', binary: 'codex.exe' }, authorize: async () => {} } });
+        await f.root.activate();
+        const request = vi.spyOn(f.root.client, 'request');
+        vi.spyOn(f.root.client, 'listModels').mockResolvedValue({ data: [{ id: 'mock', serviceTiers: [] }] });
+        await expect(f.rpc.get(RPC_METHODS.SetSessionConfig)!({ serviceTier: 'fast' }))
+            .rejects.toMatchObject({ code: 'operation_rejected' });
+        expect(request.mock.calls.some(([m]) => m === 'thread/settings/update')).toBe(false);
+    });
+
+    it('bounds an unused Windows setting hold independently of repeated foreground watches', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        const f = await fixture({ attached: true, desktop: 'view',
+            windowsDesktop: { source: { home: 'fixture', binary: 'codex.exe' }, authorize: async () => {} } });
+        await f.root.activate();
+        await f.rpc.get(RPC_METHODS.SetSessionConfig)!({ serviceTier: 'fast' });
+        const start = Date.now();
+        for (const delta of [20_000, 40_000, 45_000, 138_000]) {
+            vi.setSystemTime(start + delta);
+            await f.rpc.get(RPC_METHODS.WatchCodexDesktop)!({});
+            expect(f.root.desktopViewExpired).toBe(false);
+            expect(await f.root.canReleaseDesktop()).toBe(delta >= 45_000);
+        }
     });
 
     it('releases an idle settings writer when the foreground lease expires', async () => {
@@ -1474,6 +1834,25 @@ describe('shared plan actions', () => {
 });
 
 describe('shared steering availability', () => {
+    it('leaves the Windows queue intact when a steer crosses a turn or has no target', async () => {
+        const f = await fixture({ attached: true, desktop: 'background',
+            windowsDesktop: { source: { home: 'fixture', binary: 'codex.exe' }, authorize: async () => {} },
+            turns: [{ id: 'B', status: 'inProgress', items: [] }] });
+        await f.root.activate();
+        const original = f.root.client.request.bind(f.root.client);
+        const request = vi.spyOn(f.root.client, 'request').mockImplementation(async (method, params) =>
+            method === 'turn/steer' ? {} as never : original(method, params));
+        await f.root.client.request('thread/queue/add', { clientUserMessageId: 'one', input: [{ type: 'text', text: 'hi' }] });
+        const steer = f.rpc.get(RPC_METHODS.SteerQueuedMessage)!;
+        for (const expectedTurnId of ['A', undefined]) {
+            await expect(steer({ localId: 'one', expectedTurnId })).resolves.toMatchObject({ steered: false });
+        }
+        expect(f.native.queue).toHaveLength(1);
+        expect(request.mock.calls.some(([method]) => method === 'thread/queue/delete' || method === 'turn/steer')).toBe(false);
+        await expect(steer({ localId: 'one', expectedTurnId: 'B' })).resolves.toMatchObject({ steered: true });
+        expect(request).toHaveBeenCalledWith('turn/steer', expect.objectContaining({ threadId: 'thread', expectedTurnId: 'B' }));
+    });
+
     it('keeps idle sessions online without polling usage or publishing agent-state updates', async () => {
         const f = await fixture();
         const requests = vi.spyOn(f.root.client, 'request');

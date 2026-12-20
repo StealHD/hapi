@@ -911,6 +911,7 @@ export function useHappyRuntime(props: {
     onAbort: () => Promise<void>
     attachmentAdapter?: AttachmentAdapter
     allowSendWhenInactive?: boolean
+    localDraftOnly?: boolean
     pendingScheduleRef?: React.RefObject<PendingSchedule | null>
     /**
      * Shared one-shot ref with HappyComposer. The composer marks the next
@@ -1088,6 +1089,7 @@ export function useHappyRuntime(props: {
 
     const onNew = useCallback(async (message: AppendMessage) => {
         const intent = consumeComposerSendIntent(props.pendingSendIntentRef)
+        if (props.localDraftOnly) return
         // Reset before any early return so an empty submission, extraction
         // failure, or downstream exception cannot leak an explicit queue
         // gesture into the next ordinary send.
@@ -1108,7 +1110,7 @@ export function useHappyRuntime(props: {
             scheduledAt,
             intent,
         )
-    }, [props.attachmentOrderRef, props.onSendMessage, props.pendingScheduleRef, props.pendingSendIntentRef])
+    }, [props.attachmentOrderRef, props.onSendMessage, props.pendingScheduleRef, props.pendingSendIntentRef, props.localDraftOnly])
 
     const onCancel = useCallback(async () => {
         await props.onAbort()
@@ -1122,7 +1124,7 @@ export function useHappyRuntime(props: {
     // Memoize the adapter to avoid recreating on every render
     // useExternalStoreRuntime may use adapter identity for subscriptions
     const adapter = useMemo(() => ({
-        isDisabled: props.isSending || (!props.session.active && !props.allowSendWhenInactive),
+        isDisabled: props.isSending || (!props.session.active && !props.allowSendWhenInactive && !props.localDraftOnly),
         isRunning,
         messages: convertedMessages,
         extras,
@@ -1134,6 +1136,7 @@ export function useHappyRuntime(props: {
         props.session.active,
         props.isSending,
         props.allowSendWhenInactive,
+        props.localDraftOnly,
         isRunning,
         convertedMessages,
         extras,

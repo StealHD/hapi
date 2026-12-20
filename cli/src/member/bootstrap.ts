@@ -53,6 +53,10 @@ async function main() {
             console.log('hapi-senmora update           Download and verify only. Keep the current Runner.')
             console.log('hapi-senmora update --activate client-vX.Y.Z   Install a staged release while at this Mac')
         } else console.log('hapi-senmora update           Install the latest stable version')
+        if (process.platform === 'win32') {
+            console.log('hapi.exe update --from-package <zip>   Verify and upgrade an existing Windows installation')
+            console.log('hapi-senmora projects enable --desktop [--home <directory>]   Allow remote input in existing Windows Codex conversations')
+        }
         console.log('hapi-senmora projects status | enable [--home <directory>] | disable')
         console.log('hapi-senmora auth login      Authorize this Runner with your Key and phone code when required')
         console.log(process.platform === 'win32'
@@ -67,6 +71,12 @@ async function main() {
         return configureProjects(args.slice(1), paths.home)
     }
     if (args[0] === 'update') {
+        if (process.platform === 'win32' && process.arch === 'x64' && args.length === 3 && args[1] === '--from-package') {
+            const { installWindowsPackage } = await import('./install')
+            const { ensureLoopbackProxyBypass } = await import('@/utils/proxyEnv')
+            ensureLoopbackProxyBypass()
+            return installWindowsPackage(paths, HAPI_CLIENT_TAG, args[2]!)
+        }
         const mode = updateMode(args.slice(1))
         const { ensureLoopbackProxyBypass } = await import('@/utils/proxyEnv')
         ensureLoopbackProxyBypass()

@@ -998,6 +998,7 @@ export default {
   // Кнопки редактора
   'composer.mode.normal': 'Обычный',
   'composer.mode.plan': 'План',
+  'composer.unsynced': 'Нет данных',
   'composer.effortAuto': 'Авто',
   'composer.selectModel': 'Выбрать модель',
   'composer.recommendedModels': 'Рекомендуемые модели',

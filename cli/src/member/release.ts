@@ -43,17 +43,31 @@ const assetSchema = z.object({
     digest: z.string().regex(/^sha256:[a-f0-9]{64}$/)
 })
 
-export async function latestClient() {
-    const response = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+// Windows-only maintenance releases must never become the shared latest release.
+// The executable in the verified ZIP pins its version. Users cannot supply a URL.
+async function readRelease(tag?: string) {
+    const windows = tag ? 'windows-' + clientTag.parse(tag) : undefined
+    const path = windows ? 'tags/' + windows : 'latest'
+    const response = await fetch(`https://api.github.com/repos/${repo}/releases/${path}`, {
         headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'hapi-senmora' },
         signal: AbortSignal.timeout(15_000),
         redirect: 'error'
     })
     if (!response.ok) throw new Error(`GitHub release lookup failed (HTTP ${response.status})`)
-    const release = releaseSchema.parse(await response.json())
-    const assets = release.assets.filter(a => a.name === clientTarget().asset)
+    const schema = windows ? releaseSchema.extend({ tag_name: z.literal(windows) }) : releaseSchema
+    const release = schema.parse(await response.json())
+    const target = windows ? clientTargets['win32-x64'] : clientTarget()
+    const assets = release.assets.filter(a => a.name === target.asset)
     if (assets.length !== 1) throw new Error('Missing or ambiguous client archive')
-    return { tag: release.tag_name, asset: assetSchema.parse(assets[0]) }
+    return { tag: tag ?? release.tag_name, asset: assetSchema.parse(assets[0]) }
+}
+
+export function latestClient() {
+    return readRelease()
+}
+
+export function windowsPackageRelease(tag: string) {
+    return readRelease(clientTag.parse(tag))
 }
 
 // Only fetch the expected named asset from this repository. The release API supplies

@@ -38,8 +38,14 @@ function findActiveModel<T extends CodexModelCatalogEntry>(
  */
 export function codexModelAdvertisesFastTier(
     sessionModel: string | null | undefined,
-    models: ReadonlyArray<CodexModelCatalogEntry>
+    models: ReadonlyArray<CodexModelCatalogEntry>,
+    windowsProject = false
 ): boolean {
+    if (windowsProject) {
+        // A provider can advertise only the request id, without a display name.
+        return !!sessionModel?.trim() && !!findActiveModel(sessionModel, models)?.serviceTiers
+            ?.some(tier => tier.trim().toLowerCase() === 'priority')
+    }
     if (models.length === 0) {
         return false
     }
@@ -54,8 +60,15 @@ export function isFastServiceTier(serviceTier?: string | null): boolean {
 export function getEffectiveCodexServiceTier(
     serviceTier: string | null | undefined,
     sessionModel: string | null | undefined,
-    models: ReadonlyArray<CodexModelCatalogEntry>
+    models: ReadonlyArray<CodexModelCatalogEntry>,
+    windowsProject = false
 ): string | null | undefined {
+    if (windowsProject) {
+        if (!sessionModel?.trim()) return null
+        if (serviceTier === 'standard') return serviceTier
+        return isFastServiceTier(serviceTier) && (!models.length || codexModelAdvertisesFastTier(sessionModel, models, true))
+            ? 'fast' : null
+    }
     return serviceTier ?? findActiveModel(sessionModel, models)?.defaultServiceTier
 }
 

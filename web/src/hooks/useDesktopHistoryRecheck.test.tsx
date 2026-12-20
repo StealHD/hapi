@@ -33,6 +33,47 @@ function setup() {
 afterEach(() => vi.restoreAllMocks())
 
 describe('desktop history recheck', () => {
+    it('keeps the same Windows editor through worker release but drops it on a binding or capability change', async () => {
+        const { watchCodexDesktop, session, messages } = setup()
+        const api = { watchCodexDesktop } as unknown as ApiClient
+        const value = chat({ conversationHistoryDiverged: false, codexDesktop: { ...desktop, projectIndex: true } }, true)
+        const inactive = { ...value, active: false }
+        const view = renderHook(({ row, allowed }) => useDesktopHistoryRecheck(
+            api, row.id, row, session, messages, true, false, allowed), { initialProps: { row: value, allowed: true } })
+        expect(view.result.current.keepProjectChat).toBe(true)
+        view.rerender({ row: inactive, allowed: true })
+        expect(view.result.current.keepProjectChat).toBe(true)
+        expect(view.result.current.opening).toBe(true)
+        await waitFor(() => expect(messages).toHaveBeenCalled())
+        expect(watchCodexDesktop).toHaveBeenCalledExactlyOnceWith(value.id)
+        view.rerender({ row: value, allowed: true })
+        expect(view.result.current.keepProjectChat).toBe(true)
+        view.rerender({ row: value, allowed: false })
+        expect(view.result.current.keepProjectChat).toBe(false)
+        view.rerender({ row: value, allowed: true })
+        view.rerender({ row: { ...inactive, id: 'new-history' }, allowed: true })
+        expect(view.result.current.keepProjectChat).toBe(false)
+        view.unmount()
+    })
+
+    it('only opens the original project after live Windows capability negotiation', async () => {
+        const { watchCodexDesktop, session, messages } = setup()
+        const api = { watchCodexDesktop } as unknown as ApiClient
+        const value = chat({ conversationHistoryDiverged: false, codexDesktop: { ...desktop, projectIndex: true } })
+        const view = renderHook((enabled: boolean) => useDesktopHistoryRecheck(
+            api, value.id, value, session, messages, true, false, enabled), { initialProps: false, wrapper: StrictMode })
+        expect(inactiveSessionCanResume(value, 0)).toBe(false)
+        expect(watchCodexDesktop).not.toHaveBeenCalled()
+        view.rerender(true)
+        expect(inactiveSessionCanResume(value, 0, undefined, true)).toBe(true)
+        await waitFor(() => expect(messages).toHaveBeenCalled())
+        expect(watchCodexDesktop).toHaveBeenCalledExactlyOnceWith(value.id)
+        view.rerender(false)
+        act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+        expect(watchCodexDesktop).toHaveBeenCalledTimes(1)
+        view.unmount()
+    })
+
     it('does not turn unarchive into a desktop open, but opens normally on the next visit', () => {
         const { mount, watchCodexDesktop } = setup()
         const restored = chat({ conversationHistoryDiverged: false })

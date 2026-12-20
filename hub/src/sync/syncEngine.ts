@@ -8,7 +8,7 @@
  */
 
 import { type SessionReadStateRequest, isKnownFlavor, matchesClaudeSessionId, isLiveLifecycleState, isSteeringSupportedForSession, hasActiveSteeringTurn, MACHINE_CAPABILITIES, type LocalResumeTarget, type ResumableSession, type SessionEndReason } from '@hapi/protocol'
-import { computePendingRequestsCount, getPendingRequestMap, isExpiredCodexQuestion, isObject } from '@hapi/protocol'
+import { canOpenWindowsProject, supportsWindowsDesktop, computePendingRequestsCount, getPendingRequestMap, isExpiredCodexQuestion, isObject } from '@hapi/protocol'
 import {
     cliBinaryUpdatedOnDisk,
     isMachineCapabilitySkewed,
@@ -845,8 +845,17 @@ export class SyncEngine {
         return this.messageService.getSessionExport(sessionId, session, options)
     }
 
+    // Deferred Windows input can outlive a Runner, its project selection or
+    // the desktop pilot. Keep the stored row pending until the original
+    // binding is eligible again. This never activates a session on its own.
+    private holdProjectDelivery(sessionId: string): boolean {
+        const session = this.getSession(sessionId)
+        return Boolean(session?.metadata?.codexDesktop?.projectIndex
+            && (session.metadata.conversationHistoryDiverged || !this.canControlProject(session)))
+    }
+
     getDeliverableMessagesAfter(sessionId: string, options: { afterSeq: number; limit: number; now: number }): DecryptedMessage[] {
-        if (this.openCodeRewindPending(sessionId)) return []
+        if (this.openCodeRewindPending(sessionId) || this.holdProjectDelivery(sessionId)) return []
         return this.messageService.getDeliverableMessagesAfter(sessionId, options)
     }
 
@@ -2005,11 +2014,13 @@ export class SyncEngine {
         this.machineCache.handleMachineAlive(payload)
         const machine = this.machineCache.getMachine(payload.machineId)
         const nowActive = machine?.active === true
-        if (payload.desktopActivity !== undefined && machine?.active
-            && machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)
-            && Math.abs(Date.now() - payload.time) <= 45_000) {
+        if (payload.desktopActivity !== undefined && machine?.active && Math.abs(Date.now() - payload.time) <= 45_000) {
             const activity = CodexDesktopActivitySchema.safeParse(payload.desktopActivity)
-            if (activity.success) this.sessionCache.noteDesktopActivity(machine.id, machine.namespace, activity.data)
+            if (activity.success && (machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)
+                || supportsWindowsDesktop(machine, activity.data.home))) {
+                this.sessionCache.noteDesktopActivity(machine.id, machine.namespace, activity.data,
+                    supportsWindowsDesktop(machine, activity.data.home))
+            }
         }
         if (!wasActive && nowActive) {
             // Runner recovery: requeue wakes whose rapid-retry budget expired.
@@ -2083,7 +2094,7 @@ export class SyncEngine {
         // but shares its 5s cadence (avoids a second timer).
         const held = new Set(this.historyActionsInFlight)
         for (const session of this.sessionCache.getSessions()) if (this.openCodeRewindPending(session.id)) held.add(session.id)
-        this.messageService.releaseMatureScheduledMessages(Date.now(), held)
+        this.messageService.releaseMatureScheduledMessages(Date.now(), held, id => this.holdProjectDelivery(id))
         void this.reconcileOpenCodeClears()
         this.reconcileDerivedToolWork()
     }
@@ -2227,10 +2238,23 @@ export class SyncEngine {
         return this.machineCache.getOrCreateMachine(id, metadata, runnerState, namespace)
     }
 
+    private requireProjectControl(sessionId: string, needsTurnOwner = false): void {
+        const session = this.sessionCache.getSession(sessionId)
+        const desktop = session?.metadata?.codexDesktop
+        if (!desktop?.projectIndex || !session) return
+        if (!session.active || !this.canControlProject(session) || session.metadata?.conversationHistoryDiverged
+            || (needsTurnOwner && desktop.mode !== 'background')) {
+            throw new SessionControlError('desktop_control_unavailable', 'Project history is read-only for this operation')
+        }
+    }
+
     private async withDesktopControl<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
         if (!this.sessionCache.getSession(sessionId)?.metadata?.codexDesktop) return await operation()
         const previous = this.desktopControlTails.get(sessionId) ?? Promise.resolve()
-        const next = previous.catch(() => undefined).then(operation)
+        const next = previous.catch(() => undefined).then(() => {
+            this.requireProjectControl(sessionId)
+            return operation()
+        })
         this.desktopControlTails.set(sessionId, next)
         try {
             return await next
@@ -2255,6 +2279,7 @@ export class SyncEngine {
             sentFrom?: 'telegram-bot' | 'webapp' | 'hapi-system'
             scheduledAt?: number | null
             deliveryMode?: MessageDeliveryMode | 'default'
+            expectedTurnId?: string
         }
     ): Promise<void> {
         await this.withDesktopControl(sessionId, () => this.sendMessageWithCurrentSettings(sessionId, payload))
@@ -2278,16 +2303,21 @@ export class SyncEngine {
         if (!this.sessionCache.getSession(sessionId)?.thinking) {
             this.automaticTitleSuggestionService.onTurnStarted(sessionId)
         }
-        const steer = await this.followUpSteers(sessionId, payload)
+        // The phone's target is transient. Never persist it on a queued row
+        // or let a retry pick whichever turn happens to be active later.
+        const { expectedTurnId, ...message } = payload
+        const windows = session?.metadata?.codexDesktop?.projectIndex
+        const steer = (!windows || (!!expectedTurnId && session.agentState?.codexActiveTurnId === expectedTurnId))
+            && await this.followUpSteers(sessionId, payload)
         const { actualSessionId, createdAt: activeTurnStartedAt, inserted } = await this.messageService.sendMessage(sessionId, {
-            ...payload,
+            ...message,
             deliveryMode: steer || payload.deliveryMode === 'default' ? 'queue' : payload.deliveryMode
         })
         if (requiresPermissionCheck && inserted) {
             this.sessionCache.setCodexDesktopPermissionConfirmation(sessionId, null)
         }
         // A replayed localId reuses its row, which an earlier steer may already have delivered.
-        if (steer && inserted) this.steerFollowUp(actualSessionId, payload.localId!)
+        if (steer && inserted) this.steerFollowUp(actualSessionId, payload.localId!, windows ? expectedTurnId : undefined)
         const current = this.store.sessions.getSession(actualSessionId)
         const metadata = current?.metadata as Record<string, unknown> | null | undefined
         if (current && typeof metadata?.codexImportedAt === 'number') {
@@ -2330,13 +2360,14 @@ export class SyncEngine {
      */
     private canSteerFollowUp(sessionId: string): boolean {
         const session = this.sessionCache.getSession(sessionId)
+        if (session?.metadata?.codexDesktop?.projectIndex && session.metadata.codexDesktop.mode !== 'background') return false
         if (session?.metadata?.flavor === 'claude' && session.metadata.capabilities?.automaticSteer !== true) return false
         return Boolean(session?.active && session.thinking && hasActiveSteeringTurn(session))
             && computePendingRequestsCount(session?.agentState) === 0
     }
 
     /** One steer at a time per session, and never past an older message that is still waiting. */
-    private steerFollowUp(sessionId: string, localId: string): void {
+    private steerFollowUp(sessionId: string, localId: string, expectedTurnId?: string): void {
         const attempt = async (): Promise<boolean> => {
             const now = Date.now()
             // Agent rows with a localId (OpenCode compaction events) are never acknowledged; only prompts wait.
@@ -2346,7 +2377,9 @@ export class SyncEngine {
             // The turn may have ended, or asked for a decision, since the message was accepted.
             if ((oldest && oldest.localId !== localId) || !this.canSteerFollowUp(sessionId)) return true
             if (this.store.messages.lookupQueuedMessage(sessionId, localId).status !== 'queued') return true
-            return (await this.steerQueuedMessage(sessionId, localId, { automatic: true })).status !== 'failed'
+            if (expectedTurnId && this.getSession(sessionId)?.agentState?.codexActiveTurnId !== expectedTurnId) return true
+            const options = expectedTurnId ? { automatic: true, expectedTurnId } : { automatic: true }
+            return (await this.steerQueuedMessage(sessionId, localId, options)).status !== 'failed'
         }
         const run = (this.followUpSteerChains.get(sessionId) ?? Promise.resolve()).then(async () => {
             if (await attempt()) return
@@ -2370,6 +2403,7 @@ export class SyncEngine {
         sessionId: string,
         messageId: string
     ): Promise<RetryIndeterminateMessageResult> {
+        this.requireProjectControl(sessionId)
         if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
         return this.messageService.retryIndeterminateMessage(sessionId, messageId)
     }
@@ -2384,12 +2418,20 @@ export class SyncEngine {
     async steerQueuedMessage(
         sessionId: string,
         messageId: string,
-        options?: { automatic?: boolean }
+        options?: { automatic?: boolean; expectedTurnId?: string }
     ): Promise<SteerQueuedMessageResponse> {
         if (this.openCodeRewindPending(sessionId)) return { status: 'failed', error: 'OpenCode rewind requires reconciliation', localId: null }
         const session = this.getSession(sessionId)
         if (!session) {
             return { status: 'failed', error: 'Session not found', localId: null }
+        }
+        if (session.metadata?.codexDesktop?.projectIndex && (!session.active || !this.canControlProject(session)
+            || session.metadata.conversationHistoryDiverged || session.metadata.codexDesktop.mode !== 'background')) {
+            return { status: 'failed', error: 'Windows controls this turn. The message remains queued.', localId: null }
+        }
+        if (session.metadata?.codexDesktop?.projectIndex && (!options?.expectedTurnId
+            || session.agentState?.codexActiveTurnId !== options.expectedTurnId || !this.canSteerFollowUp(sessionId))) {
+            return { status: 'failed', error: 'Turn changed. The message remains queued.', localId: null }
         }
         if (!isSteeringSupportedForSession(session.metadata)) {
             // An agy session gets its ACP marker only once its CLI has picked
@@ -2457,6 +2499,7 @@ export class SyncEngine {
     }
 
     private rejectExpiredQuestion(sessionId: string, requestId: string): void {
+        this.requireProjectControl(sessionId)
         const state = this.sessionCache.getSession(sessionId)?.agentState
         if (isExpiredCodexQuestion(state, requestId) && !Object.hasOwn(getPendingRequestMap(state), requestId)) {
             throw new PermissionRequestNotFoundError(requestId)
@@ -2500,6 +2543,7 @@ export class SyncEngine {
     }
 
     async abortSession(sessionId: string, expectedTurnId?: string): Promise<void> {
+        this.requireProjectControl(sessionId, true)
         if (this.openCodeRewindPending(sessionId)) throw new Error('OpenCode rewind requires reconciliation')
         await this.rpcGateway.abortSession(sessionId, expectedTurnId)
     }
@@ -5774,10 +5818,15 @@ export class SyncEngine {
         })
     }
 
+    canControlProject(session: Session): boolean {
+        const id = session.metadata?.machineId
+        return !!id && canOpenWindowsProject(this.getMachineByNamespace(id, session.namespace), session.metadata)
+    }
+
     async watchCodexDesktop(sessionId: string, namespace: string, recheck?: true): Promise<void> {
         const session = this.getSessionByNamespace(sessionId, namespace)
         const metadata = session?.metadata
-        if (!session || !metadata?.codexDesktop || metadata.codexDesktop.projectIndex || metadata.codexDesktop.missing
+        if (!session || !metadata?.codexDesktop || (metadata.codexDesktop.projectIndex && !this.canControlProject(session)) || metadata.codexDesktop.missing
             || metadata.codexDesktopHistoryBlocked || metadata.lifecycleState === 'archived') {
             throw new SessionControlError('desktop_control_unavailable', 'Codex desktop cooperation unavailable')
         }
@@ -5792,7 +5841,7 @@ export class SyncEngine {
         }
         const machine = metadata.machineId && this.getMachineByNamespace(metadata.machineId, namespace)
         if (!machine || !machine.active) throw new RpcTargetMissingError(RPC_METHODS.WatchCodexDesktop, 'socket-disconnected')
-        if (!machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)) {
+        if (!metadata.codexDesktop.projectIndex && !machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)) {
             throw new SessionControlError('desktop_control_unavailable', 'Codex desktop cooperation is unavailable on this Runner')
         }
         const task = (async () => {
@@ -5834,7 +5883,7 @@ export class SyncEngine {
         const sameBinding = (meta: Session['metadata']) => {
             return meta?.machineId === machineId && meta.flavor === 'codex'
                 && meta.path === path && meta.codexSessionId === threadId && meta.codexDesktop?.home === home
-                && !meta.codexDesktop.projectIndex && !meta.codexDesktop.missing && !meta.codexRuntime
+                && meta.codexDesktop.projectIndex === metadata.codexDesktop?.projectIndex && !meta.codexDesktop.missing && !meta.codexRuntime
                 && !meta.codexDesktopHistoryBlocked && meta.lifecycleState !== 'archived'
         }
         const attemptId = randomUUID()
@@ -5872,7 +5921,8 @@ export class SyncEngine {
                 || !stored?.metadata || stored.active || stored.metadataVersion !== metadataVersion
                 || stored.createdAt !== session.createdAt || stored.agentStateVersion !== agentStateVersion
                 || !persisted.success || !sameBinding(persisted.data)
-                || !machine?.active || !machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)
+                || !machine?.active || !(metadata.codexDesktop.projectIndex ? canOpenWindowsProject(machine, metadata)
+                    : machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop))
                 || this.store.messages.getMessageEpoch(sessionId) !== epoch || this.store.messages.getMaxSeq(sessionId) !== lastSeq) {
                 throw unavailable
             }
@@ -5907,7 +5957,8 @@ export class SyncEngine {
                             && row.agentStateVersion === latest.agentStateVersion && (!row.agentState || !!latest.agentState)
                             && onlyOptionalQuestions
                             && this.store.messages.getImmediateQueuedLocalMessages(sessionId).length === 0
-                            && !!owner?.active && !!owner.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)
+                            && !!owner?.active && (metadata.codexDesktop?.projectIndex ? canOpenWindowsProject(owner, metadata)
+                                : !!owner.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop))
                             && !this.store.messages.hasDesktopRollbackNotice(sessionId)
                     }
                 }
@@ -6008,19 +6059,18 @@ export class SyncEngine {
             this.ptyResumeQuarantinedIds.delete(access.sessionId)
             initialSession = this.sessionCache.getSessionByNamespace(access.sessionId, namespace) ?? initialSession
         }
+        const desktop = initialSession.metadata?.codexDesktop
+        if (desktop?.projectIndex && !this.canControlProject(initialSession)) {
+            return { type: 'error', code: 'resume_unavailable', message: 'This project history is read-only. Start a session in an authorized workspace to run a task.' }
+        }
         if (initialSession.active) {
             return { type: 'success', sessionId: access.sessionId }
-        }
-
-        const desktop = initialSession.metadata?.codexDesktop
-        if (desktop?.projectIndex) {
-            return { type: 'error', code: 'resume_unavailable', message: 'This project history is read-only. Start a session in an authorized workspace to run a task.' }
         }
         if (desktop) {
             const { machineId, codexSessionId, conversationHistoryDiverged, lifecycleState } = initialSession.metadata!
             const machine = machineId && this.getMachineByNamespace(machineId, namespace)
             if (!machine || !machine.active) return { type: 'error', code: 'no_machine_online', message: 'Codex runner is offline' }
-            if (!machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop)
+            if ((!desktop.projectIndex && !machine.metadata?.capabilities?.includes(MACHINE_CAPABILITIES.CodexDesktop))
                 || !codexSessionId || desktop.missing || conversationHistoryDiverged || initialSession.metadata?.codexDesktopHistoryBlocked
                 || lifecycleState === 'archived') {
                 return { type: 'error', code: 'resume_unavailable', message: 'Codex desktop session unavailable. Check the original runner and history.' }
@@ -6067,6 +6117,7 @@ export class SyncEngine {
                     failureCode = readiness === 'ended' ? 'worker_ended' : 'ready_timeout'
                     throw new Error('Desktop worker not ready')
                 }
+                if (desktop.projectIndex) this.requireProjectControl(access.sessionId)
                 this.desktopStage(sessionId, stage, started, 'ready', retry)
                 return { type: 'success', sessionId: access.sessionId }
             } catch (error) {

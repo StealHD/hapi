@@ -35,6 +35,7 @@ const runtime = vi.hoisted(() => ({
     pendingSendIntentRef: { current: 'default' },
     sentIntents: [] as ComposerSendIntent[],
     narrowViewport: false,
+    standalone: false,
     toolbarLayout: null as ComposerToolbarLayout | null,
     cancelRun: vi.fn(),
 }))
@@ -109,13 +110,15 @@ vi.mock('@/hooks/useComposerDraft', () => ({
 }))
 vi.mock('@/hooks/useComposerEnterBehavior', () => ({ useComposerEnterBehavior: () => ({ composerEnterBehavior: 'send' }) }))
 vi.mock('@/hooks/usePlatform', () => ({ usePlatform: () => ({ haptic: { impact: () => {}, notification: () => {} }, isTouch: false }) }))
-vi.mock('@/hooks/usePWAInstall', () => ({ usePWAInstall: () => ({ isStandalone: false, isIOS: false }) }))
+vi.mock('@/hooks/usePWAInstall', () => ({ usePWAInstall: () => ({ isStandalone: runtime.standalone, isIOS: false }) }))
+vi.mock('@/hooks/useStandaloneDisplayMode', () => ({ useStandaloneDisplayMode: () => runtime.standalone }))
 vi.mock('@/hooks/useActiveWord', () => ({ useActiveWord: () => null }))
 vi.mock('@/hooks/useActiveSuggestions', () => ({ useActiveSuggestions: () => [[], -1, () => {}, () => {}, () => {}] }))
 vi.mock('@/components/ChatInput/FloatingOverlay', () => ({ FloatingOverlay: ({ children }: { children: ReactNode }) => <>{children}</> }))
 vi.mock('@/components/ChatInput/Autocomplete', () => ({ Autocomplete: () => null }))
 vi.mock('@/components/AssistantChat/StatusBar', () => ({
-    StatusBar: ({ effortControl }: { effortControl?: ReactNode }) => effortControl ?? null,
+    StatusBar: ({ effortControl, turnMeter }: { effortControl?: ReactNode; turnMeter?: boolean }) =>
+        turnMeter ? null : effortControl ?? null,
 }))
 
 function renderComposer(agentFlavor: string, overrides: Partial<Parameters<typeof HappyComposer>[0]> = {}) {
@@ -149,6 +152,8 @@ describe('HappyComposer configuration controls', () => {
     afterEach(() => {
         cleanup()
         runtime.setSnapshot = null
+        runtime.snapshot.composer = { text: '', attachments: [] }
+        runtime.standalone = false
         runtime.narrowViewport = false
         runtime.toolbarLayout = null
         runtime.snapshot.thread.isRunning = false
@@ -156,6 +161,95 @@ describe('HappyComposer configuration controls', () => {
         localStorage.removeItem('hapi.fue.v1.rich-composer-mentions')
         runtime.snapshot.thread.isDisabled = false
         runtime.sentIntents = []
+    })
+
+    it('retains draft focus across a reader rebind without submitting on Enter', () => {
+        runtime.setSnapshot = update => { runtime.snapshot = update(runtime.snapshot) }
+        const composer = (draftOnly: boolean) => (
+            <I18nProvider>
+                <HappyComposer sessionId="windows-project" agentFlavor="codex" active={!draftOnly}
+                    disabled={draftOnly} localDraftOnly={draftOnly} />
+            </I18nProvider>
+        )
+        const view = render(composer(false))
+        const input = screen.getByRole('textbox')
+        input.focus()
+        view.rerender(composer(true))
+        expect(screen.getByRole('textbox')).toBe(input)
+        expect(input).not.toBeDisabled()
+        expect(input.getAttribute('contenteditable')).not.toBe('false')
+        expect(input).toHaveFocus()
+        if (input instanceof HTMLTextAreaElement) {
+            fireEvent.change(input, { target: { value: 'draft' } })
+        } else {
+            input.textContent = 'draft'
+            fireEvent.input(input)
+        }
+        view.rerender(composer(true))
+        expect(runtime.snapshot.composer.text).toBe('draft')
+        fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
+        expect(runtime.sentIntents).toHaveLength(0)
+        view.rerender(composer(false))
+        expect(screen.getByRole('textbox')).toBe(input)
+        expect(input).toHaveFocus()
+        expect(runtime.snapshot.composer.text).toBe('draft')
+    })
+
+    it('leaves an unreported Windows tier unselected and allows an explicit Fast request', () => {
+        runtime.standalone = true
+        const onServiceTierChange = vi.fn()
+        renderComposer('codex', {
+            active: true, phoneLayout: true, floating: true, windowsProject: true, model: 'astra',
+            availableModelOptions: [{ value: 'astra', label: 'Astra' }],
+            modelReasoningEffort: null, defaultModelReasoningEffort: 'low',
+            availableModelReasoningEffortOptions: [{ value: 'low' }, { value: 'max' }],
+            serviceTier: null, onServiceTierChange, onModelReasoningEffortChange: vi.fn(),
+        })
+        const button = screen.getByRole('button', { name: 'Astra' })
+        expect(screen.getByRole('button', { name: 'Unknown' })).toBeVisible()
+        fireEvent.click(button)
+        expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', 'Unknown')
+        expect(document.querySelector('.codex-effort-thumb')).toBeNull()
+        const fast = screen.getByRole('button', { name: 'Fast Mode · Unknown' })
+        expect(fast).not.toHaveAttribute('aria-checked')
+        fireEvent.click(fast)
+        expect(onServiceTierChange).toHaveBeenCalledExactlyOnceWith('fast')
+    })
+
+    it.each([false, true])('shares the split PWA model and effort controls when Windows = %s', windowsProject => {
+        runtime.standalone = true
+        const onServiceTierChange = vi.fn()
+        renderComposer('codex', {
+            active: true, phoneLayout: true, floating: true, windowsProject, model: 'astra',
+            availableModelOptions: [{ value: 'astra', label: 'Astra' }],
+            modelReasoningEffort: 'max', defaultModelReasoningEffort: 'low',
+            availableModelReasoningEffortOptions: [{ value: 'low' }, { value: 'max' }],
+            serviceTier: 'fast', onServiceTierChange, onModelReasoningEffortChange: vi.fn(),
+        })
+        const controls = within(screen.getByRole('group', { name: 'Model' }))
+        expect(controls.getByRole('button', { name: 'Max' })).toBeVisible()
+        fireEvent.click(controls.getByRole('button', { name: 'Astra' }))
+        expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', 'Max')
+        const fast = screen.getByRole('switch', { name: 'Fast Mode' })
+        expect(fast).toHaveAttribute('aria-checked', 'true')
+        fireEvent.click(fast)
+        expect(onServiceTierChange).toHaveBeenCalledExactlyOnceWith('standard')
+    })
+
+    it('keeps the existing PWA default effort and Standard display outside Windows projects', () => {
+        runtime.standalone = true
+        renderComposer('codex', {
+            active: true, phoneLayout: true, floating: true, model: 'astra',
+            availableModelOptions: [{ value: 'astra', label: 'Astra' }],
+            modelReasoningEffort: null, defaultModelReasoningEffort: 'low',
+            availableModelReasoningEffortOptions: [{ value: 'low' }, { value: 'max' }],
+            serviceTier: null, onServiceTierChange: vi.fn(), onModelReasoningEffortChange: vi.fn(),
+        })
+        const controls = within(screen.getByRole('group', { name: 'Model' }))
+        expect(controls.getByRole('button', { name: 'Low' })).toBeVisible()
+        fireEvent.click(controls.getByRole('button', { name: 'Astra' }))
+        expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', 'Low')
+        expect(screen.getByRole('switch', { name: 'Fast Mode' })).toHaveAttribute('aria-checked', 'false')
     })
 
     it('shows model and effort value buttons for Claude on wide viewports', () => {

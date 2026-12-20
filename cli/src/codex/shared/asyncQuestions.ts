@@ -21,19 +21,21 @@ export type AsyncQuestion = {
     };
 };
 
-export function asyncQuestionReplies(text: string): Array<{ questionItemId: string; question?: string; answer: string }> {
+export function asyncQuestionReplies(text: string, requireComplete = false): Array<{ questionItemId: string; question?: string; answer: string }> {
     const opening = '<send_user_message_question_reply>';
     const closing = '</send_user_message_question_reply>';
     text = text.trim();
     if (!text.startsWith(opening) || !text.endsWith(closing)) return [];
     let replies: unknown;
     try { replies = JSON.parse(text.slice(opening.length, -closing.length)); } catch { return []; }
-    return (Array.isArray(replies) ? replies : [replies]).flatMap(reply => {
+    const entries = Array.isArray(replies) ? replies : [replies];
+    const results = entries.flatMap(reply => {
         const parsed = record(reply);
         const questionItemId = string(parsed.questionItemId);
         return questionItemId && typeof parsed.answer === 'string'
             ? [{ questionItemId, question: string(parsed.question), answer: parsed.answer }] : [];
     });
+    return requireComplete && new Set(results.map(r => r.questionItemId)).size !== entries.length ? [] : results;
 }
 
 /** Async questions are agentMessage items, not requestUserInput server requests. */

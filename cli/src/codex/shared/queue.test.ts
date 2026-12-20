@@ -17,6 +17,34 @@ async function fixture() {
     return { queue, rpc, consumed, uncertain, client, dir };
 }
 describe('shared native queue', () => {
+    it.each(['match', 'edited', 'replaced', 'duplicate', 'foreign head', 'no ack', 'missing'] as const)(
+        'checks the native head before restoring Windows input: %s', async kind => {
+            const { rpc, client, dir, consumed, uncertain } = await fixture();
+            const create = () => new SharedCodexQueue(client, 'thread', join(dir, 'windows.json'),
+                consumed, uncertain, undefined, undefined, 'windows');
+            const queue = create();
+            const item = { id: 'native', clientUserMessageId: 'mobile', input };
+            if (kind === 'no ack') {
+                rpc.mockRejectedValueOnce(new Error('connection lost'));
+                await expect(queue.enqueue('mobile', input)).rejects.toThrow();
+            } else {
+                rpc.mockResolvedValueOnce({ queuedSubmission: item });
+                await queue.enqueue('mobile', input);
+            }
+            const edited = { ...item, input: [{ type: 'text', text: 'changed' }] };
+            const current = kind === 'edited' ? [edited] : kind === 'replaced' ? [{ ...item, id: 'other' }]
+                : kind === 'duplicate' ? [item, { ...item, id: 'second' }]
+                : kind === 'foreign head' ? [{ ...item, id: 'first', clientUserMessageId: 'desktop' }, item]
+                : kind === 'missing' ? [] : [item];
+            const reader = create();
+            await reader.load();
+            rpc.mockResolvedValue({ data: current });
+            await reader.reconcile();
+            expect(reader.canResumePending(current)).toBe(kind === 'match');
+            expect(reader.canResumePending([edited])).toBe(false);
+            expect(rpc.mock.calls.filter(([method]) => method === 'thread/queue/add')).toHaveLength(1);
+        });
+
     it('does not restore potentially stale input when the shutdown snapshot is unavailable', async () => {
         const { queue, rpc, uncertain } = await fixture();
         rpc.mockResolvedValueOnce({ queuedSubmission: { id: 'n', input, clientUserMessageId: 'local' } }); await queue.enqueue('local', input);

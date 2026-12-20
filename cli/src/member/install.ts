@@ -3,7 +3,7 @@ import { chmodSync, copyFileSync, createReadStream, existsSync, lstatSync, mkdir
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { withSettingsFileLock } from '@hapi/protocol/settingsFileLock'
-import { clientTag, downloadClient, extractClient, latestClient, newer, verifyClient } from './release'
+import { clientTag, downloadClient, extractClient, latestClient, newer, verifyClient, windowsPackageRelease } from './release'
 import { macWorkspaceArgs, verifyMacWorkspaces } from '@/runtime/macWorkspace'
 import { liveRunner, pauseRunner, resumeRunner, type Restart } from './runner'
 
@@ -140,19 +140,30 @@ export function updateMode(args: string[], platform = process.platform): UpdateM
 
 // Copy to a fresh private directory first. Only extract the exact bytes we hashed,
 // even if the download cache is replaced while an update is being prepared.
-async function verifiedPending(paths: Paths, zip: string, asset: { size: number; digest: string }) {
-    if (!existsSync(paths.pending)) throw new Error('Run update to stage the current release first')
-    const st = lstatSync(paths.pending)
+async function verifiedPending(source: string, zip: string, asset: { size: number; digest: string }) {
+    if (!existsSync(source)) throw new Error('Run update to stage the current release first')
+    const st = lstatSync(source)
     if (!st.isFile() || st.size !== asset.size) throw new Error('Staged archive size or file type mismatch')
-    copyFileSync(paths.pending, zip)
+    copyFileSync(source, zip)
     const hash = createHash('sha256')
     for await (const bytes of createReadStream(zip)) hash.update(bytes)
     if ('sha256:' + hash.digest('hex') !== asset.digest) throw new Error('Staged archive SHA-256 mismatch')
 }
 
 export async function update(paths: Paths, installed: string, mode: UpdateMode) {
+    return applyUpdate(paths, installed, mode)
+}
+
+// Invoked by the extracted Windows member binary. Reuse the ordinary idle,
+// rollback, identity and current-version checks for existing installations.
+export async function installWindowsPackage(paths: Paths, bundled: string, archive: string) {
+    if (!paths.windows || !archive) throw new Error('Expected a Windows client archive')
+    return applyUpdate(paths, currentTag(paths), 'install', { bundled, archive })
+}
+
+async function applyUpdate(paths: Paths, installed: string, mode: UpdateMode, local?: { bundled: string; archive: string }) {
     const hub = readHub(paths)
-    const release = await latestClient()
+    const release = local ? await windowsPackageRelease(local.bundled) : await latestClient()
     if (!newer(release.tag, installed)) {
         console.log(`Already current: ${installed}`)
         return
@@ -168,7 +179,8 @@ export async function update(paths: Paths, installed: string, mode: UpdateMode) 
         const stage = mkdtempSync(join(paths.root, '.update-'))
         const zip = join(stage, release.asset.name)
         try {
-            if (typeof mode === 'object') await verifiedPending(paths, zip, release.asset)
+            if (local) await verifiedPending(local.archive, zip, release.asset)
+            else if (typeof mode === 'object') await verifiedPending(paths.pending, zip, release.asset)
             else await downloadClient(release, zip)
             if (mode === 'stage') {
                 renameSync(zip, paths.pending)

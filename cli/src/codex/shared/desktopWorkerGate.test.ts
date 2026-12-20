@@ -33,6 +33,65 @@ afterEach(() => {
 })
 
 describe('desktop worker ownership and retry receipts', () => {
+
+    async function running() {
+        const previous = worker()
+        const started = previous.gate.run(open, authorize, previous.spawn, 'windows')
+        await Promise.resolve()
+        previous.child.stdout.write(READY + '\n')
+        await started
+        return { ...previous, next: worker() }
+    }
+
+    it('joins Windows reopens and rechecks the project after the previous worker exits', async () => {
+        const { gate, child, next } = await running()
+        const check = vi.fn(authorize)
+        const pending = gate.run(open, check, next.spawn, 'windows')
+        expect(gate.run(open, check, next.spawn, 'windows')).toBe(pending)
+        await vi.waitFor(() => expect(child.listenerCount('exit')).toBe(2))
+        expect(next.spawn).not.toHaveBeenCalled()
+        child.emit('exit', 0, null)
+        await vi.waitFor(() => expect(next.spawn).toHaveBeenCalledOnce())
+        expect(check).toHaveBeenCalledTimes(2)
+        next.child.stdout.write(READY + '\n')
+        await expect(pending).resolves.toBe(true)
+    })
+
+    it('keeps the Windows worker on a handoff timeout and removes only the waiter', async () => {
+        vi.useFakeTimers()
+        const { gate, child, next } = await running()
+        const failed = expect(gate.run(open, authorize, next.spawn, 'windows')).rejects.toThrow('still running')
+        await vi.advanceTimersByTimeAsync(2_000)
+        await failed
+        expect(child.listenerCount('exit')).toBe(1)
+        await expect(gate.run(open, authorize, next.spawn)).rejects.toThrow('still running')
+        expect(next.spawn).not.toHaveBeenCalled()
+    })
+
+    it.each(['revoked', 'changed', 'expired'])('rejects a %s Windows binding before spawning', async reason => {
+        vi.useFakeTimers()
+        const { gate, child, next } = await running()
+        const check = vi.fn(authorize).mockImplementationOnce(authorize).mockImplementationOnce(async () => {
+            if (reason === 'revoked') throw new Error('access revoked')
+            if (reason === 'expired') vi.advanceTimersByTime(55_000)
+            return reason === 'changed' ? '/other' : authorize()
+        })
+        const failed = expect(gate.run(open, check, next.spawn, 'windows')).rejects.toThrow(/revoked|changed|timed out/)
+        await vi.advanceTimersByTimeAsync(1)
+        child.emit('exit', 0, null)
+        await failed
+        expect(next.spawn).not.toHaveBeenCalled()
+    })
+
+    it('does not wait on a Mac open, history verification or expired recovery', async () => {
+        const { gate, child, next } = await running()
+        await expect(gate.run(open, authorize, next.spawn)).rejects.toThrow('still running')
+        await expect(gate.run(verify, authorize, next.spawn, 'windows')).rejects.toThrow('still running')
+        await expect(gate.run(recovery, authorize, next.spawn, 'windows')).rejects.toThrow('Expired')
+        expect(child.listenerCount('exit')).toBe(1)
+        expect(next.spawn).not.toHaveBeenCalled()
+    })
+
     it('requires cleanup signal plus a matching process exit before authorizing one fresh open', async () => {
         const debug = vi.spyOn(logger, 'debug').mockImplementation(() => {})
         const { gate, child, activate, spawn } = worker()

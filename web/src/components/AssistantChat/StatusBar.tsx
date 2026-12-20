@@ -213,6 +213,7 @@ export function StatusBar(props: {
     backgroundTaskCount?: number
     modelReasoningEffort?: string | null
     defaultModelReasoningEffort?: string | null
+    missingEffort?: string
     effort?: string | null
     serviceTier?: string | null
     permissionMode?: PermissionMode
@@ -302,7 +303,7 @@ export function StatusBar(props: {
     const hostEffort = compactReasoningLabel && !/^(default|auto)$/.test(compactReasoningLabel)
         ? formatCodexReasoningEffortLabel(compactReasoningLabel)
         : props.defaultModelReasoningEffort ? formatCodexReasoningEffortLabel(props.defaultModelReasoningEffort)
-            : props.defaultModelReasoningEffort === null ? t('composer.effortAuto') : null
+            : props.missingEffort ?? (props.defaultModelReasoningEffort === null ? t('composer.effortAuto') : null)
     const codexFastMode = shouldShowCodexFastBadge(props.agentFlavor, props.serviceTier)
 
     return (

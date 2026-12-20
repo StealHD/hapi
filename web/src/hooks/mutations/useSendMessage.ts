@@ -14,6 +14,7 @@ import type { MessageDeliveryMode } from '@hapi/protocol'
 import { getRetryDeliveryMode } from '@/lib/messageDelivery'
 
 type SendMessageInput = {
+    expectedTurnId?: string
     sessionId: string
     text: string
     localId: string
@@ -98,6 +99,7 @@ type UseSendMessageOptions = {
     onSuccess?: (sessionId: string) => void
     onError?: (info: SendErrorInfo) => void
     isSessionThinking?: boolean
+    windowsTurnId?: string
 }
 
 /** Create an optimistic message for display. Extracted as an extension point
@@ -215,6 +217,7 @@ export function useSendMessage(
                 input.attachments,
                 input.scheduledAt,
                 input.deliveryMode,
+                ...(input.expectedTurnId ? [input.expectedTurnId] : []),
             )
         },
         onMutate: async (input) => {
@@ -354,6 +357,8 @@ export function useSendMessage(
             localId,
             createdAt,
             attachments: sendAttachments,
+            expectedTurnId: targetSessionId === sessionId && scheduledAt == null && !sendAttachments?.length
+                ? options?.windowsTurnId : undefined,
             scheduledAt,
             deliveryMode,
         })

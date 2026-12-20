@@ -1079,6 +1079,7 @@ export default {
   // 入力欄のボタン
   'composer.mode.normal': '通常',
   'composer.mode.plan': '計画',
+  'composer.unsynced': '未同期',
   'composer.effortAuto': '自動',
   'composer.selectModel': 'モデルを選択',
   'composer.recommendedModels': '推奨モデルセット',

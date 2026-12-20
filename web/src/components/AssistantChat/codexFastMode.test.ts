@@ -57,6 +57,18 @@ describe('isFastServiceTier', () => {
 })
 
 describe('getEffectiveCodexServiceTier', () => {
+    it('does not substitute a catalog default for a Windows reading or display unsupported priority', () => {
+        const catalog = [{ id: 'astra', isDefault: true, defaultServiceTier: 'priority', serviceTiers: ['priority'] }]
+        expect(getEffectiveCodexServiceTier(null, 'astra', catalog, true)).toBeNull()
+        expect(getEffectiveCodexServiceTier(null, 'astra', catalog)).toBe('priority')
+        expect(getEffectiveCodexServiceTier('fast', 'astra', catalog, true)).toBe('fast')
+        expect(getEffectiveCodexServiceTier('standard', 'astra', catalog, true)).toBe('standard')
+        expect(getEffectiveCodexServiceTier('priority', 'unavailable', catalog, true)).toBeNull()
+        expect(getEffectiveCodexServiceTier('fast', undefined, catalog, true)).toBeNull()
+        expect(codexModelAdvertisesFastTier('astra', catalog, true)).toBe(true)
+        expect(codexModelAdvertisesFastTier(null, catalog, true)).toBe(false)
+    })
+
     it('uses the active model default only when the session has no override', () => {
         const modelsWithDefault = models.map((model) => (
             model.id === 'gpt-5.5' ? { ...model, defaultServiceTier: 'priority' } : model

@@ -5,6 +5,8 @@ import { once } from 'node:events';
 import { access, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { supportsWindowsControl } from '@/member/windowsDesktop';
 import type { SessionBootstrapResult } from '@/agent/sessionFactory';
 import type { ApiSessionClient } from '@/api/apiSession';
 import type { AgentState, Metadata } from '@/api/types';
@@ -40,7 +42,7 @@ async function startServer(home: string, cwd: string, name: string) {
     return endpoint;
 }
 
-async function configureModel(codexHome: string, cwd: string) {
+async function configureModel(codexHome: string, cwd: string, testDynamicTool = true) {
     let asked = false;
     let selected = false;
     const model = createServer((request, response) => {
@@ -54,10 +56,17 @@ async function configureModel(codexHome: string, cwd: string) {
             const blue = input.filter(item => item.role === 'user').some(item =>
                 item.content?.some(part => asyncQuestionReplies(part.text ?? '').some(reply => reply.answer === 'Blue')));
             let item;
-            if (!asked) {
+            const texts = input.filter(i => i.role === 'user').flatMap(i => i.content?.map(p => p.text) ?? []);
+            if (texts.includes('WINDOWS_ORIGINAL')) {
+                item = { type: 'message', role: 'assistant', id: 'msg_' + id,
+                    content: [{ type: 'output_text', text: texts.includes('WINDOWS_FOLLOWUP') ? 'SAME_THREAD' : 'ORIGINAL' }] };
+            } else if (!asked) {
                 asked = true;
                 item = { type: 'function_call', call_id: 'mock_q', name: 'request_user_input_async',
                     arguments: JSON.stringify({ questions: [{ title: 'Color?', options: ['Red', 'Blue'] }] }) };
+            } else if (blue && !testDynamicTool) {
+                item = { type: 'message', role: 'assistant', id: 'msg_' + id,
+                    content: [{ type: 'output_text', text: 'BLUE_BRANCH' }] };
             } else if (blue && !selected) {
                 selected = true;
                 item = { type: 'function_call', call_id: 'mock_select', name: 'select_color',
@@ -99,12 +108,14 @@ stream_max_retries = 0
 enabled = false
 [feedback]
 enabled = false
-[projects."${cwd}"]
+[projects.${JSON.stringify(cwd)}]
 trust_level = "trusted"
 `);
 }
 
 function mockHub(cwd: string) {
+    let receive: Parameters<ApiSessionClient['onUserMessage']>[0] | undefined;
+    const consumed = new Set<string>();
     const rpc = new Map<string, (raw: unknown) => Promise<unknown>>();
     const messages: unknown[] = [];
     let metadata: Metadata = { path: cwd, host: 'test', flavor: 'codex' };
@@ -115,13 +126,123 @@ function mockHub(cwd: string) {
         updateAgentState(fn: (value: AgentState) => AgentState) { state = fn(state); },
         rpcHandlerManager: { registerHandler: (name: string, fn: (raw: unknown) => Promise<unknown>) => rpc.set(name, fn) },
         sendAgentMessage(body: unknown) { messages.push(body); },
-        on() {}, onUserMessage() {}, onCancelQueuedMessage() {}, onRetryQueuedMessage() {}, onReconnect() {},
+        on() {}, onUserMessage(fn: typeof receive) { receive = fn; }, onCancelQueuedMessage() {}, onRetryQueuedMessage() {}, onReconnect() {},
         sendUserMessage() {}, sendSessionEvent() {}, emitSessionReady() {}, keepAlive() {}, syncNativeQueuedMessage() {},
-        emitMessagesConsumed() {}, emitSteerIndeterminate() {}, sendSessionDeath() {}, async flush() {}, close() {}
+        emitMessagesConsumed(ids: string[]) { ids.forEach(id => consumed.add(id)); }, setSteerDeliveryState() {},
+        emitSteerIndeterminate() {}, sendSessionDeath() {}, async flush() {}, close() {}
     } as unknown as ApiSessionClient;
     const bootstrap = { session, workingDirectory: cwd, metadata, sessionInfo: { agentState: state } } as SessionBootstrapResult;
-    return { bootstrap, state: () => state, rpc, messages };
+    const submit = (text: string, id: string) => receive!({ role: 'user', content: { type: 'text', text } }, id);
+    return { bootstrap, state: () => state, rpc, messages, submit, consumed };
 }
+
+// The Windows member uses stdio, not the Mac socket adapter. Exercise the
+// real transport with a temporary home and a loopback-only model on both OSes.
+it.skipIf(process.env.HAPI_RUN_SHARED_CODEX_TESTS !== '1').each(['message', 'answer', 'held message', 'held answer', 'restart message', 'restart answer'])(
+    'Windows stdio project preserves the original thread and confirms one %s', async kind => {
+        const restart = kind.startsWith('restart');
+        const held = restart || kind.startsWith('held');
+        const message = kind.endsWith('message');
+        const dir = await realpath(await mkdtemp(join(tmpdir(), 'hapi-win-desktop-')));
+        onTestFinished(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 }));
+        const cwd = join(dir, 'win 项目');
+        const home = join(dir, 'codex');
+        const binary = process.env.HAPI_CODEX_APP_SERVER_BIN ?? 'codex';
+        await Promise.all([mkdir(cwd), mkdir(home)]);
+        vi.stubEnv('CODEX_HOME', home);
+        vi.stubEnv('CODEX_APP_SERVER_USE_LOCAL_DAEMON', '0');
+        onTestFinished(() => { vi.unstubAllEnvs(); });
+        await configureModel(home, cwd, false);
+        const owner = new CodexAppServerClient({ binary, codexHome: home, cwd });
+        onTestFinished(() => owner.disconnect());
+        const completed = vi.fn();
+        owner.setNotificationHandler((method, params) => { if (method === 'turn/completed') completed(params); });
+        await initializeSharedClient(owner);
+        expect(await supportsWindowsControl(owner)).toBe(true);
+        const { thread: { id: threadId } } = await owner.request<{ thread: { id: string } }>('thread/start', {
+            cwd, dynamicTools: [{ name: 'select_color', description: 'Test', inputSchema: { type: 'object' } }]
+        });
+        await owner.request('turn/start', { threadId, input: [{ type: 'text', text: message ? 'WINDOWS_ORIGINAL' : 'ask' }] });
+        await vi.waitFor(() => expect(completed).toHaveBeenCalledOnce(), { timeout: 15_000 });
+        const view = mockHub(cwd);
+        const authorize = vi.fn(async () => {});
+        const createReader = () => new SharedCodexRoot(view.bootstrap, {
+            directory: dir, generation: randomUUID(), endpoint: '', attached: true, desktop: 'view',
+            windowsDesktop: { source: { home, binary }, authorize },
+            settingsFor: () => undefined, create: async () => { throw new Error('Unexpected fork'); }, end: async () => {}
+        });
+        let root = createReader();
+        onTestFinished(() => root.close(false));
+        await root.prepare();
+        await root.bind(threadId, {}, false);
+        await root.activate();
+        expect(record(await root.client.request('thread/loaded/list', {})).data).not.toContain(threadId);
+        expect(root.desktopMode).toBe('view');
+        const releaseDesktop = async () => {
+            if (held) {
+                await vi.waitFor(async () => {
+                    expect(root.desktopMode).toBe('queue');
+                    expect(record(await owner.request('thread/queue/list', { threadId })).data).toHaveLength(1);
+                }, { timeout: 5000 });
+                expect(record(await root.client.request('thread/loaded/list', {})).data).not.toContain(threadId);
+            }
+            if (restart) {
+                // Lose the mobile observer after queue ACK. No new submission
+                // from the Hub or phone may be needed to observe this delivery.
+                const pending = record(await owner.request('thread/queue/list', { threadId })).data;
+                await root.close(false);
+                root = createReader();
+                await root.prepare();
+                await root.bind(threadId, {}, false);
+                await root.activate();
+                expect(record(await owner.request('thread/queue/list', { threadId })).data).toEqual(pending);
+                expect(record(await root.client.request('thread/loaded/list', {})).data).not.toContain(threadId);
+            }
+            await owner.disconnect({ gracefulTimeoutMs: 1500 });
+        };
+        if (!held) await releaseDesktop();
+        if (message) {
+            const id = randomUUID();
+            view.submit('WINDOWS_FOLLOWUP', id);
+            view.submit('WINDOWS_FOLLOWUP', id);
+            if (held) await releaseDesktop();
+            await vi.waitFor(async () => {
+                if (held) await root.pollDesktop();
+                expect(view.consumed.has(id)).toBe(true);
+                expect(view.messages).toContainEqual(expect.objectContaining({ type: 'message', message: 'SAME_THREAD' }));
+            }, { timeout: 15_000 });
+        } else {
+            const [id] = Object.keys(view.state().requests ?? {});
+            expect(view.state().requests?.[id]?.desktopAnswer).toBe('ready');
+            const answers = { [JSON.stringify(['request_user_input_async', 'mock_q', 0])]: { answers: ['Blue'] } };
+            const submit = view.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!;
+            await expect(submit({ id, answers })).resolves.toMatchObject({ ok: true });
+            if (held) await releaseDesktop();
+            await vi.waitFor(async () => {
+                await root.pollDesktop();
+                expect(view.state().completedRequests?.[id]).toMatchObject({ status: 'resolved', answers });
+                expect(view.messages).toContainEqual(expect.objectContaining({ type: 'message', message: 'BLUE_BRANCH' }));
+            }, { timeout: 15_000 });
+            await expect(view.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!({ id, answers })).rejects.toMatchObject({ code: 'permission_request_inactive' });
+        }
+        expect(authorize).toHaveBeenCalled();
+        expect(record(await root.client.request('thread/queue/list', { threadId })).data).toEqual([]);
+        await vi.waitFor(async () => {
+            const turns = record(await root.client.request('thread/turns/list', { threadId, sortDirection: 'asc', itemsView: 'full' })).data;
+            expect(turns).toHaveLength(2);
+            expect(record((turns as unknown[])[1]).status).toBe('completed');
+        }, { timeout: 5000 });
+        // Keep the foreground lease alive just like an open phone page.
+        // This must not renew an input reservation after a settled answer.
+        await vi.waitFor(async () => {
+            await view.rpc.get(RPC_METHODS.WatchCodexDesktop)!({});
+            expect(await root.canReleaseDesktop()).toBe(true);
+        }, { timeout: 5000 });
+        authorize.mockRejectedValue(new Error('Project access revoked'));
+        await expect(root.client.request('thread/queue/add', { threadId, input: [{ type: 'text', text: 'blocked' }] }))
+            .rejects.toThrow('Project access revoked');
+        expect(record(await root.client.request('thread/queue/list', { threadId })).data).toEqual([]);
+    }, 45_000);
 
 // Both real app-servers share only this fixture's Codex home. The wake callback
 // simulates the desktop opening the deep link, without launching a GUI.

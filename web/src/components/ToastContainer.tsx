@@ -2,6 +2,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { PRESERVE_SESSION_SIDEBAR_SCROLL } from '@/lib/sessionNavigation'
 import { Toast } from '@/components/ui/Toast'
 import { useToast } from '@/lib/toast-context'
+import { QuestionToastLifetime } from './QuestionToastLifetime'
 
 export function ToastContainer() {
     const navigate = useNavigate()
@@ -16,6 +17,9 @@ export function ToastContainer() {
             className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+1rem)] z-50 flex flex-col items-center gap-2 px-3"
             aria-live="polite"
         >
+            {toasts.map(toast => toast.replaceGroup === 'windows-progress' && toast.url?.includes('pendingRequestId=')
+                ? <QuestionToastLifetime key={'question-' + toast.id} toast={toast} remove={removeToast} />
+                : null)}
             {toasts.map((toast) => (
                 <Toast
                     key={toast.id}

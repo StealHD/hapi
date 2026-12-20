@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clientPaths, hubOrigin, install, update, updateMode } from './install'
+import { clientPaths, hubOrigin, install, installWindowsPackage, update, updateMode } from './install'
 import { clientTarget, latestClient, newer } from './release'
 import { pauseRunner, restartArgs, resumeRunner } from './runner'
 import { verifyMacWorkspaces } from '@/runtime/macWorkspace'
@@ -156,6 +156,51 @@ describe.skipIf(!['darwin-arm64', 'linux-x64'].includes(`${process.platform}-${p
         expect(active()).toBe(oldTag)
         expect(existsSync(paths.pending)).toBe(true)
         expect(existsSync(join(paths.root, nextTag))).toBe(false)
+    })
+
+    it('checks a Windows-only release and migrates a previous install without touching global latest', async () => {
+        const personal = join(paths.home, 'project-sync.json')
+        writeFileSync(personal, JSON.stringify({ account: 'fixture', directory: 'C:/work' }))
+        const payload = { tag_name: 'windows-' + nextTag, draft: false, prerelease: false, assets: [
+            { name: 'HAPI-Windows-x64.zip', state: 'uploaded', size: archive.length, digest }
+        ] }
+        const api = vi.fn(async () => Response.json(payload))
+        vi.stubGlobal('fetch', api)
+        const zip = join(user, 'test.zip')
+        await expect(installWindowsPackage(paths, nextTag, zip)).rejects.toThrow('Windows')
+        expect(api).not.toHaveBeenCalled()
+        const windows = { ...paths, windows: true }
+        await installWindowsPackage(windows, nextTag, zip)
+        expect(api).toHaveBeenCalledTimes(1)
+        expect(api).toHaveBeenCalledWith('https://api.github.com/repos/StealHD/hapi/releases/tags/windows-' + nextTag, expect.anything())
+        expect(active()).toBe(nextTag)
+        expect(JSON.parse(readFileSync(personal, 'utf8'))).toEqual({ account: 'fixture', directory: 'C:/work' })
+        expect(readFileSync(join(paths.home, 'settings.json'), 'utf8')).toBe('{"machineId":"test","cliApiToken":"canary"}')
+        expect(verifyMacWorkspaces).not.toHaveBeenCalled()
+        expect(resumeRunner).not.toHaveBeenCalled()
+        expect(readFileSync(zip)).toEqual(archive)
+    })
+
+    it('rejects mismatched Windows tags, previews, drafts and tampered bytes before pausing', async () => {
+        const windows = { ...paths, windows: true }
+        const zip = join(user, 'test.zip')
+        for (const overrides of [{ tag_name: nextTag }, { tag_name: 'windows-' + oldTag }, { prerelease: true }, { draft: true }]) {
+            vi.stubGlobal('fetch', async () => Response.json({
+                tag_name: 'windows-' + nextTag, draft: false, prerelease: false, assets: [
+                    { name: 'HAPI-Windows-x64.zip', state: 'uploaded', size: archive.length, digest }
+                ], ...overrides
+            }))
+            await expect(installWindowsPackage(windows, nextTag, zip)).rejects.toThrow()
+        }
+        vi.stubGlobal('fetch', async () => Response.json({
+            tag_name: 'windows-' + nextTag, draft: false, prerelease: false, assets: [
+                { name: 'HAPI-Windows-x64.zip', state: 'uploaded', size: archive.length, digest }
+            ]
+        }))
+        writeFileSync(zip, Buffer.alloc(archive.length))
+        await expect(installWindowsPackage(windows, nextTag, zip)).rejects.toThrow('SHA-256')
+        expect(pauseRunner).not.toHaveBeenCalled()
+        expect(active()).toBe(oldTag)
     })
 
     it('checks without downloading and never downgrades', async () => {
