@@ -1,9 +1,9 @@
-请在这台 Windows 11 x64 电脑上后台准备 HAPI 免退出答题测试，只用 windows-preview-20261220.3。保持当前 Codex 和所有会话开着，不切换窗口、不抢焦点，不启停或更新正式 Runner。
+在 Windows 后台准备 HAPI 测试版 windows-preview-20261220.5。保持当前 Codex 及所有会话打开，不改正式 Runner、系统配置、代理、证书或服务，不开浏览器、资源管理器或其他前台窗口。
 
-从下列官方 GitHub 发布地址将 HAPI-Windows-Check-x64.zip 和 SHA256SUMS 下载到新目录，核对 ZIP 的 SHA-256 后解压。不要复用旧版。
-https://github.com/StealHD/hapi/releases/download/windows-preview-20261220.3/HAPI-Windows-Check-x64.zip
-https://github.com/StealHD/hapi/releases/download/windows-preview-20261220.3/SHA256SUMS
+下载到新目录并核对 ZIP 摘要，解压后核对内部 SHA256SUMS 和 VERSION。不要混用旧包。
+https://github.com/StealHD/hapi/releases/download/windows-preview-20261220.5/HAPI-Windows-Check-x64.zip
+https://github.com/StealHD/hapi/releases/download/windows-preview-20261220.5/SHA256SUMS
 
-核对包内 SHA256SUMS 的全部文件，以及 VERSION 首字段 windows-preview-20261220.3。通过后在解压目录后台运行 .\Start.exe --check，等待结束。只有退出码为 0 且出现 PREFLIGHT READY、DESCENDANTS final=0 和 CLEANUP PASS 才算通过。失败时只报告阶段和脱敏错误，不降级、不改执行策略、不绕过系统拦截。
+在新目录后台依次运行 .\Start.exe --check 和 .\Start.exe --check-phone。后者只向 wincheck.senmora.top 进行匿名 HTTPS 和 WebSocket 检查，不需要接入码。两项各自出现 PREFLIGHT READY 或 PHONE READY，且均有 DESCENDANTS final=0、CLEANUP PASS、退出码 0，才算准备成功。
 
-通过后给我 Start-Phone.cmd 的完整路径，暂不启动手机测试。由我双击，在当前 Codex 的 HAPI-Final-Test 项目里新建普通对话，发一次引导页首句，再扫码答题。结束时我只在测试窗口按回车，保留 Codex。不要自动发消息或贴出登录资料、引导页地址、二维码及邀请码。
+成功只给我 Start-Phone.cmd 的完整路径，我自己双击并输入私下收到的接入码。不要自动启动手机模式、读写接入码、新建会话或发消息。失败只说明错误阶段和脱敏诊断，不绕过安全策略或重复执行。

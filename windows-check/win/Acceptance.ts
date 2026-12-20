@@ -1,10 +1,9 @@
 import {guide,copyBox,liveHome} from './common'
 import {locateThread,conflictGuard} from './binding'
-import {makeBridge} from './gate'
+import {makeBridge,preparePhonePort} from './gate'
 import QRCode from 'qrcode'
-import {TunnelManager} from '../../hub/src/tunnel/tunnelManager'
-import {resolveRelayAuthKey} from '../../hub/src/tunnel/relayAuth'
-import {verifyRelay} from './relayCheck'
+import {fixedBridge} from './fixedBridge'
+import {checkPhoneNetwork} from './phoneCheck'
 import {runningDesktopCLI} from './normalDesktop'
 import {supportsWindowsControl} from '../build-src/cli/src/member/windowsDesktop'
 import {inspectWindowsPackage} from '../build-src/cli/src/member/windowsDesktopLaunch'
@@ -98,10 +97,14 @@ function findCodex(): string[] {
 
 async function runLab(dir:string,summary:string) {
     const mode=process.env.INKITE_ACCEPTANCE
-    if(!win || !['fixture','phone','local','check'].includes(mode??''))throw Error('Unsupported mode')
+    if(!win || !['fixture','phone','local','check','check-phone'].includes(mode??''))throw Error('Unsupported mode')
     const fixture=mode==='fixture'
     const check=mode==='check'
-    let bridge:ReturnType<typeof makeBridge>|undefined,tunnel:any
+    const networkCheck=mode==='check-phone'
+    const abort=new AbortController()
+    let portForPhone:ReturnType<typeof preparePhonePort>|undefined
+    let phone:ReturnType<typeof fixedBridge>|undefined
+    let bridge:ReturnType<typeof makeBridge>|undefined
     let stage='检查 Windows 和临时目录'
     let home=join(dir,'codex'),work=join(dir,'TestProject')
     const hub=join(dir,'hub'),runner=join(dir,'.hapi-senmora')
@@ -112,6 +115,7 @@ async function runLab(dir:string,summary:string) {
     let finished=false, stopRequested=false
     let stopReason = ''
     const signalStop=(reason:string)=>{
+        abort.abort()
         if(!stopReason){stopReason=reason;log('STOP_REQUEST reason='+reason)}
     }
     const forceOwnedChildren=()=>{
@@ -219,6 +223,8 @@ async function runLab(dir:string,summary:string) {
         }}
     }
     try {
+        // Any configured network proxy applies to public destinations only.
+        process.env.NO_PROXY=[process.env.NO_PROXY||process.env.no_proxy,'localhost','127.0.0.1','::1'].filter(Boolean).join(',')
         for(const d of [home,hub,runner,work,join(dir,'tmp'),join(dir,'local'),join(dir,'roaming')])mkdirSync(d)
         writeFileSync(live,marker,{mode:0o600})
         setInterval(()=>{if(!finished)try{
@@ -229,6 +235,29 @@ async function runLab(dir:string,summary:string) {
             TEMP:join(dir,'tmp'),TMP:join(dir,'tmp'),TMPDIR:join(dir,'tmp'),CODEX_HOME:home,
             CODEX_APP_SERVER_USE_LOCAL_DAEMON:'0',NO_PROXY:'127.0.0.1,localhost',HAPI_DISABLE_VERSION_HANDOFF:'1',HAPI_CODEX_DESKTOP:'0'})
         log('Windows '+process.arch+' mode='+mode)
+        const prepareNetwork=async()=>{
+            stage='手机网络检查'
+            if(!networkCheck)guide(dir,'正在验证独立手机入口','<p>验证完成后才需要新建测试对话。保持当前 Codex 打开。</p>',true)
+            try{
+                await checkPhoneNetwork(abort.signal,log)
+                if(networkCheck){
+                    log('PHONE READY phase=network no_session=true')
+                    return
+                }
+                const ticket=(await Bun.stdin.text()).trim()
+                if(!/^[0-9a-f]{32}$/.test(ticket))throw Error('missing ticket')
+                portForPhone=preparePhonePort()
+                phone=fixedBridge(ticket,log,abort.signal)
+                const verified=await phone.verify(portForPhone,'network')
+                if(!verified || !phone.active(verified))throw Error('unreachable')
+                log('PHONE READY phase=network no_session=true')
+            }catch{
+                log('PHONE BLOCKED phase='+(phone?.reason()??'prepare')+' no_session=true')
+                console.log('手机通道未就绪。已在创建测试对话前停止，请查看上方状态。')
+                throw Error('network')
+            }
+        }
+        if(networkCheck){await prepareNetwork();return}
         const list=fixture ? findCodex() : [] as string[]
         if(fixture&&!list.length)throw Error('Windows Codex not found')
         if(!fixture){
@@ -274,6 +303,7 @@ async function runLab(dir:string,summary:string) {
             if(stopRequested || !ownDir() || readFileSync(live,'utf8')!==marker)throw Error('stopped')
             list.push(runningDesktopCLI(installed))
             log('DESKTOP existing=preserved mode=native')
+            if(mode==='phone')await prepareNetwork()
         }
 
         const seed='HAPI-'+randomBytes(6).toString('hex').toUpperCase()
@@ -411,7 +441,7 @@ async function runLab(dir:string,summary:string) {
         const read=async(path:string,token?:string,payload?:unknown)=>{
             const r=await fetch(base+path,{method:payload===undefined?'GET':'POST',body:payload===undefined?undefined:JSON.stringify(payload),headers:{
                 Origin:base,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})
-            },redirect:'error',signal:AbortSignal.timeout(path==='/health'?2500:70000)})
+            },redirect:'error',signal:AbortSignal.any([abort.signal,AbortSignal.timeout(path==='/health'?2500:70000)])})
             if(!r.ok)throw Error('HTTP '+r.status+' '+path.replace(/[0-9a-f-]{24,}/g,'…'))
             return await r.json() as any
         }
@@ -421,7 +451,7 @@ async function runLab(dir:string,summary:string) {
             const r=await read('/health').catch(()=>null)
             return r?.status==='ok' && r.hubId===JSON.parse(readFileSync(join(hub,'hub-id.json'),'utf8')).hubId
         })
-        const html=await (await fetch(base+'/',{redirect:'error'})).text()
+        const html=await (await fetch(base+'/',{redirect:'error',signal:AbortSignal.any([abort.signal,AbortSignal.timeout(10000)])})).text()
         if(!html.includes('/assets/index-'))throw Error('找不到内嵌 Web')
         const jwt=(await read('/api/auth',undefined,{accessToken:key})).token
         if(!jwt)throw Error('Hub 未通过本地身份校验')
@@ -451,8 +481,8 @@ async function runLab(dir:string,summary:string) {
         if(!history.messages.some((m:any)=>m.role==='user' && m.text.trim().startsWith(seed)))throw Error('history')
         log('PASS 3/4  Verified machine, restricted project and original conversation.')
         stage='配对与原会话回执'
-        bridge=makeBridge(base,session.id,jwt,threadId)
-        const localLink=bridge.invite()
+        bridge=makeBridge(base,session.id,jwt,threadId,portForPhone)
+        const localLink=mode==='phone'?'':bridge.invite()
         const relayExe=join(hub,'runtime',APP_VERSION,'tools','tunwg','tunwg.exe')
         const relayOK=existsSync(relayExe) && createHash('sha256').update(readFileSync(relayExe)).digest('hex')==='abb6538ee38a23353fe5e5a4ba74a9d597ef1ebacdbf147df2e19325ccb8c7e8'
         if(fixture){
@@ -463,78 +493,45 @@ async function runLab(dir:string,summary:string) {
             return
         }
         let phoneLink=''
-        if(mode==='phone') {
-            const phoneBridge=bridge
-            const systemVars=new Set(['SYSTEMROOT','COMSPEC','USERNAME','USERPROFILE','LOCALAPPDATA','TEMP','TMP','PATH','SYSTEMDRIVE','WINDIR','PATHEXT','PROGRAMDATA','PROCESSOR_ARCHITECTURE','NUMBER_OF_PROCESSORS','APPDATA','PROGRAMFILES'])
-            for(const k of Object.keys(process.env))if(!systemVars.has(k.toUpperCase()))delete process.env[k]
-            guide(dir,'原会话已接入','<p>正在等待临时 HTTPS 地址和证书，最长约 90 秒。未就绪时可以留在本机验证。</p>',true)
-            let guard:ReturnType<typeof setInterval>|undefined
-            let cancelled=false,step='executable'
-            try{
-                if(!relayOK)throw Error('relay')
-                process.env.HAPI_HOME=hub
-                // The tunnel receives only clean system paths and per-test state.
-                const apiDomain='relay.hapi.run'
-                const file=join(dir,'relay.json')
-                const open=async()=>{
-                    step='relay_auth'
-                    const authKey=await resolveRelayAuthKey(apiDomain,file)
-                    if(finished || stopRequested || cancelled)throw Error('stopped')
-                    step='relay_connect'
-                    const localPort=phoneBridge.server.port
-                    if(!localPort)throw Error('local bridge unavailable')
-                    tunnel=new TunnelManager({localPort,enabled:true,apiDomain,authKey,useRelay:true})
-                    const address=await tunnel.start()
-                    step='relay_tls_and_page'
-                    if(!address||!(await verifyRelay(address,phoneBridge.marker,()=>{
-                        if(cancelled||finished||stopRequested||!tunnel.isConnected())return false
-                        if(tunnel.getTunnelUrl()!==address)throw Object.assign(Error('changed'),{code:'address_drift'})
-                        return true
-                    },log,Math.max(0,deadline-Date.now()-250))))throw Error('not reachable')
-                    if(cancelled||stopRequested||!tunnel.isConnected()||address!==tunnel.getTunnelUrl())throw Error('stopped')
-                    return address
-                }
-                // A pending Bun.sleep would keep the engine alive past supervisor shutdown.
-                const deadline=Date.now()+90000
-                const cutoff=new Promise<never>((_,reject)=>{
-                    guard=setInterval(()=>{
-                        if(stopRequested || Date.now()>=deadline){
-                            cancelled=true
-                            reject(Error('cancelled'))
-                        }
-                    },250)
-                })
-                const address=await Promise.race([open(),cutoff])
-                if(stopRequested)throw Error('stopped')
+        if(mode==='phone'){
+            stage='确认本次会话的公网入口'
+            guide(dir,'原会话已接入','<p>正在用同一连接验证本轮入口。无需重复发送首句。</p>',true)
+            const address=await phone?.verify(bridge,'bound')
+            if(stopRequested)throw Error('stopped')
+            if(address && phone?.active(address)){
                 phoneLink=bridge.link(address)
-                log('HTTPS relay reachable. No invitation was sent.')
-            }catch{
-                cancelled=true
-                try{await tunnel?.stop()}catch{}
-                if(stopRequested)throw Error('stopped')
-                log('HTTPS unavailable. Only the local page is enabled. stage='+step)
-            }finally{
-                if(guard)clearInterval(guard)
+                log('PHONE VERIFIED phase=bound')
+            }else{
+                log('PHONE BLOCKED phase=bound no_invitation=true')
+                console.log('公网复核未通过。本轮将自动清理，不要再发首句。')
+                throw Error('phone verification failed')
             }
         }
         if(stopRequested || !ownDir() || readFileSync(live,'utf8')!==marker)throw Error('stopped')
+        const origin=phoneLink?new URL(phoneLink).origin:''
+        if(phoneLink && !/^https:\/\/wincheck\.senmora\.top\/enter#[0-9a-f]{64}$/.test(phoneLink))throw Error('bad invite')
         const qr=phoneLink?await QRCode.toDataURL(phoneLink,{width:560,margin:3,errorCorrectionLevel:'M'}):''
+        if(mode==='phone' && (!qr||!phone?.active(origin)))throw Error('inactive relay')
         guide(dir,qr?'用手机扫码，继续原会话':'在本机验证原会话',
-            (qr?'<article><b>手机连网后用系统相机扫码，Wi-Fi 或移动网络均可。</b><img alt="一次性配对码" src="'+qr+'">二维码仅限本人，10 分钟内有效、只用一次。不要截图分享。</article>':
-                (mode==='phone'?'<article>临时 HTTPS 入口没有连通。本机收发仍可验证，手机网络尚未验证。</article>':''))+
-            '<p><a target="_blank" rel="noreferrer" href="'+localLink+'">在本机浏览器打开测试会话</a></p>'+
+            (qr?'<article><b>手机连网后用系统相机扫码，Wi-Fi 或移动网络均可。</b><img alt="一次性配对码" src="'+qr+'">二维码仅限本人，10 分钟内有效、只用一次。不要截图分享。<p><a rel="noreferrer" href="'+phoneLink+'">本次配对链接</a>（请在手机上扫码，点击也会消耗邀请）</p></article>':
+                '<p><a target="_blank" rel="noreferrer" href="'+localLink+'">在本机浏览器打开测试会话</a></p>')+
             '<article><b>保持桌面 Codex 打开，在手机或本机测试页面发送</b><p>'+copyBox('刚才第一条消息里的 HAPI 验收码是什么？只回复完整验收码，不要调用工具。')+
             '</p><p>核对回复是 <b>'+seed+'</b>，桌面原会话只出现一次。显示排队就等，不要重复发送。若需要在电脑上操作才继续，请记录这一点。</p>'+
             '<p>再发下句。卡片出现就可以选绿色、确认发送一次，桌面仍在运行时也可以提交。</p>'+copyBox('请用 request_user_input_async 发一张蓝色和绿色二选一的卡片。发卡后请直接结束本轮，不要调用等待工具。等收到我的回答再只回复所选颜色。不要操作文件。')+
             '<p>显示排队时不要重发。原会话收到选择、手机待答提示消失并恢复浏览后，查看测试窗口的回执提示。消息会消耗实际模型额度。</p></article>'+
             '<p>30 分钟后停止。真实对话将保留在桌面 Codex。如出现文件、命令授权或异常提示，请结束本轮测试。</p>')
         console.log('已就绪，请查看本机引导页。保持原桌面打开，完成后在此窗口按回车结束测试。')
+        const inviteExpires=Date.now()+600000
         const deadline=Date.now()+1800000
         let samples=0,last='',answer=false,returned=false,context=false,checked=0,pending=false,finishedAt=0
         let newMessages=0,postCount=0
         const startCount=history.messages.length
         while(!stopRequested && Date.now()<deadline){
             if(!children.has(agent) || !children.has(server)) throw Error('local service exited')
+            if(mode==='phone' && (!phone?.active(origin) || (!bridge.stats.relayClaims && Date.now()>=inviteExpires))){
+                log('PHONE BLOCKED phase='+(phone?.active(origin)?'invite_expired':'disconnected'))
+                throw Error('phone disconnected')
+            }
             try{
                 const current=await get()
                 if(current.metadata?.codexSessionId!==threadId || current.metadata?.machineId!==session.metadata.machineId)throw Error('identity')
@@ -557,11 +554,11 @@ async function runLab(dir:string,summary:string) {
                     console.log('已恢复浏览。核对手机和桌面后，在本窗口按回车结束测试即可。')
                 }
                 const state=JSON.stringify({mode:['queue','background','view'].includes(displayMode)?displayMode:'idle',active:!!active,thinking:!!current.thinking,
-                    pending:waiting,answer,answerPhase,answerHttp:bridge.stats.answerHttp,answerState:bridge.stats.answerState,paired:bridge.stats.paired,sent:bridge.stats.send,answerPosts:bridge.stats.answer,settings:bridge.stats.settings,
+                    pending:waiting,answer,answerPhase,answerHttp:bridge.stats.answerHttp,answerState:bridge.stats.answerState,paired:bridge.stats.paired,localClaims:bridge.stats.localClaims,relayClaims:bridge.stats.relayClaims,sent:bridge.stats.send,answerPosts:bridge.stats.answer,settings:bridge.stats.settings,
                     modelReported:!!current.model,effortReported:!!current.modelReasoningEffort,fastReported:!!current.serviceTier,
                     turnUsage:!!a.codexTurnUsage,sessionUsage:typeof a.codexSessionTokens==='number'})
                 if(state!==last){log('OBSERVED '+state);last=state}
-                if(Date.now()-checked>=3500 && bridge.stats.send>0){
+                if(!stopRequested && Date.now()-checked>=3500 && bridge.stats.send>0){
                     checked=Date.now()
                     const rows=(await read(url+'/project-history',jwt)).messages
                     newMessages=rows.filter((m:any)=>m.role==='user' && !m.text.trim().startsWith(seed)).length
@@ -575,7 +572,7 @@ async function runLab(dir:string,summary:string) {
         }
         if(postCount!==bridge.stats.answer){answer=false;returned=false}
         log('FINAL originalIdChecks='+samples+' inputRows='+newMessages+' context='+context+' pendingSeen='+pending+' answerReceipt='+answer+' returned='+returned)
-        if(context&&answer&&returned)log('OBSERVED primary checks complete. GUI and phone network need direct confirmation.')
+        if(context&&answer&&returned&&(mode!=='phone'||bridge.stats.relayClaims>0))log('OBSERVED primary checks complete. GUI and phone network need direct confirmation.')
         else {
             log('PARTIAL unconfirmed items retained. No retry was sent.')
             process.exitCode=1
@@ -583,11 +580,13 @@ async function runLab(dir:string,summary:string) {
     }catch(e:any){
         log('FAIL  '+stage+(fixture?' '+String(e?.message).replace(/[a-zA-Z0-9_-]{24,}/g,'[id]').slice(0,140):''))
         if(check)log('PREFLIGHT BLOCKED '+stage)
-        if(!check&&!fixture)guide(dir,'没有完成连接','<p>停止在「'+stage+'」。未通过校验时不会配对或自动重发。请保留已有程序和正式 Runner。</p>')
+        if(!networkCheck&&!check&&!fixture)guide(dir,'没有完成连接','<p>停止在「'+stage+'」。程序将自动清理，不要重发消息。请保持 Codex 和正式 Runner 原样。</p>')
         process.exitCode=1
     }finally{
+        abort.abort()
+        try{await phone?.close()}catch{}
         bridge?.close()
-        try{await tunnel?.stop()}catch{}
+        portForPhone?.close()
         await cleanup()
     }
 }

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -126,4 +127,23 @@ func holders(path string) string {
 		output += fmt.Sprintf(" pid=%d/%s", entry.PID, label)
 	}
 	return output
+}
+
+// Prevent the private test code from being echoed on an interactive console.
+// A pipe belongs to a headless test controller and has no console echo.
+func readPrivateLine(in *bufio.Reader) (string, error) {
+	h := syscall.Handle(os.Stdin.Fd())
+	var mode uint32
+	if err := syscall.GetConsoleMode(h, &mode); err == nil {
+		set := kernel.NewProc("SetConsoleMode")
+		if ok, _, err := set.Call(uintptr(h), uintptr(mode&^4)); ok == 0 {
+			return "", err
+		}
+		defer set.Call(uintptr(h), uintptr(mode))
+	} else if info, e := os.Stdin.Stat(); e != nil || info.Mode()&os.ModeCharDevice != 0 {
+		return "", err
+	}
+	value, err := in.ReadString('\n')
+	fmt.Println()
+	return value, err
 }

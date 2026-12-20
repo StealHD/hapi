@@ -174,15 +174,18 @@ func (j *job) env() []string {
 	return append(env, "HAPI_HOME="+filepath.Join(j.dir, "runner"), "TEMP="+parent, "TMP="+parent, "TMPDIR="+parent, "INKITE_LAB_JOB="+j.dir, "INKITE_LAB_PROOF="+j.proof, "INKITE_LAB_REPORT_TEMP=1")
 }
 
-func (j *job) run(exe, mode string, stop <-chan string) (bool, bool) {
+func (j *job) run(exe, mode, ticket string, stop <-chan string) (bool, bool) {
 	if !j.bound() {
 		return false, false
 	}
 	c := exec.Command(exe)
 	c.Dir = filepath.Dir(exe)
 	c.Env = append(j.env(), "INKITE_ACCEPTANCE="+mode)
-	if mode != "fixture" && mode != "check" && os.Getenv("CODEX_HOME") != "" {
+	if mode != "fixture" && mode != "check" && mode != "check-phone" && os.Getenv("CODEX_HOME") != "" {
 		c.Env = append(c.Env, "INKITE_CODEX_PATH="+os.Getenv("CODEX_HOME"))
+	}
+	if mode == "phone" {
+		c.Stdin = strings.NewReader(ticket + "\n")
 	}
 	c.Stdout = os.Stdout
 	c.Stderr = nil
@@ -193,7 +196,7 @@ func (j *job) run(exe, mode string, stop <-chan string) (bool, bool) {
 	exited := make(chan error, 1)
 	go func() { exited <- c.Wait() }()
 	timeout := time.After(56 * time.Minute)
-	if mode == "check" {
+	if mode == "check" || mode == "check-phone" {
 		timeout = time.After(5 * time.Minute)
 	}
 	stopOnce := func() {
@@ -281,9 +284,9 @@ func mainStatus() int {
 	mode := "local"
 	fixture := len(os.Args) == 2 && os.Args[1] == "--fixture"
 	phone := len(os.Args) == 2 && os.Args[1] == "--phone"
-	check := len(os.Args) == 2 && os.Args[1] == "--check"
+	check := len(os.Args) == 2 && (os.Args[1] == "--check" || os.Args[1] == "--check-phone")
 	if check {
-		mode = "check"
+		mode = strings.TrimPrefix(os.Args[1], "--")
 		os.Args = os.Args[:1]
 	}
 	if len(os.Args) > 1 && !fixture && !phone && !check {
@@ -302,16 +305,17 @@ func mainStatus() int {
 		fmt.Println("程序校验失败。请完整解压后从同一文件夹运行。")
 		return 3
 	}
+	var ticket string
 	in := bufio.NewReader(os.Stdin)
 	stop := make(chan string, 1)
 	if !fixture && !check {
 		fmt.Println("Windows 原会话验收 · 仅连接本次新建的测试对话。")
 		fmt.Println("使用本机 Codex 已登录的账号和模型配置。你发送的消息会消耗真实额度。")
 		if phone {
-			fmt.Println("手机模式将经 relay.hapi.run 开启临时 HTTPS 入口。请勿分享二维码或页面。")
+			fmt.Println("手机模式将连接 wincheck.senmora.top。验证通过后再新建测试对话。请勿分享接入码、二维码或页面。")
 		} else {
 			fmt.Println("直接回车：只用本机浏览器。")
-			fmt.Println("输入 P 后回车：同时通过 HAPI 的 relay.hapi.run 申请临时公网 HTTPS 入口，手机扫码。")
+			fmt.Println("输入 P 后回车可通过 wincheck.senmora.top 进行手机测试。")
 			fmt.Println("只在自己的测试项目使用，不要把页面、命令行或二维码分享给他人。输入 Q 退出。")
 			s, err := in.ReadString('\n')
 			if err != nil {
@@ -323,6 +327,16 @@ func mainStatus() int {
 			case "", "L":
 			default:
 				return 0
+			}
+		}
+		if mode == "phone" {
+			fmt.Println("请粘贴本轮 Windows 专用接入码，然后按回车。")
+			code, readErr := readPrivateLine(in)
+			ticket = strings.ToLower(strings.TrimSpace(code))
+			_, syntaxErr := hex.DecodeString(ticket)
+			if readErr != nil || len(ticket) != 32 || syntaxErr != nil {
+				fmt.Println("PHONE BLOCKED phase=ticket no_session=true")
+				return 1
 			}
 		}
 		fmt.Println("请保持 Codex 打开。完成或取消时，在本窗口按回车，仅停止本次测试服务。")
@@ -361,7 +375,7 @@ func mainStatus() int {
 			}
 		}()
 	}
-	j.say("WINDOWS ACCEPTANCE windows-preview-20261220.3 mode=%s build=%s", mode, pinned)
+	j.say("WINDOWS ACCEPTANCE windows-preview-20261220.5 mode=%s build=%s", mode, pinned)
 	if !fixture && !check {
 		defer func() {
 			j.log.Sync()
@@ -397,7 +411,7 @@ func mainStatus() int {
 	}
 	counter, closeCounter := watchOwnChildren()
 	defer closeCounter()
-	ok, stopped := j.run(exe, mode, stop)
+	ok, stopped := j.run(exe, mode, ticket, stop)
 	closePage()
 	if before != "" {
 		same := official() == before
@@ -430,7 +444,7 @@ func mainStatus() int {
 		return 1
 	}
 	if check {
-		fmt.Println("检查完成。没有启动桌面或测试服务。")
+		fmt.Println("检查完成。没有启动桌面、创建会话或调用模型。")
 		return 0
 	}
 	fmt.Println("本轮临时目录已清理。真实 Codex 对话保留在 Windows。")

@@ -1,16 +1,75 @@
 import { randomBytes } from 'node:crypto'
 import { NativeReceipts } from './normalDesktop'
 
+// Only makeBridge can transfer a live port from probe to paired mode.
+const activate = Symbol('activate')
+const freshMarker = () => randomBytes(24).toString('hex')
+const probeHeaders = {
+    'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-store',
+    'Referrer-Policy':'no-referrer', 'X-Content-Type-Options':'nosniff',
+    'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+}
+
+// No Hub, auth, invitation or user data exists at this stage. The socket stays
+// open across the switch so the verified tunnel never points at a reused port.
+export function preparePhonePort() {
+    const marker = freshMarker()
+    let probes = 0, closed = false
+    let expectedHost = '', matched = false
+    let bound: { handle:(req:Request)=>Promise<Response>, revoke:()=>void } | undefined
+    const server = Bun.serve({
+        hostname:'127.0.0.1', port:0, maxRequestBodySize:65536, idleTimeout:100,
+        fetch(req): Response | Promise<Response> {
+            if (!closed && expectedHost && req.method==='GET' && new URL(req.url).pathname==='/enter' &&
+                req.headers.get('host')?.toLowerCase()===expectedHost) matched=true
+            if (!closed && bound) return bound.handle(req)
+            if (!closed && req.method === 'GET') {
+                const url = new URL(req.url)
+                if (url.pathname === '/enter' && !url.search) {
+                    probes++
+                    return new Response('<!doctype html><meta charset="utf-8"><p>单会话验收</p>', {
+                        headers:{...probeHeaders, 'x-hapi-trial':marker}
+                    })
+                }
+            }
+            return new Response(null,{status:403,headers:probeHeaders})
+        }
+    })
+    return {
+        server, local:'http://127.0.0.1:'+server.port, marker,
+        hits:()=>probes,
+        expectHost(host:string){
+            expectedHost=host.toLowerCase()
+            matched=false
+            return ()=>matched
+        },
+        [activate](handle:(req:Request)=>Promise<Response>, revoke:()=>void) {
+            if (closed || bound) throw Error('Port unavailable')
+            bound = {handle,revoke}
+        },
+        close() {
+            if (closed) return
+            closed = true
+            bound?.revoke()
+            bound = undefined
+            void server.stop(true)
+        }
+    }
+}
+
+type Grant = { origin:string, expires:number }
+type Pair = Grant & { access:string }
+
 // A disposable browser bridge. The real local Hub and its CLI credentials
 // are never published. Each browser gets a separate one-use invitation.
-export function makeBridge(base:string, id:string, jwt:string, thread:string) {
+export function makeBridge(base:string, id:string, jwt:string, thread:string, port?:ReturnType<typeof preparePhonePort>) {
     if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(base)||!/^[a-f0-9-]{36}$/.test(id))throw Error('invalid fixture')
-    const marker=randomBytes(24).toString('hex')
-    const grants=new Map<string,number>(), paired=new Set<string>()
-    const access=randomBytes(32).toString('hex')
+    const marker=freshMarker()
+    const grants=new Map<string,Grant>(), paired=new Map<string,Pair>()
+    let entries=0
     const appToken=jwt.split('.').slice(0,2).join('.')+'.trial'
     const root='/api/sessions/'+id
-    const stats={paired:0,send:0,answer:0,settings:0,stop:0,answerHttp:0,answerState:'none'}
+    const stats={paired:0,localClaims:0,relayClaims:0,send:0,answer:0,settings:0,stop:0,answerHttp:0,answerState:'none'}
     const receipts=new NativeReceipts(thread)
     let relay:string|undefined, closed=false
     const cookieName='trial_'+randomBytes(10).toString('hex')
@@ -23,33 +82,55 @@ export function makeBridge(base:string, id:string, jwt:string, thread:string) {
     const json=(value:any,extra={})=>Response.json(value,{headers:{...security,...extra}})
     const urlFor=(route:string)=>base+route
     const call=async(route:string,method:string,body?:string,stream=false,signal?:AbortSignal)=>{
-        const res=await fetch(urlFor(route),{method,body,headers:{'Content-Type':'application/json',Origin:base,Authorization:'Bearer '+jwt},
+        const res=await fetch(urlFor(route),{method,body,headers:{'Content-Type':'application/json','Accept-Encoding':'identity',Origin:base,Authorization:'Bearer '+jwt},
             signal:stream?signal:AbortSignal.timeout(65000),redirect:'error'})
         const type=res.headers.get('Content-Type')||'application/octet-stream'
         return new Response(res.body,{status:res.status,headers:{...security,'Content-Type':type}})
     }
-    const pairedRequest=(req:Request)=> {
+    const prepared=port ?? preparePhonePort()
+    const {server,local}=prepared
+    const localHost=new URL(local).host
+    const pairedRequest=(req:Request, origin:string|null) => {
         const value=(req.headers.get('cookie')??'').split(/;\s*/).find(s=>s.startsWith(cookieName+'='))?.slice(cookieName.length+1)
-        return !!value && paired.has(value)
+        if(!value)return
+        const pair=paired.get(value)
+        if(!pair)return
+        if(pair.expires<=Date.now()){paired.delete(value);return}
+        // Same-origin navigations and static GETs normally omit Origin. In
+        // their absence only the exact local or verified HTTPS Host qualifies.
+        if(origin===null){
+            const host=req.headers.get('host')?.toLowerCase()
+            if(host===localHost)origin=local
+            else if(relay && host===new URL(relay).host)origin=relay
+        }
+        if(pair.origin===origin && (origin===local || origin===relay))return pair
+        return undefined
     }
-    const server=Bun.serve({hostname:'127.0.0.1',port:0,maxRequestBodySize:65536,idleTimeout:100,async fetch(req): Promise<Response> {
+    prepared[activate](async (req):Promise<Response>=>{
         try{
             const u=new URL(req.url)
             const p=u.pathname, method=req.method, origin=req.headers.get('origin')
             if (closed || method!=='GET' && method!=='POST' && method!=='PUT')return deny()
-            if (method!=='GET' && origin!==local && (!relay||origin!==relay))return deny()
-            if (origin && origin!==local && origin!==relay)return deny()
-            if (method==='GET' && p==='/enter')return new Response(page,{headers:{...security,'x-hapi-trial':marker,'Content-Type':'text/html; charset=utf-8'}})
+            if (origin===null ? method!=='GET' : origin!==local && origin!==relay)return deny()
+            if (method==='GET' && p==='/enter' && !u.search){
+                entries++
+                return new Response(page,{headers:{...security,'x-hapi-trial':marker,'Content-Type':'text/html; charset=utf-8'}})
+            }
             if (method==='POST' && p==='/claim'){
                 const secret=await req.text()
-                const expires=grants.get(secret)
-                if(!expires || expires<Date.now() || closed)return deny()
+                const grant=grants.get(secret)
+                if(!grant || closed || grant.origin!==origin || grant.expires<=Date.now())return deny()
                 grants.delete(secret)
                 const cookie=randomBytes(32).toString('hex')
-                paired.add(cookie);stats.paired++
+                const access=randomBytes(32).toString('hex')
+                paired.set(cookie,{origin,access,expires:Date.now()+1800000})
+                stats.paired++
+                if(origin===local)stats.localClaims++
+                else stats.relayClaims++
                 return json({route:'/sessions/'+id,token:access},{'Set-Cookie':cookieName+'='+cookie+'; HttpOnly; Path=/; SameSite=Strict; Max-Age=1800'+(origin===relay?'; Secure':'')})
             }
-            if (!pairedRequest(req))return deny()
+            const pair=pairedRequest(req,origin)
+            if (!pair)return deny()
             if (method==='POST' && p.startsWith(root+'/permissions/')){
                 const m=/^[/]permissions[/]([^/]+)[/](answer|check-control)$/.exec(p.slice(root.length))
                 if(!m) return deny()
@@ -73,7 +154,7 @@ export function makeBridge(base:string, id:string, jwt:string, thread:string) {
             if (p.includes('%') || p.includes('\\') || p.includes('//'))return deny()
             if(method==='POST' && p==='/api/auth'){
                 const b=await req.json() as any
-                if(b.accessToken!==access)return deny()
+                if(b.accessToken!==pair.access)return deny()
                 return json({token:appToken,user:{id:1,firstName:'Windows Test'}})
             }
             if(method==='GET' && (p==='/'||p==='/index.html'||p==='/sessions'||p==='/sessions/'+id))return call('/','GET')
@@ -110,18 +191,23 @@ export function makeBridge(base:string, id:string, jwt:string, thread:string) {
             }
             return deny()
         }catch{return new Response('Connection unavailable',{status:502,headers:security})}
-    }})
-    const local:string='http://127.0.0.1:'+server.port
+    },()=>{closed=true;grants.clear();paired.clear()})
     const invite=(origin:string=local)=>{
-        if(origin!==local && origin!==relay) throw Error('invalid origin')
+        if(closed || (origin!==local && origin!==relay)) throw Error('invalid origin')
         const secret=randomBytes(32).toString('hex')
-        grants.set(secret,Date.now()+10*60000)
+        grants.set(secret,{origin,expires:Date.now()+10*60000})
         return origin+'/enter#'+secret
     }
-    return {server,stats,local,invite,receipts,marker,link(url:string){
+    return {server,stats,local,invite,receipts,marker,hits:()=>entries,expectHost:prepared.expectHost,link(url:string){
         const target=new URL(url)
         if(target.protocol!=='https:' || target.username || target.password || target.pathname!=='/' || target.search || target.hash) throw Error('HTTPS required')
+        // Never resurrect a previous invitation when the tunnel rotates or
+        // returns to a prior address. Existing same-origin cookies remain valid.
+        for(const [key,grant] of grants)if(grant.origin===relay)grants.delete(key)
+        if(relay!==target.origin){
+            for(const [key,pair] of paired)if(pair.origin===relay)paired.delete(key)
+        }
         relay=target.origin
         return invite(relay)
-    },close(){closed=true;grants.clear();paired.clear();server.stop(true)}}
+    },close:prepared.close}
 }

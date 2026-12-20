@@ -8,8 +8,8 @@ root = base.parent
 out = base / 'dist'
 name = 'HAPI-Windows-Check-x64'
 archive = out / (name + '.zip')
-version = 'windows-preview-20261220.3'
-baseline = '920b9ac9d6bf0092f22276781247dbb46d8f0c62'
+version = 'windows-preview-20261220.5'
+baseline = '1416492aa1a5c965072cb6ce7991dcabcb1d4758'
 
 def windows_text(source):
     return b'\xef\xbb\xbf' + source.read_text(encoding='utf-8-sig').replace('\n', '\r\n').encode('utf-8')
