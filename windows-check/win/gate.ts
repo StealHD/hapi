@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { NativeReceipts } from './normalDesktop'
 
 // A disposable browser bridge. The real local Hub and its CLI credentials
 // are never published. Each browser gets a separate one-use invitation.
@@ -10,7 +11,7 @@ export function makeBridge(base:string, id:string, jwt:string, thread:string) {
     const appToken=jwt.split('.').slice(0,2).join('.')+'.trial'
     const root='/api/sessions/'+id
     const stats={paired:0,send:0,answer:0,settings:0,stop:0,answerHttp:0,answerState:'none'}
-    const submitted=new Set<string>()
+    const receipts=new NativeReceipts(thread)
     let relay:string|undefined, closed=false
     const cookieName='trial_'+randomBytes(10).toString('hex')
     const page='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><h3>Windows · 单会话验收</h3><p>正在连接…</p><script>(async()=>{const key=location.hash.slice(1);history.replaceState(null,"","/enter");try{let r=await fetch("/claim",{method:"POST",headers:{"Content-Type":"text/plain"},body:key});if(!r.ok)throw 0;let v=await r.json();localStorage.setItem("hapi_hub_url",location.origin);localStorage.setItem("hapi_access_token::"+location.origin,v.token);localStorage.setItem("hapi-lang","zh-CN");location.replace(v.route)}catch{document.querySelector("p").textContent="本次邀请已使用或过期。请回到电脑查看当前结果。" }})()</script>'
@@ -58,12 +59,13 @@ export function makeBridge(base:string, id:string, jwt:string, thread:string) {
                 if(!Array.isArray(parts)||parts[0]!==thread)return deny()
                 const reply=await req.text()
                 const isAnswer=m[2]==='answer'
-                if(isAnswer){stats.answer++;stats.answerHttp=0;stats.answerState='sending';submitted.add(request)}
+                if(isAnswer){stats.answer++;stats.answerHttp=0;stats.answerState='sending'}
                 const response=await call(root+'/permissions/'+encodeURIComponent(request)+'/'+m[2],'POST',reply)
                 if(isAnswer){
                     stats.answerHttp=response.status
                     const payload=await response.clone().json().catch(()=>null) as any
                     const value=payload?.status
+                    if(response.ok && payload?.ok===true)receipts.track(request,reply)
                     stats.answerState=!response.ok?'rejected':['queued','sending','unconfirmed','resolved'].includes(value)?value:'unknown'
                 }
                 return response
@@ -116,7 +118,7 @@ export function makeBridge(base:string, id:string, jwt:string, thread:string) {
         grants.set(secret,Date.now()+10*60000)
         return origin+'/enter#'+secret
     }
-    return {server,stats,local,invite,submitted,marker,link(url:string){
+    return {server,stats,local,invite,receipts,marker,link(url:string){
         const target=new URL(url)
         if(target.protocol!=='https:' || target.username || target.password || target.pathname!=='/' || target.search || target.hash) throw Error('HTTPS required')
         relay=target.origin

@@ -325,7 +325,7 @@ func mainStatus() int {
 				return 0
 			}
 		}
-		fmt.Println("连接前按回车取消。启动协作桌面后，正常退出本次桌面即可结束，切勿强关程序。")
+		fmt.Println("请保持 Codex 打开。完成或取消时，在本窗口按回车，仅停止本次测试服务。")
 		sig := make(chan os.Signal, 1)
 		signal.Notify(sig, os.Interrupt)
 		go func() {
@@ -361,7 +361,7 @@ func mainStatus() int {
 			}
 		}()
 	}
-	j.say("WINDOWS ACCEPTANCE windows-preview-20261220.2 mode=%s build=%s", mode, pinned)
+	j.say("WINDOWS ACCEPTANCE windows-preview-20261220.3 mode=%s build=%s", mode, pinned)
 	if !fixture && !check {
 		defer func() {
 			j.log.Sync()

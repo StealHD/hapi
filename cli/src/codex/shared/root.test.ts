@@ -642,6 +642,57 @@ describe('async question delivery', () => {
         expect(f.state().requests?.[q.id].desktopAnswer).toBe('unconfirmed');
     });
 
+    it.each(['working', 'lost wake', 'edited queue', 'unverified desktop'] as const)(
+        'accepts one phone answer on a normally opened Windows desktop: %s', async situation => {
+            const wake = {
+                check: vi.fn(async () => situation !== 'unverified desktop'),
+                wake: vi.fn(async () => { if (situation === 'lost wake') throw new Error('no confirmation'); })
+            };
+            const turn = { id: 'turn', status: 'interrupted', completedAt: null, durationMs: null, items: [item] };
+            const f = await fixture({ attached: true, desktop: 'view', desktopWake: wake,
+                windowsDesktop: { source: { home: 'fixture', binary: 'codex.exe' }, authorize: async () => {} },
+                turns: [turn] });
+            await f.root.activate();
+            const real = f.root.client.request.bind(f.root.client);
+            const rpc = vi.spyOn(f.root.client, 'request').mockImplementation(async (method, params) => {
+                if (method === 'thread/resume') throw new Error('thread already has an active writer');
+                return real(method, params);
+            });
+            const send = f.rpc.get(RPC_METHODS.AnswerDesktopQuestion)!;
+            if (situation === 'unverified desktop') {
+                await expect(send(answer)).rejects.toMatchObject({ code: 'desktop_control_unavailable' });
+                expect(f.native.queue).toHaveLength(0);
+                expect(wake.wake).not.toHaveBeenCalled();
+                return;
+            }
+            await expect(send(answer)).resolves.toMatchObject({ status: 'queued' });
+            expect(wake.wake).toHaveBeenCalledOnce();
+            await send(answer);
+            expect(f.native.queue).toHaveLength(1);
+            expect(f.state().completedRequests?.[q.id]).toBeUndefined();
+            const queued = f.native.queue[0];
+            if (situation === 'edited queue') queued.input = [{ type: 'text', text: 'different' }];
+            vi.useFakeTimers();
+            for (const seconds of [3, 6, 9, 60]) {
+                vi.setSystemTime(Date.now() + seconds * 1000);
+                await f.root.pollDesktop();
+            }
+            expect(wake.wake).toHaveBeenCalledTimes(situation === 'edited queue' ? 1 : 3);
+            expect(f.native.queue).toHaveLength(1);
+            expect(f.state().requests?.[q.id]?.desktopAnswer).toBe('unconfirmed');
+            if (situation === 'edited queue') return;
+            f.native.queue.length = 0;
+            f.native.thread.turns[0].status = 'completed';
+            f.native.thread.turns.push({ id: 'receipt', status: 'completed', items: [
+                { type: 'userMessage', id: 'native', clientId: queued.clientUserMessageId, content: queued.input }
+            ] });
+            await f.root.pollDesktop();
+            expect(f.state().completedRequests?.[q.id]).toMatchObject({ status: 'resolved', answers: answer.answers });
+            expect(f.root.desktopMode).toBe('view');
+            expect(rpc.mock.calls.filter(([m]) => m === 'thread/queue/add')).toHaveLength(1);
+            expect(rpc.mock.calls.some(([m]) => ['turn/start', 'turn/interrupt', 'turn/steer', 'thread/queue/delete'].includes(m))).toBe(false);
+        });
+
     it('returns to view after a second Windows answer despite a retired first answer with a lost receipt', async () => {
         const windowsDesktop = { source: { home: 'fixture', binary: 'codex.exe' }, authorize: async () => {} };
         const first = await fixture({ attached: true, desktop: 'view', windowsDesktop,

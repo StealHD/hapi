@@ -1,5 +1,9 @@
-请在这台 Windows 11 x64 电脑上准备 HAPI 测试。使用 https://github.com/StealHD/hapi/releases/tag/windows-preview-20261220.2 的 HAPI-Windows-Check-x64.zip 和 SHA256SUMS。若没有下载，请下载到新目录。校验 ZIP 和内部逐文件摘要，确认 VERSION 为 windows-preview-20261220.2，不使用旧包和旧的桌面版本判断。
+请在这台 Windows 11 x64 电脑上后台准备 HAPI 免退出答题测试，只用 windows-preview-20261220.3。保持当前 Codex 和所有会话开着，不切换窗口、不抢焦点，不启停或更新正式 Runner。
 
-直接在新目录运行 Start.exe --check，等待进程退出。不要运行下载的 PowerShell 脚本。若退出码非零、没有 PREFLIGHT READY 或清理失败，保留所有程序，只报告预检输出中的阶段和报错，不更改版本或执行策略，不绕过防护。
+从下列官方 GitHub 发布地址将 HAPI-Windows-Check-x64.zip 和 SHA256SUMS 下载到新目录，核对 ZIP 的 SHA-256 后解压。不要复用旧版。
+https://github.com/StealHD/hapi/releases/download/windows-preview-20261220.3/HAPI-Windows-Check-x64.zip
+https://github.com/StealHD/hapi/releases/download/windows-preview-20261220.3/SHA256SUMS
 
-通过后用资源管理器选中 Start-Phone.cmd，提醒我等工作完成后正常退出原桌面，再双击选中的文件。不要在 Codex 内置终端中托管手机入口，不要替我关闭程序。我将按引导在新打开的协作桌面发送一次测试首句，自己扫码答题。全过程不得启停、更新或更改正式 Runner 和正式服务，不要输出登录资料、二维码或邀请码。
+核对包内 SHA256SUMS 的全部文件，以及 VERSION 首字段 windows-preview-20261220.3。通过后在解压目录后台运行 .\Start.exe --check，等待结束。只有退出码为 0 且出现 PREFLIGHT READY、DESCENDANTS final=0 和 CLEANUP PASS 才算通过。失败时只报告阶段和脱敏错误，不降级、不改执行策略、不绕过系统拦截。
+
+通过后给我 Start-Phone.cmd 的完整路径，暂不启动手机测试。由我双击，在当前 Codex 的 HAPI-Final-Test 项目里新建普通对话，发一次引导页首句，再扫码答题。结束时我只在测试窗口按回车，保留 Codex。不要自动发消息或贴出登录资料、引导页地址、二维码及邀请码。

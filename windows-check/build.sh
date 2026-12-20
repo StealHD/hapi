@@ -23,9 +23,7 @@ ln -s ../../shared "$tree/shared"
 if [[ ! -e "$base/node_modules" ]]; then ln -s ../hub/node_modules "$base/node_modules"; fi
 git apply --check --directory=windows-check/build-src windows-check/acceptance-only.patch
 git apply --directory=windows-check/build-src windows-check/acceptance-only.patch
-git apply --check --directory=windows-check/build-src windows-check/launch-hooks.patch
-git apply --directory=windows-check/build-src windows-check/launch-hooks.patch
-bun test ./windows-check/win/binding.test.ts ./windows-check/win/relayCheck.test.ts
+bun test ./windows-check/win/binding.test.ts ./windows-check/win/relayCheck.test.ts ./windows-check/win/normalDesktop.test.ts
 (
   cd "$tree/cli"
   bun build --compile --no-compile-autoload-dotenv --splitting --minify --bytecode \

@@ -5,30 +5,24 @@ import QRCode from 'qrcode'
 import {TunnelManager} from '../../hub/src/tunnel/tunnelManager'
 import {resolveRelayAuthKey} from '../../hub/src/tunnel/relayAuth'
 import {verifyRelay} from './relayCheck'
-import {authorize,grant} from './approval'
+import {runningDesktopCLI} from './normalDesktop'
 import {supportsWindowsControl} from '../build-src/cli/src/member/windowsDesktop'
-import {inspectWindowsPackage,launchWindowsDesktop} from '../build-src/cli/src/member/windowsDesktopLaunch'
+import {inspectWindowsPackage} from '../build-src/cli/src/member/windowsDesktopLaunch'
 import {APP_VERSION} from '../../shared/src/buildInfo'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { randomUUID, randomBytes, createHash } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import { createServer } from 'node:net'
-import { join, dirname, basename, relative, sep, isAbsolute } from 'node:path'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, realpathSync, existsSync, rmSync, appendFileSync, statSync, utimesSync, lstatSync, readdirSync, unlinkSync, rmdirSync } from 'node:fs'
+import { join, dirname, basename } from 'node:path'
+import { mkdirSync, readFileSync, writeFileSync, realpathSync, existsSync, rmSync, appendFileSync, statSync, utimesSync, lstatSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 
 const win = process.platform === 'win32'
 const args = process.argv.slice(2)
 const sleep = (ms: number) => Bun.sleep(ms)
 const labID = process.env.INKITE_LOCAL_LAB
-if (win && process.env.HAPI_WIN_ANSWER_LAUNCH) {
-    const checkGrant = () => authorize(process.env.HAPI_WIN_ANSWER_PROFILE??'',process.env.HAPI_WIN_ANSWER_BINARY??'',process.env.CODEX_HOME??'',process.env.HAPI_WIN_ANSWER_LAUNCH??'')
-    checkGrant()
-    process.env.HAPI_HOME=process.env.HAPI_WIN_ANSWER_PROFILE
-    const {runWindowsDesktopAdapter}=await import('../build-src/cli/src/codex/shared/windowsDesktopAdapter')
-    await runWindowsDesktopAdapter(args,checkGrant)
-} else if (labID) {
+if (labID) {
     // Cosmetic and lifecycle wrapper only. Hub, application and worker come from the candidate checkout.
     const local = process.env.HAPI_API_URL ?? ''
     const root = process.env.INKITE_LOCAL_DIR ?? ''
@@ -107,7 +101,7 @@ async function runLab(dir:string,summary:string) {
     if(!win || !['fixture','phone','local','check'].includes(mode??''))throw Error('Unsupported mode')
     const fixture=mode==='fixture'
     const check=mode==='check'
-    let bridge:any,tunnel:any, desktop:Promise<void>|undefined
+    let bridge:ReturnType<typeof makeBridge>|undefined,tunnel:any
     let stage='检查 Windows 和临时目录'
     let home=join(dir,'codex'),work=join(dir,'TestProject')
     const hub=join(dir,'hub'),runner=join(dir,'.hapi-senmora')
@@ -115,7 +109,7 @@ async function runLab(dir:string,summary:string) {
     const log=(msg:string)=>{console.log(msg);appendFileSync(summary,msg+'\r\n')}
     const children=new Set<any>()
     let model:any
-    let finished=false, stopRequested=false, connected=false, launchFailed=false
+    let finished=false, stopRequested=false
     let stopReason = ''
     const signalStop=(reason:string)=>{
         if(!stopReason){stopReason=reason;log('STOP_REQUEST reason='+reason)}
@@ -238,8 +232,7 @@ async function runLab(dir:string,summary:string) {
         const list=fixture ? findCodex() : [] as string[]
         if(fixture&&!list.length)throw Error('Windows Codex not found')
         if(!fixture){
-            // Test the verified Store CLI with fresh paths before displaying the
-            // close-desktop prompt. No login, thread, model, Hub or relay is needed.
+            // Use independent data for the probe even if the native desktop is already open.
             stage='查询商店身份和安装完整性'
             const installed=await inspectWindowsPackage().catch(error=>{
                 if(error instanceof Error && /^[\u3400-\u9fff A-Za-z，。、]+$/.test(error.message))stage=error.message
@@ -277,36 +270,10 @@ async function runLab(dir:string,summary:string) {
                 if(process.env[k])tempEnv[k]=process.env[k]!
             }
             tempEnv.CODEX_HOME=home
-            stage='核实桌面身份及答题连接'
-            guide(dir,stage,'<p>等待系统确认桌面程序、当前用户和答题连接。此时不用发送消息。</p>',true)
-            const active=()=>!finished&&!stopRequested&&!existsSync(join(dir,'stop-session'))
-            desktop=launchWindowsDesktop(runner,home,{
-                active,
-                plan:(binary,nonce)=>{
-                    if(!active()||!ownDir()||readFileSync(live,'utf8')!==marker)throw Error('stopped')
-                    if(binary!==installed.binary){
-                        stage='准备期间商店安装已变化，未启动桌面'
-                        throw Error('package changed')
-                    }
-                    grant(dir,home,binary,nonce)
-                    list.push(binary)
-                    log('DESKTOP package=verified')
-                },
-                waiting:()=>{
-                    log('DESKTOP existing=preserved awaiting_normal_exit')
-                    guide(dir,'等待原桌面正常退出','<p>已有桌面运行。请先保存工作，等已有任务完成后正常退出桌面。本程序不会关掉原进程，不影响正式 Runner。准备好后会自动继续。</p>',true)
-                },
-                ready:()=>{if(active()){
-                    log('DESKTOP verified='+ (connected?'reconnect':'initial'))
-                    connected=true
-                }}
-            }).then(()=>{
-                if(active()){log('DESKTOP closed');stopRequested=true;signalStop('desktop_exit')}
-            },()=>{
-                if(active()){launchFailed=true;log('DESKTOP verification_failed no_forced_exit');if(connected){stopRequested=true;signalStop('desktop_unverified')}}
-            })
-            while(active()&&!connected&&!launchFailed)await sleep(100)
-            if(!connected||!active()||list.length!==1)throw Error('desktop unavailable')
+            stage='未检测到正在运行的桌面，请从日常入口打开 Codex 后重试'
+            if(stopRequested || !ownDir() || readFileSync(live,'utf8')!==marker)throw Error('stopped')
+            list.push(runningDesktopCLI(installed))
+            log('DESKTOP existing=preserved mode=native')
         }
 
         const seed='HAPI-'+randomBytes(6).toString('hex').toUpperCase()
@@ -384,8 +351,8 @@ async function runLab(dir:string,summary:string) {
             await owner.request('turn/start',{threadId:current.id,input:[{type:'text',text:initial}]})
             await until('test',async()=>owner.completed.has(current.id))
         } else {
-            guide(dir,'答题连接已确认，请在新打开的桌面新建测试对话',
-              '<article>在桌面 Codex 中选择一个<b>已登记、不含敏感资料的本地项目</b>，在项目根目录新建普通用户对话。用输入框发送下面整句一次，不要用自动建会话接口。不要用旧会话、临时对话或 WSL。<p>'+copyBox(initial)+'</p></article><p>请保持这个对话打开。本页会自动识别验收码，最多等待 10 分钟。若对话已创建，请不要重复发送。</p>',true)
+            guide(dir,'在已打开的 Codex 里新建测试对话',
+              '<article>保持原桌面打开。选择一个<b>已登记、不含敏感资料的本地项目</b>，在项目根目录新建普通用户对话。用输入框发送下面整句一次，不要用自动建会话接口。不要用旧会话、临时对话或 WSL。<p>'+copyBox(initial)+'</p></article><p>请保持这个对话打开。本页会自动识别验收码，最多等待 10 分钟。若对话已创建，请不要重复发送。</p>',true)
             console.log('在 Windows 桌面 Codex 的专用测试项目中新建会话，发送下方整句。请保持该窗口打开。')
             console.log(initial)
         }
@@ -497,6 +464,7 @@ async function runLab(dir:string,summary:string) {
         }
         let phoneLink=''
         if(mode==='phone') {
+            const phoneBridge=bridge
             const systemVars=new Set(['SYSTEMROOT','COMSPEC','USERNAME','USERPROFILE','LOCALAPPDATA','TEMP','TMP','PATH','SYSTEMDRIVE','WINDIR','PATHEXT','PROGRAMDATA','PROCESSOR_ARCHITECTURE','NUMBER_OF_PROCESSORS','APPDATA','PROGRAMFILES'])
             for(const k of Object.keys(process.env))if(!systemVars.has(k.toUpperCase()))delete process.env[k]
             guide(dir,'原会话已接入','<p>正在等待临时 HTTPS 地址和证书，最长约 90 秒。未就绪时可以留在本机验证。</p>',true)
@@ -513,10 +481,12 @@ async function runLab(dir:string,summary:string) {
                     const authKey=await resolveRelayAuthKey(apiDomain,file)
                     if(finished || stopRequested || cancelled)throw Error('stopped')
                     step='relay_connect'
-                    tunnel=new TunnelManager({localPort:bridge.server.port,enabled:true,apiDomain,authKey,useRelay:true})
+                    const localPort=phoneBridge.server.port
+                    if(!localPort)throw Error('local bridge unavailable')
+                    tunnel=new TunnelManager({localPort,enabled:true,apiDomain,authKey,useRelay:true})
                     const address=await tunnel.start()
                     step='relay_tls_and_page'
-                    if(!address||!(await verifyRelay(address,bridge.marker,()=>{
+                    if(!address||!(await verifyRelay(address,phoneBridge.marker,()=>{
                         if(cancelled||finished||stopRequested||!tunnel.isConnected())return false
                         if(tunnel.getTunnelUrl()!==address)throw Object.assign(Error('changed'),{code:'address_drift'})
                         return true
@@ -547,18 +517,18 @@ async function runLab(dir:string,summary:string) {
                 if(guard)clearInterval(guard)
             }
         }
-        if(!fixture&&(!connected||stopRequested||launchFailed||!readdirSync(runner).some(x=>/^windows-answers-[0-9a-f]{64}\.json$/.test(x))))throw Error('desktop unavailable')
+        if(stopRequested || !ownDir() || readFileSync(live,'utf8')!==marker)throw Error('stopped')
         const qr=phoneLink?await QRCode.toDataURL(phoneLink,{width:560,margin:3,errorCorrectionLevel:'M'}):''
         guide(dir,qr?'用手机扫码，继续原会话':'在本机验证原会话',
             (qr?'<article><b>手机连网后用系统相机扫码，Wi-Fi 或移动网络均可。</b><img alt="一次性配对码" src="'+qr+'">二维码仅限本人，10 分钟内有效、只用一次。不要截图分享。</article>':
                 (mode==='phone'?'<article>临时 HTTPS 入口没有连通。本机收发仍可验证，手机网络尚未验证。</article>':''))+
             '<p><a target="_blank" rel="noreferrer" href="'+localLink+'">在本机浏览器打开测试会话</a></p>'+
-            '<article><b>保持桌面 Codex 打开，在测试会话发送</b><p>'+copyBox('刚才第一条消息里的 HAPI 验收码是什么？只回复完整验收码，不要调用工具。')+
+            '<article><b>保持桌面 Codex 打开，在手机或本机测试页面发送</b><p>'+copyBox('刚才第一条消息里的 HAPI 验收码是什么？只回复完整验收码，不要调用工具。')+
             '</p><p>核对回复是 <b>'+seed+'</b>，桌面原会话只出现一次。显示排队就等，不要重复发送。若需要在电脑上操作才继续，请记录这一点。</p>'+
-            '<p>再发下句，若出现问答卡片，选绿色并提交一次。</p>'+copyBox('请用交互式提问工具让我从蓝色和绿色中选一个，收到回答后只回复我选的颜色。不要操作文件。')+
-            '<p>观察答题后是否恢复浏览，查看模型、推理强度和 Token。若选择更改 Fast 或模型，只在这条测试对话更改，发一条短消息后重开核对。测试消息会消耗实际模型额度。</p></article>'+
+            '<p>再发下句。卡片出现就可以选绿色、确认发送一次，桌面仍在运行时也可以提交。</p>'+copyBox('请用 request_user_input_async 发一张蓝色和绿色二选一的卡片。发卡后请直接结束本轮，不要调用等待工具。等收到我的回答再只回复所选颜色。不要操作文件。')+
+            '<p>显示排队时不要重发。原会话收到选择、手机待答提示消失并恢复浏览后，查看测试窗口的回执提示。消息会消耗实际模型额度。</p></article>'+
             '<p>30 分钟后停止。真实对话将保留在桌面 Codex。如出现文件、命令授权或异常提示，请结束本轮测试。</p>')
-        console.log('已就绪，请查看本机引导页。完成后正常退出本次协作桌面，测试会自动结束。')
+        console.log('已就绪，请查看本机引导页。保持原桌面打开，完成后在此窗口按回车结束测试。')
         const deadline=Date.now()+1800000
         let samples=0,last='',answer=false,returned=false,context=false,checked=0,pending=false,finishedAt=0
         let newMessages=0,postCount=0
@@ -572,16 +542,20 @@ async function runLab(dir:string,summary:string) {
                 const active=current.active, displayMode=current.metadata?.codexDesktop?.mode
                 const waiting=Object.keys(a.requests??{}).length
                 pending ||=waiting>0
-                const receipt=bridge.submitted.size>0 && [...bridge.submitted].every((id:string)=>{
-                    const r=a.completedRequests?.[id]
-                    return r?.tool==='request_user_input' && r.status==='resolved'
-                })
+                const receipt=bridge.receipts.matches(a.completedRequests,bridge.stats.answer)
                 const phases=Object.values(a.requests??{}).map((r:any)=>r?.desktopAnswer)
                 const answerPhase=['unconfirmed','queued','sending','ready'].find(x=>phases.includes(x))??'none'
                 if(!receipt||waiting||postCount!==bridge.stats.answer){answer=false;returned=false;finishedAt=0;postCount=bridge.stats.answer}
                 if(waiting||current.thinking||displayMode!=='view'||!active)returned=false
-                if(receipt&&!waiting&&!answer){answer=true;finishedAt=Date.now()}
-                if(answer&&!returned&&active&&displayMode==='view'&&!current.thinking&&!waiting){returned=true;log('OBSERVED return_to_view_ms='+String(Date.now()-finishedAt))}
+                if(receipt&&!waiting&&!answer){
+                    answer=true;finishedAt=Date.now()
+                    log('OBSERVED native answer matched  原会话已收到匹配的答案。')
+                }
+                if(answer&&!returned&&active&&displayMode==='view'&&!current.thinking&&!waiting){
+                    returned=true
+                    log('OBSERVED return_to_view_ms='+String(Date.now()-finishedAt))
+                    console.log('已恢复浏览。核对手机和桌面后，在本窗口按回车结束测试即可。')
+                }
                 const state=JSON.stringify({mode:['queue','background','view'].includes(displayMode)?displayMode:'idle',active:!!active,thinking:!!current.thinking,
                     pending:waiting,answer,answerPhase,answerHttp:bridge.stats.answerHttp,answerState:bridge.stats.answerState,paired:bridge.stats.paired,sent:bridge.stats.send,answerPosts:bridge.stats.answer,settings:bridge.stats.settings,
                     modelReported:!!current.model,effortReported:!!current.modelReasoningEffort,fastReported:!!current.serviceTier,
@@ -599,23 +573,22 @@ async function runLab(dir:string,summary:string) {
             }catch(e:any){if(e?.message==='identity')throw e}
             await sleep(1200)
         }
+        if(postCount!==bridge.stats.answer){answer=false;returned=false}
         log('FINAL originalIdChecks='+samples+' inputRows='+newMessages+' context='+context+' pendingSeen='+pending+' answerReceipt='+answer+' returned='+returned)
-        if(context&&answer&&returned&&(!launchFailed))log('OBSERVED primary checks complete. GUI and phone network need direct confirmation.')
-        else log('PARTIAL unconfirmed items retained. No retry was sent.')
+        if(context&&answer&&returned)log('OBSERVED primary checks complete. GUI and phone network need direct confirmation.')
+        else {
+            log('PARTIAL unconfirmed items retained. No retry was sent.')
+            process.exitCode=1
+        }
     }catch(e:any){
         log('FAIL  '+stage+(fixture?' '+String(e?.message).replace(/[a-zA-Z0-9_-]{24,}/g,'[id]').slice(0,140):''))
         if(check)log('PREFLIGHT BLOCKED '+stage)
         if(!check&&!fixture)guide(dir,'没有完成连接','<p>停止在「'+stage+'」。未通过校验时不会配对或自动重发。请保留已有程序和正式 Runner。</p>')
         process.exitCode=1
     }finally{
-        if(desktop) {
-            stopRequested=true
-            if(ownDir())try{unlinkSync(join(dir,'desktop-grant.json'))}catch{}
-        }
         bridge?.close()
         try{await tunnel?.stop()}catch{}
         await cleanup()
-        if(desktop) await desktop
     }
 }
 

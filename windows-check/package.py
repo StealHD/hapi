@@ -2,15 +2,14 @@
 from pathlib import Path
 from hashlib import sha256
 from zipfile import ZipFile, ZIP_DEFLATED
-import subprocess
 
 base = Path(__file__).resolve().parent
 root = base.parent
 out = base / 'dist'
 name = 'HAPI-Windows-Check-x64'
 archive = out / (name + '.zip')
-version = 'windows-preview-20261220.2'
-commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+version = 'windows-preview-20261220.3'
+baseline = '920b9ac9d6bf0092f22276781247dbb46d8f0c62'
 
 def windows_text(source):
     return b'\xef\xbb\xbf' + source.read_text(encoding='utf-8-sig').replace('\n', '\r\n').encode('utf-8')
@@ -18,14 +17,15 @@ def windows_text(source):
 def digest(data):
     return sha256(data).hexdigest()
 
+engine = (out/'Windows-Test-Engine.exe').read_bytes()
 files = {
     'Start.cmd': (base/'Start.cmd').read_text().replace('\n','\r\n').encode('utf-8'),
     'Start-Phone.cmd': (base/'Start-Phone.cmd').read_text().replace('\n','\r\n').encode('utf-8'),
     'Start.exe': (out/'Start.exe').read_bytes(),
-    'Windows-Test-Engine.exe': (out/'Windows-Test-Engine.exe').read_bytes(),
+    'Windows-Test-Engine.exe': engine,
     'README.md': windows_text(base/'README.md'),
     'PROMPT.txt': windows_text(base/'PROMPT.txt'),
-    'VERSION': (version + ' ' + commit + '\r\n').encode('ascii'),
+    'VERSION': (version + ' base=' + baseline + ' engine=' + digest(engine) + '\r\n').encode('ascii'),
     'LICENSE': (root/'LICENSE').read_bytes(),
     'NOTICE.txt': (root/'cli/NOTICE').read_bytes(),
     'TUNWG-LICENSE.txt': (root/'shared/tools/tunwg/LICENSE').read_bytes(),

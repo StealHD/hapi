@@ -20,6 +20,7 @@ import { windowsServiceTier } from '../utils/codexCompactionSummary';
 import { parseReasoningEffortValue } from '../utils/reasoningEffort';
 import { SharedCodexPermissions } from './permissions';
 import { SharedCodexAsyncQuestions } from './asyncQuestions';
+import { createWindowsDesktopWake } from '@/member/windowsDesktopWake';
 import { sendWindowsAnswer } from './windowsAnswerOwner';
 import { DesktopAnswers, type DesktopWake } from './desktopAnswers';
 import { readNativeHistory, type Snapshot } from './desktopHistory';
@@ -546,7 +547,8 @@ export class SharedCodexRoot {
         if (this.desktopState) {
             this.desktopAnswers = new DesktopAnswers({
                 queue: this.queue, questions: this.asyncQuestions, client: this.client,
-                wake: this.host.windowsDesktop ? undefined : this.host.desktopWake,
+                wake: this.host.desktopWake ?? (this.host.windowsDesktop
+                    ? createWindowsDesktopWake(threadId, this.host.windowsDesktop.source) : undefined),
                 windowsWriter: this.host.windowsDesktop ? {
                     dispatch: async payload => {
                         const windows = this.host.windowsDesktop!;

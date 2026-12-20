@@ -316,3 +316,109 @@ export async function launchWindowsDesktop(profile: string, home: string): Promi
             return windowsOwnerMatches(result, pid, desktop, executable, plan.command)
         }, () => console.log('Windows 桌面答题已连接。请保留此窗口，桌面退出后自动结束。'))
 }
+// Resolve the process using precisely this thread lock. Restart Manager is
+// queried only. Never change a lock or ask any application to close.
+const wakeQueue = String.raw`$ErrorActionPreference = 'Stop'
+$thread = $env:HAPI_WAKE_THREAD
+if ($thread -notmatch '^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$') { throw 'thread' }
+$all = @(Get-AppxPackage -Name OpenAI.Codex -PackageTypeFilter Main)
+if ($all.Count -ne 1) { throw 'package' }
+$p = $all[0]
+$cmd = Join-Path $p.InstallLocation 'app\ChatGPT.exe'
+$cli = Join-Path $p.InstallLocation 'app\resources\codex.exe'
+if ($p.PackageFamilyName -cne 'OpenAI.Codex_2p2nqsd0c76g0' -or
+    $p.Publisher -cne 'CN=50BDFD77-8903-4850-9FFE-6E8522F64D5B' -or
+    $p.IsDevelopmentMode -ne $false -or [string]$p.SignatureKind -ne 'Store' -or
+    [string]$p.Status -ne 'Ok' -or [string]$p.Architecture -ne 'X64' -or
+    $cmd -ne $env:HAPI_WAKE_COMMAND -or $cli -ne $env:HAPI_WAKE_CLI) { throw 'package' }
+$manifest = Get-AppxPackageManifest -Package $p.PackageFullName
+$app = @($manifest.Package.Applications.Application | Where-Object {
+    $_.Id -ceq 'App' -and ($_.Executable -replace '\\','/') -eq 'app/ChatGPT.exe'
+})
+if ($app.Count -ne 1) { throw 'app' }
+$route = @($app[0].Extensions.Extension | Where-Object {
+    $_.Category -eq 'windows.protocol' -and $_.Protocol.Name -ceq 'codex' -and
+    $_.Protocol.Parameters -ceq '--single-argument %1'
+})
+if ($route.Count -ne 1) { throw 'protocol' }
+Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class HapiQueueOwner {
+    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+    struct Info {
+        public uint pid;
+        public System.Runtime.InteropServices.ComTypes.FILETIME start;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst=256)] public string app;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst=64)] public string service;
+        public uint type, status, session;
+        public int restartable;
+    }
+    [DllImport("rstrtmgr.dll", CharSet=CharSet.Unicode)]
+    static extern int RmStartSession(out uint handle, uint flags, StringBuilder key);
+    [DllImport("rstrtmgr.dll", CharSet=CharSet.Unicode)]
+    static extern int RmRegisterResources(uint handle, uint count, string[] files,
+        uint apps, IntPtr processes, uint services, IntPtr names);
+    [DllImport("rstrtmgr.dll")]
+    static extern int RmGetList(uint handle, out uint needed, ref uint count, [Out] Info[] rows, out uint reason);
+    [DllImport("rstrtmgr.dll")]
+    static extern int RmEndSession(uint handle);
+    public static int Find(string path) {
+        uint handle, needed, count = 1, reason;
+        if (RmStartSession(out handle, 0, new StringBuilder(33)) != 0) return 0;
+        try {
+            if (RmRegisterResources(handle, 1, new[]{path}, 0, IntPtr.Zero, 0, IntPtr.Zero) != 0) return 0;
+            var rows = new Info[1];
+            if (RmGetList(handle, out needed, ref count, rows, out reason) != 0 || count != 1) return 0;
+            var row = rows[0];
+            long stamp = ((long)row.start.dwHighDateTime << 32) | (uint)row.start.dwLowDateTime;
+            using (var proc = System.Diagnostics.Process.GetProcessById((int)row.pid))
+                return proc.StartTime.ToFileTimeUtc() == stamp ? proc.Id : 0;
+        } finally { RmEndSession(handle); }
+    }
+}
+'@
+$writer = [HapiQueueOwner]::Find($env:HAPI_WAKE_LOCK)
+if ($writer -le 0) { throw 'owner' }
+$desktop = [Diagnostics.Process]::GetCurrentProcess().SessionId
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$current = $writer
+$childTime = [DateTime]::MaxValue
+$found = $false
+for ($i = 0; $i -lt 8 -and $current -gt 0; $i++) {
+    $row = Get-CimInstance -ClassName Win32_Process -Filter ("ProcessId = " + $current)
+    if (!$row -or $row.SessionId -ne $desktop -or !$row.CreationDate -or $row.CreationDate -gt $childTime -or
+        (Invoke-CimMethod -InputObject $row -MethodName GetOwnerSid).Sid -ne $sid) { throw 'owner' }
+    if ($i -eq 0 -and $row.ExecutablePath -ne $cli) { throw 'cli' }
+    if ($row.ExecutablePath -eq $cmd) { $found = $true; break }
+    if (!$row.ExecutablePath.StartsWith(($p.InstallLocation + '\'), [StringComparison]::OrdinalIgnoreCase)) { throw 'parent' }
+    $current = $row.ParentProcessId
+    $childTime = $row.CreationDate
+}
+if (!$found -or [HapiQueueOwner]::Find($env:HAPI_WAKE_LOCK) -ne $writer) { throw 'changed' }
+# Address the verified Store app directly, never a system-wide default URL handler.
+$start = New-Object Diagnostics.ProcessStartInfo
+$start.FileName = $cmd
+$start.WorkingDirectory = Split-Path -Parent $cmd
+$start.UseShellExecute = $false
+$start.Arguments = '--single-argument codex://threads/wake/' + $thread
+$signal = [Diagnostics.Process]::Start($start)
+$signal.Dispose()
+'woken'`
+
+/** Only a verified, already running desktop may be signalled. */
+export async function wakeWindowsQueue(binary: string, lock: string, thread: string) {
+    const root = win32.resolve(binary, '..', '..', '..')
+    if (process.platform !== 'win32' || !packageRoot(root) || !local(binary) || !local(lock) ||
+        !equal(binary, win32.join(root, 'app', 'resources', 'codex.exe')) ||
+        !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(thread) ||
+        win32.basename(lock) !== thread + '.lock' || win32.basename(win32.dirname(lock)) !== 'thread-writer-locks') {
+        throw new Error('Invalid Windows queue source')
+    }
+    const response = await query(wakeQueue, {
+        HAPI_WAKE_COMMAND: win32.join(root, 'app', 'ChatGPT.exe'), HAPI_WAKE_CLI: binary,
+        HAPI_WAKE_LOCK: lock, HAPI_WAKE_THREAD: thread
+    }, 8_000)
+    if (response.trim() !== 'woken') throw new Error('Could not notify the desktop queue')
+}

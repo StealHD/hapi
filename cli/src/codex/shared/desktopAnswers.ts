@@ -173,12 +173,18 @@ export class DesktopAnswers {
                     assertActive();
                 }
                 if (queued && this.options.windowsWriter && !ownsThread()) {
-                    // The reader normalizes a live external turn to interrupted
-                    // without a completion time. Never queue behind that wait.
+                    // An external reader sees an unfinished desktop turn as
+                    // interrupted, without a completion time. Like macOS, allow
+                    // a single native submission while the original GUI works.
+                    // A stale or uncertain owner dispatch has already returned.
                     const last = Array.isArray(fallback.turns) && latestQuestionTurn(fallback.turns);
-                    if (!last || last.status !== 'completed') {
-                        throw new SessionControlError('desktop_control_unavailable',
-                            'Windows is still waiting for an answer in this turn. Open the desktop in HAPI cooperation mode. Nothing was queued.');
+                    if (!last) throw inactive();
+                    if (last.status !== 'completed') {
+                        const live = last.status === 'inProgress' || (last.status === 'interrupted' &&
+                            last.completedAt === null && last.durationMs == null);
+                        if (!live || !target || last.id !== target || !group.every(p => p.turnId === target) ||
+                            !await this.options.wake?.check()) throw unavailable();
+                        assertActive();
                     }
                 }
                 if (!queued) {
@@ -314,6 +320,15 @@ export class DesktopAnswers {
             if (await windowsWriter.acquire() === 'busy') {
                 entry.waitingForWindowsWriter = true;
                 await save();
+                // Same wake budget as macOS. After that only observe the
+                // existing entry and handle a later release of the writer.
+                if (wake && entry.wakes <= wakeDelays.length && now - entry.started < 60_000) {
+                    const pending = await queue.list();
+                    if (allCurrent() && pending.length && findCopy(pending) === pending[0]) {
+                        assertActive();
+                        await wake.wake().catch(() => questionEvent('wake-unavailable', ids[0]));
+                    }
+                }
             }
             return waiting;
         }
